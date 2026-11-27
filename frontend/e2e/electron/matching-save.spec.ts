@@ -132,9 +132,11 @@ test("Live trial reports unavailable; explicit detached demo cannot write to the
   expect(sessions[1].lensCtx).toBeUndefined();
   expect(sessions[1].proposals).toHaveLength(0); // Entry itself never auto-runs.
   await active().getByTestId("matching-apply-plan").click();
-  await active().getByText("Review actions — explicit counted bulk", { exact: true }).click();
-  await expect(active().getByTestId("matching-bulk-confirm")).toBeEnabled();
-  await active().getByTestId("matching-bulk-confirm").click();
+  const reviewActions = active().getByText("Review actions — explicit counted bulk", { exact: true });
+  if (await reviewActions.count()) await reviewActions.click();
+  const bulk = active().getByTestId("matching-bulk-confirm").or(active().getByTestId("matching-set-bulk-confirm"));
+  await expect(bulk).toBeEnabled();
+  await bulk.click();
   await expect(active().getByTestId("matching-save")).toBeDisabled();
   // Even a test-only attachment to a real map cannot authorize demo persistence.
   await page.evaluate(() => {

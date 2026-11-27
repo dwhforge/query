@@ -245,7 +245,15 @@ mod tests {
             "candidatePolicy":"cartesian","sourceCoverage":"complete","candidateSearchExhaustive":true,
             "inputsTransactionallySnapshotted":false,"minimumScore":0.7
         })).unwrap();
-        let root=std::env::temp_dir().join(format!("dwh_matching_checkpoint_{}", GENERATION.fetch_add(1, Ordering::Relaxed)));
+        // Unique per process+clock so leftover /tmp dirs from prior failed runs
+        // (GENERATION resets at 1 each binary) cannot poison optimistic concurrency.
+        let root = std::env::temp_dir().join(format!(
+            "dwh_matching_checkpoint_{}_{}_{}",
+            std::process::id(),
+            time_ms(),
+            GENERATION.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
         let plan=serde_json::json!({"matchingPlan":{"sourceRef":"fact"},"inputFingerprint":"frozen"});
         let first=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&run,false,None).unwrap();
         assert_eq!(first.reviewed,1);
@@ -260,10 +268,17 @@ mod tests {
         crate::dataset_matching_decide(&db,&crate::DatasetReviewRequest{
             run_id:restored.run.run_id.clone(),left_id:2,right_id:None,action:"defer".into()
         }).unwrap();
-        let after=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan,&restored.run,true,Some(&restored.revision)).unwrap();
+        let mid=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&restored.run,false,Some(&restored.revision)).unwrap();
+        assert_eq!(mid.reviewed,2);
+        assert!(!mid.finished);
+        // Finish Review refuses deferred rows — resolve unmatched via no_target, then finish.
+        crate::dataset_matching_decide(&db,&crate::DatasetReviewRequest{
+            run_id:restored.run.run_id.clone(),left_id:2,right_id:None,action:"no_target".into()
+        }).unwrap();
+        let after=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan,&restored.run,true,Some(&mid.revision)).unwrap();
         assert_eq!(after.reviewed,2);
         assert!(after.finished);
         assert_eq!(list_matching_progress(&root).unwrap().len(),1);
-        let _=std::fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -54,8 +54,16 @@ async function setup(advanced: boolean, many = false, exported = false, emptySof
 }
 
 async function confirmProposed(page: Page) {
-  await review(page).getByRole("button", { name: "Select suggested candidate", exact: true }).click();
-  await review(page).getByRole("button", { name: "Confirm selected candidate", exact: true }).click();
+  const batch = review(page);
+  // Basic SetView: open Details then confirm. Advanced explorers: inspector buttons.
+  if (await batch.getByTestId("matching-set-view").count()) {
+    await batch.locator('tr[data-testid^="matching-row-"]').first().getByRole("button", { name: "Details" }).click();
+    await batch.getByRole("button", { name: "Select suggested candidate", exact: true }).click();
+    await batch.getByRole("button", { name: "Confirm selected candidate", exact: true }).click();
+  } else {
+    await batch.getByRole("button", { name: "Select suggested candidate", exact: true }).click();
+    await batch.getByRole("button", { name: "Confirm selected candidate", exact: true }).click();
+  }
   await expect.poll(async () => (await getSessions(page))[0].decisions.length).toBe(1);
 }
 

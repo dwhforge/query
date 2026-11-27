@@ -33,7 +33,8 @@ function assertExists(p, label) {
 
 function stamp(p) {
   const st = fs.statSync(p);
-  return `${st.size}:${st.mtimeMs}`;
+  const head = fs.readFileSync(p).subarray(0, 64).toString("utf8");
+  return `${st.size}:${st.mtimeMs}:${head}`;
 }
 
 console.log("=== order A: CLI → Desktop ===");

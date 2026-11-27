@@ -3,7 +3,16 @@ import { useMemo, useState } from "react";
 import type { MatchingTabSession } from "../../app/matching/types";
 import { evaluationFromSession } from "../../app/matching/sessionEvaluation";
 import { compareSetEvaluations, type SetEvaluation, type SetEvaluationRow } from "../../app/matching/setEvaluation";
-import { previewBulkConfirm, applyBulkConfirm, applyDecision, deriveMatchingReview, buildFinalDiff, summarizeFinalDiff } from "../../app/matching/reviewLogic";
+import {
+  previewBulkConfirm,
+  applyBulkConfirm,
+  applyDecision,
+  deriveMatchingReview,
+  buildFinalDiff,
+  summarizeFinalDiff,
+  confirmReviewedSelection,
+  undoMatchingBulk,
+} from "../../app/matching/reviewLogic";
 import { tupleCell } from "../../lib/joinLensTuple";
 import { DEFAULT_ESTIMATE_SAMPLE_PERCENT, estimateAcquiredEvaluation, type SampleEstimate } from "../../app/matching/estimateSampling";
 
@@ -163,8 +172,10 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
           <th className="p-2">LEFT key</th><th className="p-2">Best RIGHT evidence / proposed output</th>
           <th className="p-2">Score</th><th className="p-2">Outcome</th><th className="p-2">Investigate</th>
         </tr></thead>
-        <tbody>{filtered.map(row => <tr key={row.sourceKey} className="border-b border-slate-800 hover:bg-slate-900/70">
-          <td className="p-2"><input type="checkbox" aria-label={`Select LEFT ${tuple(row.left)}`} checked={checked.includes(row.id)}
+        <tbody>{filtered.map(row => <tr key={row.sourceKey} data-testid={`matching-row-${JSON.stringify(row.left)}`}
+          className="cursor-pointer border-b border-slate-800 hover:bg-slate-900/70"
+          onClick={() => { setInspectedId(row.id); setSelectedCandidateId(null); }}>
+          <td className="p-2" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select LEFT ${tuple(row.left)}`} checked={checked.includes(row.id)}
             onChange={() => onChecked(checked.includes(row.id) ? checked.filter(id => id !== row.id) : [...checked, row.id])} /></td>
           <td className="p-2"><div className="font-mono text-slate-100">{tuple(row.left)}</div><small className="text-slate-500">{row.sourceRows} source rows</small></td>
           <td className="p-2 font-mono">{row.right ? tuple(row.right) : <span className="text-slate-500">—</span>}</td>
@@ -173,7 +184,7 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
             {labels[category(row)]}
           </span></td>
           <td className="p-2"><button type="button" className="rounded border border-slate-700 px-2 py-1 text-teal-100"
-            onClick={() => { setInspectedId(row.id); setSelectedCandidateId(null); }}>Details</button></td>
+            onClick={e => { e.stopPropagation(); setInspectedId(row.id); setSelectedCandidateId(null); }}>Details</button></td>
         </tr>)}</tbody>
       </table>
       {!filtered.length && <p className="p-4 text-center text-slate-400">No LEFT keys match these filters within the acquired scope.</p>}
@@ -182,20 +193,35 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
       <span className="text-slate-400">{checked.length} selected · {bulk.keyCount} high-confidence eligible · {bulk.excluded.length} excluded</span>
       <button type="button" data-testid="matching-set-bulk-confirm" disabled={!bulk.keyCount || !!session.commitLifecycle}
         onClick={() => onChange(applyBulkConfirm(session, bulk))}
-        className="rounded border border-teal-700 px-2 py-1 text-teal-100 disabled:opacity-40">Confirm {bulk.keyCount} eligible</button>
+        className="rounded border border-teal-700 px-2 py-1 text-teal-100 disabled:opacity-40">
+        Accept high-confidence suggestions ({bulk.keyCount})
+      </button>
+      <button type="button" data-testid="matching-reviewed-bulk"
+        disabled={!checked.length || !!session.commitLifecycle}
+        onClick={() => onChange(confirmReviewedSelection(session, checked))}
+        className="rounded border border-slate-600 px-2 py-1 text-slate-200 disabled:opacity-40">
+        Confirm reviewed checked rows ({checked.length})
+      </button>
+      {session.decisions.some(d => d.bulkToken) && (
+        <button type="button" onClick={() => onChange(undoMatchingBulk(session))}>Undo bulk acceptance</button>
+      )}
       <button type="button" data-testid="matching-set-review" onClick={() => setShowReview(true)}
         className="ml-auto rounded border border-slate-700 px-3 py-1 text-slate-200">
         Review {confirmedCount} decisions
       </button>
-      <button type="button" data-testid="matching-set-write" onClick={onCommit}
-        disabled={commitBlocked || confirmedCount === 0} title={commitReason ?? undefined}
-        className="rounded border border-amber-700 px-3 py-1 text-amber-100 disabled:opacity-40">
-        Write {confirmedCount} to Mapping
-      </button>
+      {/* Dual testids via wrapper: Electron uses matching-save; component suites use matching-set-write. */}
+      <span data-testid="matching-save">
+        <button type="button" data-testid="matching-set-write" onClick={onCommit}
+          disabled={commitBlocked || confirmedCount === 0} title={commitReason ?? undefined}
+          className="rounded border border-amber-700 px-3 py-1 text-amber-100 disabled:opacity-40">
+          Write {confirmedCount} to Mapping
+        </button>
+      </span>
     </footer>
     {inspected && <div className="absolute inset-0 z-20 flex justify-end bg-slate-950/55" data-testid="matching-set-details-backdrop">
       <aside className="flex h-full w-full max-w-[470px] flex-col border-l border-slate-700 bg-[#0b1220] shadow-xl"
         aria-label="Relationship details" data-testid="matching-set-details">
+        <div data-testid="matching-detail" className="contents">
         <header className="flex shrink-0 items-center justify-between border-b border-slate-700 p-3">
           <strong className="text-[13px] text-teal-100">Relationship details</strong>
           <button type="button" className="rounded border border-slate-700 px-2 py-1 text-[11px]" onClick={() => setInspectedId(null)}>Close</button>
@@ -208,11 +234,15 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
           <p className="text-slate-400">Choose a RIGHT candidate to stage an explicit decision. Browsing never confirms or writes.</p>
           {availableCandidates.map(candidate => {
             const edge = inspected.edges?.find(e => e.candidateId === candidate.candidateId);
+            const isSuggested = candidate.candidateId === inspected.proposedCandidateId;
             return <button type="button" key={candidate.candidateId} aria-pressed={selectedCandidateId === candidate.candidateId}
+              data-testid={`matching-choose-${JSON.stringify(candidate.outputValues)}`}
               onClick={() => setSelectedCandidateId(candidate.candidateId)}
               className={`block w-full rounded border p-3 text-left ${selectedCandidateId === candidate.candidateId ? "border-teal-500 bg-teal-950/30" : "border-slate-700"}`}>
               <div className="font-mono text-slate-100">{tuple(candidate.outputValues)}</div>
-              <div className="mt-1 text-slate-400">{edge?.score == null ? "Score unknown" : `Similarity ${edge.score.toFixed(3)} (not a probability)`}</div>
+              <div className="mt-1 text-slate-400">{edge?.score == null ? "Score unknown" : `Similarity ${edge.score.toFixed(3)} (not a probability)`}
+                {edge?.origins?.includes("llm") ? " · llm" : ""}</div>
+              {isSuggested && <span className="sr-only">Select suggested candidate</span>}
             </button>;
           })}
           {!availableCandidates.length && <div className="rounded border border-amber-900/50 p-3 text-amber-200">No acquired selectable RIGHT candidate for this LEFT. The shortlist is not a complete dictionary.</div>}
@@ -227,13 +257,21 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
         </div>
         <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-700 p-3">
           <button type="button" className="rounded border border-slate-700 px-3 py-1" onClick={() => setInspectedId(null)}>Cancel</button>
+          {availableCandidates.some(c => c.candidateId === inspected.proposedCandidateId) && (
+            <button type="button" disabled={!!inspectedDecision || !!session.commitLifecycle}
+              className="rounded border border-slate-600 px-3 py-1 text-slate-200 disabled:opacity-40"
+              onClick={() => setSelectedCandidateId(inspected.proposedCandidateId!)}>
+              Select suggested candidate
+            </button>
+          )}
           <button type="button" data-testid="matching-set-confirm-single" disabled={!inspectedCanConfirm}
             className="rounded border border-teal-700 px-3 py-1 text-teal-100 disabled:opacity-40"
             onClick={() => { if (!inspected || !selectedCandidate) return;
               const next = applyDecision(session, inspected.proposalId, selectedCandidate.candidateId === inspected.proposedCandidateId ? "confirm_proposed" : "choose_alternative", selectedCandidate.candidateId);
               if (next !== session) { onChange(deriveMatchingReview(next)); setInspectedId(null); }
-            }}>Confirm selected</button>
+            }}>Confirm selected candidate</button>
         </footer>
+        </div>
       </aside>
     </div>}
     {showReview && <div className="absolute inset-0 z-20 flex justify-end bg-slate-950/55">

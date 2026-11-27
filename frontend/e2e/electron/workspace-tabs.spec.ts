@@ -42,8 +42,9 @@ async function openMap(id = "canvas", name = "Reserved map") {
 }
 
 async function openMatching(dirty = false) {
+  // targetMapId without joinBinding keeps MatchingWorkspace (not Dataset Matching).
   const matching = emptyMatchingSession({ id: "x", title: "Matching: Tab test", entry: "mapping",
-    scope: "cohort", hasUnsavedDecisions: dirty, chatCollapsed: true });
+    scope: "cohort", targetMapId: "canvas", hasUnsavedDecisions: dirty, chatCollapsed: true });
   await session.page.evaluate((s) => (window as any).__dwhE2eOpenMatchingSession(s), matching);
   await expect(tab(session.page, matching.title)).toHaveAttribute("aria-selected", "true");
 }

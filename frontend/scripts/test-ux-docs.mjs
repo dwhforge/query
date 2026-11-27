@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** Repo root (script lives under frontend/scripts/). */
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const files = ["README.md", "docs/GETTING_STARTED.md", "docs/DEMOS.md", "docs/RELEASE_NOTES.md",
   "docs/adr/0046-flagship-lab-assistance.md", "docs/stabilization/UX_IMPACT_REPORT.md"];
 for (const change of ["recon-lab-task", "recon-lab-hints", "recon-lab-comparison", "execution-confidence"]) {

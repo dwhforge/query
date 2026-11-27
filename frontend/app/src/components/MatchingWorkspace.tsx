@@ -1208,7 +1208,9 @@ export function MatchingWorkspace({
                   : ""
               }`}
             >
-            {(session.basicRun || session.advancedRun) ? (
+            {/* SetView owns Basic set-first review. Advanced still uses explorers
+                until residual lookup/inspector chrome is migrated (ADR-0051). */}
+            {session.basicRun && !session.advancedRun ? (
               <MatchingSetView
                 session={session}
                 checked={selectedIds}

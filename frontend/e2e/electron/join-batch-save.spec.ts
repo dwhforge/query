@@ -154,7 +154,8 @@ for (const width of [1, 2, 3, 4, 5]) {
       expect(prepared.proposals.find((p: any) => JSON.stringify(p.mapKey) === JSON.stringify(sources[0])).affectedSourceRows).toBe(2);
       expect(await retrievalCount()).toBe(1);
       await expect(batch.getByTestId("matching-save")).toBeDisabled();
-      await batch.getByText("Review actions — explicit counted bulk", { exact: true }).click();
+      const reviewActions = batch.getByText("Review actions — explicit counted bulk", { exact: true });
+      if (await reviewActions.count()) await reviewActions.click();
       const bulk = batch.getByRole("button", { name: /^Accept high-confidence suggestions/ });
       const bulkCount = Number((await bulk.innerText()).match(/\((\d+)\)/)![1]);
       console.log(`${width}-key real host bulk eligibility: ${bulkCount}`);

@@ -15,7 +15,7 @@ claim that hosted PRs, releases or downloads were published.
 | PR-02H · 48065d3 | Opt-in inline Join → No match hints | [Report](../../openspec/changes/recon-lab-hints/report.md) |
 | PR-03 · a5aeebb | Original / prepared example / monthly comparison links | [Report](../../openspec/changes/recon-lab-comparison/report.md) |
 | PR-04 · 84330e7 | Reproduced preview freshness, cancel/error/empty and sample/full fixes | [Audit](../../openspec/changes/execution-confidence/report.md) |
-| Hint completion follow-up · a1249ec | Stop completed runs intercepting ordinary Escape | Electron reproducer added to [journey suite](../../e2e/electron/help-lab-journey.spec.ts) |
+| Hint completion follow-up · a1249ec | Stop completed runs intercepting ordinary Escape | Electron reproducer added to [journey suite](../../frontend/e2e/electron/help-lab-journey.spec.ts) |
 | PR-05 | Real flagship presentation, offline-first instructions and release boundary | [README](../../README.md), [guide](../GETTING_STARTED.md), [demos](../DEMOS.md), [development notes](../RELEASE_NOTES.md) |
 
 Runtime behavior deltas are merged into [Help Lab SoT](../../openspec/specs/help-lab/spec.md)
@@ -26,15 +26,15 @@ PR-05 changes no runtime behavior, so it adds no new product contract or ADR.
 
 | Step | Expected | Actual / result | Media / test |
 |---|---|---|---|
-| Edit working project → open lab → Cancel | Preserve edits, tabs and save target | PASS: project equality and old file bytes checked | [Switch suite](../../e2e/electron/help-lab-switch.spec.ts), [prompt](help-lab-switch-after-prompt.png) |
+| Edit working project → open lab → Cancel | Preserve edits, tabs and save target | PASS: project equality and old file bytes checked | [Switch suite](../../frontend/e2e/electron/help-lab-switch.spec.ts), [prompt](help-lab-switch-after-prompt.png) |
 | Save / Discard / failed Save / cancelled picker | Replace only after successful Save or explicit Discard | PASS on actual temporary files and host I/O | Switch suite, 13 scenarios |
 | Open flagship | Original dirty Join, one task, independent unsaved lab | PASS | [Task](recon-task-card.png) |
 | Show me → Join / No match | One optional pointer; semantic progression and completion | PASS including alternative path, Got it/Escape and cleanup | [Hint](recon-no-match-hint.png), [narrow fallback](recon-hint-narrow.png) |
 | Original → mapped example → monthly | Correct existing query/step, honest partial-example labels | PASS on real previews; no invented KPI | [Monthly](recon-monthly-comparison.png) |
-| Add COM-AMM → AMM-A in existing map → Save → Recompute | Show actual changed example rows | PASS: COM-AMM rows replaced by AMM-A rows; monthly output inspectable | [Journey suite](../../e2e/electron/help-lab-journey.spec.ts) |
+| Add COM-AMM → AMM-A in existing map → Save → Recompute | Show actual changed example rows | PASS: COM-AMM rows replaced by AMM-A rows; monthly output inspectable | [Journey suite](../../frontend/e2e/electron/help-lab-journey.spec.ts) |
 | Save as → reopen | Separate file/identity, reproducible saved content | PASS; tutorial session deliberately does not persist | Switch suite |
 | Switch query while preview pending | Never show prior-query rows as current | Reproduced failing before, PASS after | [Before](execution-pending-before.png), [after](execution-pending-after.png) |
-| Cancel, error, empty, sample/full, late reply | Explicit states; no stale completion | Reproduced before, regression PASS after, including retries | [Execution suite](../../e2e/electron/execution-states.spec.ts), [error after](execution-error-after.png) |
+| Cancel, error, empty, sample/full, late reply | Explicit states; no stale completion | Reproduced before, regression PASS after, including retries | [Execution suite](../../frontend/e2e/electron/execution-states.spec.ts), [error after](execution-error-after.png) |
 | Flagship without PostgreSQL/LLM/dbt build | Complete inspect/edit/recompute path locally | PASS in isolated Electron sessions; no such service needed | [Actual No match](flagship-join-lens.png) |
 
 This is an automated/interactive-agent evidence table, not a claimed human
@@ -83,7 +83,7 @@ from running Electron, not generated mockups.
 | Host Rust package | Exit 101; 31 passed, 2 failed |
 
 The sole full-Electron failure is the existing
-[mapping-create collision-name scenario](../../e2e/electron/mapping-create.spec.ts:291),
+[mapping-create collision-name scenario](../../frontend/e2e/electron/mapping-create.spec.ts:291),
 waiting for its expected output name. PR-01 independently reproduced it on the
 unmodified executor HEAD in an isolated worktree. Both PostgreSQL tests were
 skipped by their environment gate, not passed.

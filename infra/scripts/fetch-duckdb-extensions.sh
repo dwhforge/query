@@ -2,13 +2,13 @@
 # Download DuckDB extensions once, place them next to the app (flat `extensions/`).
 # Runtime: bundled DuckDB + LOAD from that folder — no INSTALL, no CDN.
 #
-# Usage: ./scripts/fetch-duckdb-extensions.sh [duckdb_version]
+# Usage: ./infra/scripts/fetch-duckdb-extensions.sh [duckdb_version]
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." ROOT="$(cd "$(dirname "$0")/.." && pwd)"ROOT="$(cd "$(dirname "$0")/.." && pwd)" pwd)"
-# Must match the *pinned* bundled duckdb-rs ABI (see crates/dwh-engine/Cargo.toml).
-# Prefer: cargo run -p dwh-engine --bin dwh-duckdb-info
-# Default matches crates/dwh-engine duckdb ~1.20000.0 → DuckDB v2.0.0.
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Must match the *pinned* bundled duckdb-rs ABI (see backend/crates/dwh-engine/Cargo.toml).
+# Prefer: (cd backend && cargo run -p dwh-engine --bin dwh-duckdb-info)
+# Default matches backend/crates/dwh-engine duckdb ~1.20000.0 → DuckDB v2.0.0.
 # CDN path uses library_version (v2.0.0), not source_id (d54cbbe3df).
 VERSION="${1:-v2.0.0}"
 [[ "$VERSION" == v* ]] || VERSION="v${VERSION}"
@@ -77,7 +77,7 @@ Required:
 - `httpfs.duckdb_extension` — s3:// and https://
 - `aws.duckdb_extension` — optional S3 credentials helper
 
-Refresh: `../scripts/fetch-duckdb-extensions.sh`
+Refresh: `../infra/scripts/fetch-duckdb-extensions.sh`
 EOF
 
 echo

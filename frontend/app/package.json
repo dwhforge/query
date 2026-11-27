@@ -1,0 +1,36 @@
+{
+  "name": "@dwhforge/app",
+  "private": true,
+  "version": "0.1.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform": "./src/platform.ts",
+    "./index.css": "./src/index.css",
+    "./types/pipeline": "./src/types/pipeline.ts",
+    "./lib/bridge": "./src/lib/bridge.ts",
+    "./lib/pgImport": "./src/lib/pgImport.ts",
+    "./app/*": "./src/app/*",
+    "./lib/*": "./src/lib/*",
+    "./types/*": "./src/types/*",
+    "./components/*": "./src/components/*",
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@dwhforge/contracts": "file:../../common/contracts/typescript",
+    "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "^3.13.12",
+    "@xyflow/react": "^12.12.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "typescript": "~5.8.3"
+  }
+}

@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 /**
  * Electron mapping-create smoke (experimental Playwright Electron API).
- * Run: `npm run test:e2e:electron`
+ * Run from frontend: `npm run test:e2e:electron`
  */
 export default defineConfig({
   testDir: "e2e/electron",

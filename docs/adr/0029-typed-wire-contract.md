@@ -28,7 +28,7 @@ Product sequence after ADR-0027/0028 fixes: **typed wire → format_version → 
 ## Consequences
 
 - Add `ts-rs` to `dwh-pipeline` (and host wire modules as needed).
-- Commit generated files under `src/types/generated/`.
+- Commit generated files under `common/contracts/typescript/`.
 - Hand-edited copies of generated IR types are forbidden; UI-only session types may remain hand-written until promoted.
 
 ## References

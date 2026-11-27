@@ -10,9 +10,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, _electron as electron } from "@playwright/test";
 
-const require = createRequire(import.meta.url);
-
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const frontendRoot = path.join(root, "frontend");
+const desktopRoot = path.join(frontendRoot, "desktop");
+const require = createRequire(path.join(frontendRoot, "package.json"));
 
 export function fixtureTemplateDir() {
   return path.join(root, "e2e/electron/fixtures/mapping-create");
@@ -121,7 +122,10 @@ export function ensureHostAndUiBuilt() {
     console.log("skipping host build (DWH_E2E_SKIP_HOST_BUILD=1)");
   } else if (forceHost || !fs.existsSync(releaseBin)) {
     console.log("building dwh-host (release)…");
-    const r = spawnSync("cargo", ["build", "-p", "dwh-host", "--release"], {
+    const r = spawnSync(
+      "cargo",
+      ["build", "--manifest-path", "backend/Cargo.toml", "-p", "dwh-host", "--release"],
+      {
       cwd: root,
       stdio: "inherit",
       shell: process.platform === "win32",
@@ -156,7 +160,7 @@ function electronExecutable() {
   } catch {
     /* fall through */
   }
-  return path.join(root, "node_modules", "electron", "dist", "electron");
+  return path.join(frontendRoot, "node_modules", "electron", "dist", "electron");
 }
 
 /**
@@ -176,7 +180,7 @@ export async function launchApp() {
       "--disable-gpu-sandbox",
       "--disable-gpu",
     ],
-    cwd: root,
+    cwd: desktopRoot,
     env: (() => {
       const env = {
         ...process.env,

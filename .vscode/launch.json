@@ -6,21 +6,28 @@
       "request": "launch",
       "name": "DWHForge (Electron UI)",
       "command": "npm run electron:dev",
-      "cwd": "${workspaceFolder}"
+      "cwd": "${workspaceFolder}/frontend"
     },
     {
       "type": "node-terminal",
       "request": "launch",
       "name": "Vite FE only (no Electron)",
       "command": "npm run dev",
-      "cwd": "${workspaceFolder}"
+      "cwd": "${workspaceFolder}/frontend"
     },
     {
       "type": "lldb",
       "request": "launch",
       "name": "dwh-host only (no UI)",
       "cargo": {
-        "args": ["build", "--release", "-p", "dwh-host"],
+        "args": [
+          "build",
+          "--manifest-path",
+          "backend/Cargo.toml",
+          "--release",
+          "-p",
+          "dwh-host"
+        ],
         "filter": {
           "name": "dwh-host",
           "kind": "bin"
@@ -40,7 +47,15 @@
       "request": "launch",
       "name": "dwh-preview (sample.csv)",
       "cargo": {
-        "args": ["build", "--bin", "dwh-preview", "-p", "dwh-engine"],
+        "args": [
+          "build",
+          "--manifest-path",
+          "backend/Cargo.toml",
+          "--bin",
+          "dwh-preview",
+          "-p",
+          "dwh-engine"
+        ],
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"
@@ -60,13 +75,24 @@
       "request": "launch",
       "name": "dwh-preview (pick CSV)",
       "cargo": {
-        "args": ["build", "--bin", "dwh-preview", "-p", "dwh-engine"],
+        "args": [
+          "build",
+          "--manifest-path",
+          "backend/Cargo.toml",
+          "--bin",
+          "dwh-preview",
+          "-p",
+          "dwh-engine"
+        ],
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"
         }
       },
-      "args": ["${input:csvPath}", "${input:filterCondition}"],
+      "args": [
+        "${input:csvPath}",
+        "${input:filterCondition}"
+      ],
       "cwd": "${workspaceFolder}"
     }
   ],

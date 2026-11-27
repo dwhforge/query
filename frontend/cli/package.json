@@ -1,0 +1,14 @@
+{
+  "name": "@dwhforge/cli",
+  "private": true,
+  "version": "0.1.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "dependencies": {
+    "@dwhforge/app": "*",
+    "@dwhforge/contracts": "file:../../common/contracts/typescript"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3"
+  }
+}

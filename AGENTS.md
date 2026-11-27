@@ -2,6 +2,19 @@
 
 All coding agents (Cursor and others) must follow this.
 
+
+## Repository layout (ADR-0054)
+
+| Area | Path |
+|------|------|
+| Rust workspace | `backend/` (artifacts in repo-root `target/`) |
+| npm workspaces | `frontend/` (`app`, `desktop`, `cli`) |
+| Generated wire TS | `common/contracts/typescript/` |
+| Infra scripts | `infra/scripts/` |
+| OpenCode | `integrations/opencode/` |
+
+Commands: `cd frontend && npm …`; `cargo --manifest-path backend/Cargo.toml …`.
+
 ## ADR + OpenSpec (required)
 
 Product decisions and behavior contracts are not optional context.

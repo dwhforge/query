@@ -8,15 +8,14 @@ This integration lets a user describe a **business data task in ordinary languag
 - Node.js 20+, npm dependencies for the existing DWHQuery CLI, built Rust Host, and access to the user's permitted CSV/Parquet/Postgres sources
 - A **dedicated Linux user and business workspace**, separate from the DWHQuery source checkout. This is a one-user evaluation; OpenCode is not treated as a multi-tenant sandbox.
 
-In the DWHQuery checkout (`feature/matching_redesign`):
+In the DWHQuery checkout:
 
 ```bash
-npm ci
-npm run cli:build
-cargo build -p dwh-host --release
+(cd frontend && npm ci && npm run cli:build)
+cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
 mkdir -p /tmp/dwhq-business-test
 cp examples/opencode-sales/*.csv /tmp/dwhq-business-test/
-node scripts/install-opencode-dwhquery.mjs /tmp/dwhq-business-test
+node frontend/scripts/install-opencode-dwhquery.mjs /tmp/dwhq-business-test
 ```
 
 The installer copies a **V2 server plugin** and a discoverable `dwhquery` skill into that business workspace under `.opencode/`. It writes `.opencode/dwhquery-adapter.json` with absolute CLI and Host paths. It refuses mismatched existing adapter files and symlinked `.opencode` paths, but upgrades the exact first published version in place. It records the actual Node executable used by the installer (`node` in config, overridable with `DWHQ_NODE_BIN`). It does **not** install OpenCode or select a model. Override binary locations with `DWHQ_CLI_BIN` and `DWHQ_HOST_BIN` when installing.
@@ -28,7 +27,7 @@ On the Linux server, run the following in the DWHQuery checkout. Enter the passw
 ```bash
 read -rsp 'OpenCode password (16+ chars): ' OPENCODE_PASSWORD; echo
 export OPENCODE_PASSWORD
-node scripts/run-opencode-dwhquery-web.mjs /tmp/dwhq-business-test
+node frontend/scripts/run-opencode-dwhquery-web.mjs /tmp/dwhq-business-test
 ```
 
 For the bundled CSV benchmark, set `DWHQ_ALLOW_SQL=1` in this server environment if you want the agent to author SQL-expression transformations (not a SQL sandbox). Raw row access requires the separate, deliberate `DWHQ_ALLOW_ROW_DATA=1` opt-in and a permission check.

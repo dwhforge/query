@@ -130,13 +130,15 @@ git clone --branch main https://github.com/dwhforge/query.git
 cd query
 
 # One-time preview extension setup; not a cloud service at runtime.
-./scripts/fetch-duckdb-extensions.sh
+./infra/scripts/fetch-duckdb-extensions.sh
 
-npm ci
-cargo build -p dwh-host --release
-./scripts/sync-duckdb-lib.sh
-npm run electron:dev
+(cd frontend && npm ci)
+cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+./infra/scripts/sync-duckdb-lib.sh
+(cd frontend && npm run electron:dev)
 ```
+
+Repository layout ([ADR-0054](docs/adr/0054-repository-layout.md)): Rust in `backend/`, npm workspaces in `frontend/` (`app` + `desktop` + `cli`), generated wire types in `common/contracts/typescript/`. Build artifacts remain at repo-root `target/` and `dist/`.
 
 The remote default branch is **main**, a development baseline—not a promise that
 it matches a released package. For a release-matched source build, check out that
@@ -195,11 +197,11 @@ Real workflows are the most useful feedback: which inputs you used, where a join
 Contributions to transformations, diagnostics, DuckDB/PostgreSQL compatibility, tests, docs, and desktop packaging are welcome. For a larger change, open an issue first to discuss the scope.
 
 ```bash
-cargo test -p dwh-pipeline
-npm run build
+cargo test --manifest-path backend/Cargo.toml -p dwh-pipeline
+(cd frontend && npm run build)
 ```
 
-For engine integration checks and PostgreSQL prerequisites, see [getting started](docs/GETTING_STARTED.md) and [`scripts/ci-duckdb-pg-attach.sh`](scripts/ci-duckdb-pg-attach.sh).
+For engine integration checks and PostgreSQL prerequisites, see [getting started](docs/GETTING_STARTED.md) and [`infra/scripts/ci-duckdb-pg-attach.sh`](infra/scripts/ci-duckdb-pg-attach.sh).
 
 ## License
 

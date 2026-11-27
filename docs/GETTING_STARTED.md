@@ -51,7 +51,7 @@ Secrets (Postgres DSN, S3 keys) live in `~/.dwhforge-query/secrets.json`, not in
 From the **repository root** (or the unpacked portable tree that contains `scripts/`):
 
 ```bash
-./scripts/fetch-dbt-venv.sh
+./infra/scripts/fetch-dbt-venv.sh
 ```
 
 Or from the app (**ADR-0023**): first launch offers **Install for me** / **Copy install script** into `~/.dwhforge-query/dbt-venv`; repeat via **File → Options…**.
@@ -140,18 +140,18 @@ fixtures/                # includes committed offline Help Lab assets
 dbt-venv/
 ```
 
-If Parse/Build say **dbt not found**, run `./scripts/fetch-dbt-venv.sh` in that folder (dev) or place a `dbt-venv` next to the binary with `bin/dbt` executable.
+If Parse/Build say **dbt not found**, run `./infra/scripts/fetch-dbt-venv.sh` in that folder (dev) or place a `dbt-venv` next to the binary with `bin/dbt` executable.
 
 ---
 
 ## 6. Dev machine (from source)
 
 ```bash
-./scripts/fetch-duckdb-extensions.sh   # once, needs network
-npm ci
-cargo build -p dwh-host --release
-./scripts/sync-duckdb-lib.sh
-npm run electron:dev
+./infra/scripts/fetch-duckdb-extensions.sh   # once, needs network
+(cd frontend && npm ci)
+cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+./infra/scripts/sync-duckdb-lib.sh
+(cd frontend && npm run electron:dev)
 ```
 
 Run those commands from a checked-out repository with Node 20+, stable Rust,
@@ -179,7 +179,7 @@ Prefer a normal terminal for `electron:dev` (avoid IDE “Debug” attach storms
 | Data returns zero rows | This is an empty result, not waiting; inspect filters, keys and preview scope |
 | Save before switching stops on Mapping/Matching drafts | Save those in their editor first; project-file Save is not warehouse/Matching Save-all |
 | White Electron window / GPU errors | Restart; Linux builds pass `--disable-gpu`. |
-| `dbt parse` / Build: dbt not found | `./scripts/fetch-dbt-venv.sh` |
+| `dbt parse` / Build: dbt not found | `./infra/scripts/fetch-dbt-venv.sh` |
 | Build: missing `DWH_PG_DSN` | Destination Postgres connection with DSN; or export env for CLI |
 | Schema `main_public` | Re-export with current host (includes `generate_schema_name` → real `public`) |
 | Only one table in PG | Enable **Publish to destination** on each mart (e.g. daily + monthly) |

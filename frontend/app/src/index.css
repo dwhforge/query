@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Vite root is frontend/desktop — without @source, utilities from app components are omitted. */
+@source "./**/*.{js,ts,jsx,tsx}";
+@source "../../desktop/src/**/*.{js,ts,jsx,tsx}";
 
 @font-face {
   font-family: "IBM Plex Sans";

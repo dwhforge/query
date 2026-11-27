@@ -4,7 +4,22 @@
   "version": "0.1.0",
   "license": "BUSL-1.1",
   "type": "module",
-  "description": "Monorepo root marker. Application npm workspaces live under frontend/ (ADR-0054). Root only holds shared Electron E2E Playwright resolution for repo-root e2e/.",
+  "description": "Monorepo root marker (ADR-0054). Application npm workspaces live under frontend/; root scripts forward there.",
+  "scripts": {
+    "dev": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "host:build": "npm run host:build --prefix frontend",
+    "cli:build": "npm run cli:build --prefix frontend",
+    "cli:test": "npm run cli:test --prefix frontend",
+    "types:generate": "npm run types:generate --prefix frontend",
+    "types:check": "npm run types:check --prefix frontend",
+    "test:unit": "npm run test:unit --prefix frontend",
+    "test:e2e:electron": "npm run test:e2e:electron --prefix frontend",
+    "electron:dev": "npm run electron:dev --prefix frontend",
+    "electron:pack": "npm run electron:pack --prefix frontend",
+    "start": "npm run start --prefix frontend",
+    "typecheck": "npm run typecheck --prefix frontend"
+  },
   "devDependencies": {
     "@playwright/test": "^1.49.1"
   }

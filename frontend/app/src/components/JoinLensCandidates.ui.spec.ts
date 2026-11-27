@@ -1,10 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
-const harness = buildSync({ stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+import { COMPONENT_APP_ROOT } from "./componentAppRoot";
+const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "tsx", contents: `
   import { createElement, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { JoinLens } from "./src/components/JoinLens";
   import { setHostPlatform } from "./src/platform";
+
   window.calls = []; window.pending = []; window.writes = []; window.matching = [];
   setHostPlatform({ invoke: async (cmd, args) => {
     window.calls.push({cmd, args});
@@ -36,6 +38,10 @@ const harness = buildSync({ stdin: { resolveDir: process.cwd(), loader: "tsx", c
   const root = createRoot(document.getElementById("root"));
   window.unmount = () => root.unmount(); root.render(createElement(App));
 ` }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
+  alias: {
+    "@dwhforge/app": `${COMPONENT_APP_ROOT}/src`,
+    "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../common/contracts/typescript`,
+  },
   define: { "import.meta.env.DWH_E2E": '"0"', "process.env.NODE_ENV": '"test"' },
 }).outputFiles[0]!.text;
 

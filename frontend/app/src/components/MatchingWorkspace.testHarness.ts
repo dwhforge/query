@@ -1,8 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
+import { COMPONENT_APP_ROOT } from "./componentAppRoot";
 
 // Component contract only. Actual CSV/Rust/atomic App execution is tested in Electron.
-const harness = buildSync({ stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "tsx", contents: `
   import { createElement, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { MatchingWorkspace } from "./src/components/MatchingWorkspace";
@@ -113,6 +114,10 @@ const harness = buildSync({ stdin: { resolveDir: process.cwd(), loader: "tsx", c
   }
   const root = createRoot(document.getElementById('root')); window.unmount = () => root.unmount(); root.render(createElement(App));
 ` }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
+  alias: {
+    "@dwhforge/app": `${COMPONENT_APP_ROOT}/src`,
+    "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../common/contracts/typescript`,
+  },
   define: { "import.meta.env.DWH_E2E": '"0"', "process.env.NODE_ENV": '"test"' } }).outputFiles[0]!.text;
 
 export async function mount(page: Page, width = 2, options: Record<string, unknown> = {}) {
@@ -125,6 +130,10 @@ export async function mount(page: Page, width = 2, options: Record<string, unkno
   if (options.noRun) return;
   await page.getByTestId("matching-apply-plan").click();
   if (options.holdRetrieve) return;
-  await expect(page.locator('tr[data-testid^="matching-row-"]')).toHaveCount(Math.min((options.reportOverride as any)?.sources?.length ?? 2, 50));
-  await page.getByText("Review actions — explicit counted bulk", { exact: true }).click();
+  // After a Basic/Advanced run the workspace mounts MatchingSetView (not LeftExplorer rows).
+  await expect(page.getByTestId("matching-set-view")).toBeVisible({ timeout: 15_000 });
+  const expected = Math.min((options.reportOverride as any)?.sources?.length ?? 2, 50);
+  await expect(
+    page.getByRole("region", { name: "Proposed relationships table" }).getByRole("row"),
+  ).toHaveCount(expected + 1); // header + data rows
 }

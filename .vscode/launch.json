@@ -22,12 +22,11 @@
       "cargo": {
         "args": [
           "build",
-          "--manifest-path",
-          "backend/Cargo.toml",
           "--release",
           "-p",
           "dwh-host"
         ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-host",
           "kind": "bin"
@@ -49,13 +48,12 @@
       "cargo": {
         "args": [
           "build",
-          "--manifest-path",
-          "backend/Cargo.toml",
           "--bin",
           "dwh-preview",
           "-p",
           "dwh-engine"
         ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"
@@ -77,13 +75,12 @@
       "cargo": {
         "args": [
           "build",
-          "--manifest-path",
-          "backend/Cargo.toml",
           "--bin",
           "dwh-preview",
           "-p",
           "dwh-engine"
         ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"

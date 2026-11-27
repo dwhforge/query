@@ -6,8 +6,8 @@ import {mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync} from "node:
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 
-const repoRoot = resolve(import.meta.dirname, "..");
-const cli = resolve(repoRoot, "dist/dwhq.mjs");
+const repoRoot = resolve(import.meta.dirname, "../..");
+const cli = resolve(repoRoot, "dist/cli/dwhq.mjs");
 const fakeHostCode = `#!/usr/bin/env node
 const net = require('node:net');
 const fs = require('node:fs');

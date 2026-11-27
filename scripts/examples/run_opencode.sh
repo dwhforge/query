@@ -1,7 +1,7 @@
 cd "$(dirname "$0")/../.."
 
 (cd frontend && npm ci && npm run cli:build)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 
 read -rsp 'OpenCode password: ' OPENCODE_PASSWORD
 echo

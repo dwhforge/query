@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mjs";
-import { emptyMatchingSession } from "../../src/app/matching/types";
+import { emptyMatchingSession } from "../../app/src/app/matching/types";
 
 let session: Awaited<ReturnType<typeof launchIsolatedSession>>;
 test.beforeEach(async () => { session = await launchIsolatedSession(); });
@@ -41,7 +41,7 @@ async function configureTextSteps(page: Page) {
 }
 async function requestLab(page: Page) {
   await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-  const title = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"))
+  const title = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"))
     .find((lab: any) => lab.id === "recon_ship_sales").title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();

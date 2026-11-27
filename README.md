@@ -133,7 +133,7 @@ cd query
 ./infra/scripts/fetch-duckdb-extensions.sh
 
 (cd frontend && npm ci)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 ./infra/scripts/sync-duckdb-lib.sh
 (cd frontend && npm run electron:dev)
 ```
@@ -197,7 +197,7 @@ Real workflows are the most useful feedback: which inputs you used, where a join
 Contributions to transformations, diagnostics, DuckDB/PostgreSQL compatibility, tests, docs, and desktop packaging are welcome. For a larger change, open an issue first to discuss the scope.
 
 ```bash
-cargo test --manifest-path backend/Cargo.toml -p dwh-pipeline
+(cd backend && cargo test -p dwh-pipeline)
 (cd frontend && npm run build)
 ```
 

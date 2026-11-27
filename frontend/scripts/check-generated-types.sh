@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # ADR-0029: regenerated bindings must match committed tree, including untracked files.
+# cwd=backend for cargo so .cargo/config.toml is discovered.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
@@ -22,24 +23,30 @@ manifest_before="$TMP/before.txt"
 
 BACKUP="$TMP/backup-generated"
 cp -a "$GEN_DIR" "$BACKUP"
-# Keep package.json; clear generated .ts for fresh export comparison inventory of ts-rs outputs
 find "$GEN_DIR" -type f -name '*.ts' -delete
 
 set +e
-cargo run -q --manifest-path backend/Cargo.toml -p dwh-pipeline --bin export-ts
-ec1=$?
-cargo run -q --manifest-path backend/Cargo.toml -p dwh-host --bin export-ts-host
-ec2=$?
+(
+  cd backend
+  # Do not let agent/CI CARGO_TARGET_DIR bypass backend/.cargo target-dir.
+  unset CARGO_TARGET_DIR
+  export PATH="${CARGO_HOME:+$CARGO_HOME/bin:}$HOME/.cargo/bin:$PATH"
+  cargo run -q -p dwh-pipeline --bin export-ts
+  ec1=$?
+  cargo run -q -p dwh-host --bin export-ts-host
+  ec2=$?
+  exit $((ec1 != 0 || ec2 != 0 ? 1 : 0))
+)
+ec=$?
 set -e
 
-if [[ $ec1 -ne 0 || $ec2 -ne 0 ]]; then
+if [[ $ec -ne 0 ]]; then
   rm -rf "$GEN_DIR"
   mv "$BACKUP" "$GEN_DIR"
   echo "export-ts failed" >&2
   exit 1
 fi
 
-# Restore package.json if exporter did not recreate it
 if [[ ! -f "$GEN_DIR/package.json" && -f "$BACKUP/package.json" ]]; then
   cp "$BACKUP/package.json" "$GEN_DIR/package.json"
 fi

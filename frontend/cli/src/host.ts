@@ -12,7 +12,8 @@ function findRepoRoot(): string {
     if (
       existsSync(join(dir, "backend/Cargo.toml")) ||
       existsSync(join(dir, "target/release/dwh-host")) ||
-      existsSync(join(dir, "target/release/dwh-host.exe"))
+      existsSync(join(dir, "target/release/dwh-host.exe")) ||
+      existsSync(join(dir, "dist/cli/dwhq.mjs"))
     ) {
       return dir;
     }
@@ -20,7 +21,7 @@ function findRepoRoot(): string {
     if (parent === dir) break;
     dir = parent;
   }
-  return resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  return resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 }
 
 type Reply = { id?: number; ok?: boolean; result?: unknown; error?: string; error_detail?: unknown };

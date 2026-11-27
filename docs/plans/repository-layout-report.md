@@ -30,7 +30,7 @@ Empty `infra/images|compose|environments` and `frontend/browser/` were **not** c
 - npm workspaces under `frontend/`; dependency direction `desktop → app`, `cli → app`.
 - Minimal platform seam: `setHostPlatform()` / `getHostPlatform()`; desktop wires `window.dwh`.
 - Wire contracts in `common/contracts/typescript/`; Rust remains SoT.
-- CLI artifact remains `dist/dwhq.mjs`; OpenCode under `integrations/opencode/`.
+- CLI artifact is `dist/cli/dwhq.mjs`; OpenCode under `integrations/opencode/`.
 
 ## Deviations
 
@@ -47,12 +47,12 @@ Empty `infra/images|compose|environments` and `frontend/browser/` were **not** c
 
 ```bash
 (cd frontend && npm ci)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 ./infra/scripts/sync-duckdb-lib.sh
 (cd frontend && npm run electron:dev)
 
 (cd frontend && npm run build)          # → dist/
-(cd frontend && npm run cli:build)      # → dist/dwhq.mjs
+(cd frontend && npm run cli:build)      # → dist/cli/dwhq.mjs
 (cd frontend && npm run types:generate)
 (cd frontend && npm run electron:pack)
 ```

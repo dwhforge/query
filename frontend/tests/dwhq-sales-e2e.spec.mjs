@@ -6,9 +6,10 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+const repoRoot = resolve(import.meta.dirname, "../..");
 const runReal = process.env.DWHQ_RUN_REAL_E2E === "1";
-const cli = resolve("dist/dwhq.mjs");
-const host = resolve(process.env.DWHQ_HOST_BIN || "target/release/dwh-host");
+const cli = resolve(repoRoot, "dist/cli/dwhq.mjs");
+const host = resolve(process.env.DWHQ_HOST_BIN || join(repoRoot, "target/release/dwh-host"));
 function invoke(...argv) {
   const cmd = spawnSync(process.execPath, [cli, ...argv], {
     encoding: "utf8", timeout: 60_000,
@@ -22,11 +23,11 @@ function invoke(...argv) {
 
 test("real Rust Host + DuckDB: CSV → JOIN → GroupBy → preview → dbt export", {skip: !runReal}, () => {
   assert.ok(existsSync(cli), "Build CLI first: npm run cli:build");
-  assert.ok(existsSync(host), "Build Rust Host first: cargo build -p dwh-host --release");
+  assert.ok(existsSync(host), "Build Rust Host first: (cd backend && cargo build -p dwh-host --release)");
   const temp = mkdtempSync(join(tmpdir(), "dwhq-sales-real-e2e-"));
   try {
     for (const name of ["sales.csv", "products.csv"])
-      copyFileSync(resolve("examples/opencode-sales", name), join(temp, name));
+      copyFileSync(resolve(repoRoot, "examples/opencode-sales", name), join(temp, name));
     const project = join(temp, "sales.json");
     invoke("project", "create", "--project", project, "--name", "Sales by category");
     invoke("query", "add", "--project", project, "--name", "Sales", "--csv", join(temp, "sales.csv"));

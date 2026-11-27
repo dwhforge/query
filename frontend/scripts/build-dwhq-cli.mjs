@@ -1,14 +1,17 @@
-/** Build standalone Node CLI from existing TypeScript application services. */
+/** Build standalone Node CLI into dist/cli/ (independent of desktop dist/). */
 import { build } from "esbuild";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(frontendRoot, "..");
+const outDir = path.join(repoRoot, "dist/cli");
+fs.mkdirSync(outDir, { recursive: true });
 
 await build({
   entryPoints: [path.join(frontendRoot, "cli/src/main.ts")],
-  outfile: path.join(repoRoot, "dist/dwhq.mjs"),
+  outfile: path.join(outDir, "dwhq.mjs"),
   platform: "node",
   format: "esm",
   bundle: true,
@@ -23,4 +26,9 @@ await build({
     ),
   },
 });
-console.log("Built dist/dwhq.mjs");
+try {
+  fs.chmodSync(path.join(outDir, "dwhq.mjs"), 0o755);
+} catch {
+  /* windows */
+}
+console.log("Built dist/cli/dwhq.mjs");

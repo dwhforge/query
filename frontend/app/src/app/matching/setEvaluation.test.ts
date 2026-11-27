@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
 import { evaluateSet, compareSetEvaluations, type SetEvaluationInput } from "./setEvaluation";
 
 const input = (overrides: Partial<SetEvaluationInput> = {}): SetEvaluationInput => ({
@@ -13,42 +13,71 @@ const input = (overrides: Partial<SetEvaluationInput> = {}): SetEvaluationInput 
   ], ...overrides,
 });
 
-describe("universal read-only Matching evaluation", () => {
-  it("counts LEFT keys, source rows and shared RIGHT output groups independently", () => {
-    const e = evaluateSet(input());
-    expect(e.stats).toMatchObject({ acquiredKeys: 4, acquiredSourceRows: 7,
+{
+  const e = evaluateSet(input());
+  assert.deepEqual(
+    {
+      acquiredKeys: e.stats.acquiredKeys,
+      acquiredSourceRows: e.stats.acquiredSourceRows,
+      proposed: e.stats.proposed,
+      ambiguous: e.stats.ambiguous,
+      noProposal: e.stats.noProposal,
+      incomplete: e.stats.incomplete,
+      distinctProposedOutputs: e.stats.distinctProposedOutputs,
+      manyToOneOutputGroups: e.stats.manyToOneOutputGroups,
+      notAcquired: e.stats.notAcquired,
+    },
+    {
+      acquiredKeys: 4, acquiredSourceRows: 7,
       proposed: 2, ambiguous: 1, noProposal: 1, incomplete: 0,
-      distinctProposedOutputs: 1, manyToOneOutputGroups: 1, notAcquired: 0 });
-  });
-  it("does not turn unknown full scope into zero remaining", () => {
-    const e = evaluateSet(input({ sourceComplete: null, sourceTotal: null }));
-    expect(e.stats.notAcquired).toBeNull();
-  });
-  it("does not call an incomplete proposed row fully proposed", () => {
-    const a = input();
-    const rows = a.rows.map((r, i) => i === 0 ? { ...r, searchIncomplete: true } : r);
-    expect(evaluateSet({ ...a, rows }).stats).toMatchObject({ proposed: 1, incomplete: 1 });
-  });
-  it("refuses to display falsely complete producer totals", () => {
-    expect(() => evaluateSet(input({sourceTotal: 50}))).toThrow(/Complete source coverage/);
-    expect(() => evaluateSet(input({rightTotal: 20}))).toThrow(/Complete RIGHT coverage/);
-    expect(() => evaluateSet(input({sourceComplete: null, sourceTotal: 1}))).toThrow(/Invalid source total/);
-  });
-  it("rejects duplicate complete source tuples", () => {
-    const a = input();
-    expect(() => evaluateSet({ ...a, rows: [...a.rows, { ...a.rows[0]!, id: "duplicate" }] })).toThrow(/one outcome/);
-  });
-  it("rejects unmatched scopes, changed RIGHT universes and unknown coverage for A/B", () => {
-    const a = evaluateSet(input());
-    expect(compareSetEvaluations(a, evaluateSet(input({ sourceScope: "all" }))).comparable).toBe(false);
-    expect(compareSetEvaluations(a, evaluateSet(input({ rightKeys: ['["other"]'] }))).comparable).toBe(false);
-    expect(compareSetEvaluations(a, evaluateSet(input({ targetComplete: null }))).comparable).toBe(false);
-  });
-  it("compares same-key outcomes but never claims frozen external data", () => {
-    const a = evaluateSet(input());
-    const b = evaluateSet(input({ runId: "r2", rows: input().rows.map(r => r.id === "4"
-      ? { ...r, right: ["c"], candidateId: "c", score: .99, outcome: "proposed" as const } : r) }));
-    expect(compareSetEvaluations(a, b)).toMatchObject({ comparable: true,
-      verifiedSameData: false, unchanged: 3, newProposals: 1 });
-  });
-});
+      distinctProposedOutputs: 1, manyToOneOutputGroups: 1, notAcquired: 0,
+    },
+  );
+}
+
+{
+  const e = evaluateSet(input({ sourceComplete: null, sourceTotal: null }));
+  assert.equal(e.stats.notAcquired, null);
+}
+
+{
+  const a = input();
+  const rows = a.rows.map((r, i) => i === 0 ? { ...r, searchIncomplete: true } : r);
+  const stats = evaluateSet({ ...a, rows }).stats;
+  assert.equal(stats.proposed, 1);
+  assert.equal(stats.incomplete, 1);
+}
+
+{
+  assert.throws(() => evaluateSet(input({sourceTotal: 50})), /Complete source coverage/);
+  assert.throws(() => evaluateSet(input({rightTotal: 20})), /Complete RIGHT coverage/);
+  assert.throws(() => evaluateSet(input({sourceComplete: null, sourceTotal: 1})), /Invalid source total/);
+}
+
+{
+  const a = input();
+  assert.throws(
+    () => evaluateSet({ ...a, rows: [...a.rows, { ...a.rows[0]!, id: "duplicate" }] }),
+    /one outcome/,
+  );
+}
+
+{
+  const a = evaluateSet(input());
+  assert.equal(compareSetEvaluations(a, evaluateSet(input({ sourceScope: "all" }))).comparable, false);
+  assert.equal(compareSetEvaluations(a, evaluateSet(input({ rightKeys: ['["other"]'] }))).comparable, false);
+  assert.equal(compareSetEvaluations(a, evaluateSet(input({ targetComplete: null }))).comparable, false);
+}
+
+{
+  const a = evaluateSet(input());
+  const b = evaluateSet(input({ runId: "r2", rows: input().rows.map(r => r.id === "4"
+    ? { ...r, right: ["c"], candidateId: "c", score: .99, outcome: "proposed" as const } : r) }));
+  const cmp = compareSetEvaluations(a, b);
+  assert.equal(cmp.comparable, true);
+  assert.equal(cmp.verifiedSameData, false);
+  assert.equal(cmp.unchanged, 3);
+  assert.equal(cmp.newProposals, 1);
+}
+
+console.log("ok setEvaluation.test.ts");

@@ -248,7 +248,7 @@ fn lifecycle(width: usize, batch: bool) {
     assert_join(&mapped, &[Some("uk"), None, Some("other")]);
     let project_path = root.0.join("saved.dwhproj.json");
     let mut project: Value = serde_json::from_str(include_str!(
-        "../../../../e2e/electron/fixtures/mapping-create/smoke.dwhproj.json"
+        "../../../../frontend/e2e/electron/fixtures/mapping-create/smoke.dwhproj.json"
     ))
     .unwrap();
     project["workspace"] = workspace.clone();

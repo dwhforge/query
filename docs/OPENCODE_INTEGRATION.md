@@ -12,7 +12,7 @@ In the DWHQuery checkout:
 
 ```bash
 (cd frontend && npm ci && npm run cli:build)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 mkdir -p /tmp/dwhq-business-test
 cp examples/opencode-sales/*.csv /tmp/dwhq-business-test/
 node frontend/scripts/install-opencode-dwhquery.mjs /tmp/dwhq-business-test
@@ -96,7 +96,7 @@ The initial adapter mistakenly used `process.execPath`, which points to OpenCode
 
 ```bash
 node scripts/install-opencode-dwhquery.mjs /tmp/dwhq-business-test
-node dist/dwhq.mjs tools
+node dist/cli/dwhq.mjs tools
 ```
 
 Restart the OpenCode server to reload the copied plugin. The installer only updates unmodified installations of the original adapter; manually modified files are deliberately refused. The tool config's `node` path is now explicit; do not replace it with OpenCode's `process.execPath`.

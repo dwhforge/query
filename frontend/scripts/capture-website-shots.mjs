@@ -15,10 +15,11 @@ import {
   openFixtureProject,
   wizard,
 } from "../e2e/electron/helpers/launch.mjs";
-import captureConfig from "../website/capture.config.mjs";
+import captureConfig from "../../website/capture.config.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = path.join(root, captureConfig.outDir);
+const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(frontendRoot, "..");
+const outDir = path.join(repoRoot, captureConfig.outDir);
 
 const onlyArg = process.argv.find((a) => a.startsWith("--only="));
 const only = onlyArg

@@ -5,6 +5,7 @@
       "label": "ui:dev",
       "type": "npm",
       "script": "dev",
+      "path": "frontend/",
       "isBackground": true,
       "problemMatcher": {
         "owner": "vite",
@@ -26,6 +27,7 @@
       "label": "ui:build",
       "type": "npm",
       "script": "build",
+      "path": "frontend/",
       "problemMatcher": ["$tsc"],
       "presentation": {
         "reveal": "silent"
@@ -36,7 +38,7 @@
       "type": "shell",
       "command": "cargo test -p dwh-pipeline",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/backend"
       },
       "group": {
         "kind": "test",
@@ -49,7 +51,7 @@
       "type": "shell",
       "command": "cargo build -p dwh-engine",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/backend"
       },
       "group": "build",
       "problemMatcher": ["$rustc"]
@@ -59,7 +61,7 @@
       "type": "shell",
       "command": "cargo run -p dwh-engine --bin dwh-preview -- ${workspaceFolder}/fixtures/sample.csv 'amount > 1000'",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/backend"
       },
       "problemMatcher": ["$rustc"]
     }

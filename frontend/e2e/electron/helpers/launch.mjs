@@ -10,13 +10,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, _electron as electron } from "@playwright/test";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const frontendRoot = path.join(root, "frontend");
+const frontendRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../..",
+);
+const root = path.resolve(frontendRoot, "..");
 const desktopRoot = path.join(frontendRoot, "desktop");
+const backendRoot = path.join(root, "backend");
 const require = createRequire(path.join(frontendRoot, "package.json"));
 
 export function fixtureTemplateDir() {
-  return path.join(root, "e2e/electron/fixtures/mapping-create");
+  return path.join(frontendRoot, "e2e/electron/fixtures/mapping-create");
 }
 
 /**
@@ -124,12 +128,13 @@ export function ensureHostAndUiBuilt() {
     console.log("building dwh-host (release)…");
     const r = spawnSync(
       "cargo",
-      ["build", "--manifest-path", "backend/Cargo.toml", "-p", "dwh-host", "--release"],
+      ["build", "-p", "dwh-host", "--release"],
       {
-      cwd: root,
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+        cwd: backendRoot,
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      },
+    );
     if (r.status !== 0) throw new Error("host:build failed");
   }
   const resolved = resolveHostBinary();
@@ -142,10 +147,10 @@ export function ensureHostAndUiBuilt() {
       "WARNING: portable dwh-host beside the app takes precedence over target/release — rebuild that binary too if host sources changed.",
     );
   }
-  const indexHtml = path.join(root, "dist/index.html");
+  const indexHtml = path.join(root, "dist/desktop/index.html");
   if (!fs.existsSync(indexHtml)) {
     throw new Error(
-      "dist/index.html missing — run `npm run test:e2e:electron` (builds UI with DWH_E2E=1) or rebuild dist",
+      "dist/desktop/index.html missing — run `npm run test:e2e:electron` (builds UI with DWH_E2E=1) or rebuild dist",
     );
   }
   return resolved;

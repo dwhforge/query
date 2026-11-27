@@ -149,7 +149,7 @@ If Parse/Build say **dbt not found**, run `./infra/scripts/fetch-dbt-venv.sh` in
 ```bash
 ./infra/scripts/fetch-duckdb-extensions.sh   # once, needs network
 (cd frontend && npm ci)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 ./infra/scripts/sync-duckdb-lib.sh
 (cd frontend && npm run electron:dev)
 ```

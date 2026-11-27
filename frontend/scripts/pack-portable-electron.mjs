@@ -3,9 +3,8 @@
  * Portable Linux/Windows folder: Electron + dwh-host + DuckDB + extensions + fixtures.
  * Output: dist-portable/dwhforge-query-<ver>-electron-<os>-x64/
  *
- * Electron is **copied** from the build tree's node_modules (already downloaded by
- * `npm install`). Do not re-npm-install into staging — that skips the binary when
- * electron is only a devDependency / omit=dev.
+ * Pack runtime layout keeps flat `dist/` + `electron/` beside `dwh-host`
+ * (compatible with portable ROOT resolution). Source build lives in dist/desktop/.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +30,6 @@ const hostName = platform === "windows" ? "dwh-host.exe" : "dwh-host";
 const hostCandidates = [
   process.env.DWH_HOST_BIN,
   path.join(repoRoot, "target", "release", hostName),
-  // cargo zigbuild (glibc-pinned Linux release)
   path.join(repoRoot, "target", "x86_64-unknown-linux-gnu", "release", hostName),
 ].filter(Boolean);
 const hostSrc = hostCandidates.find((p) => fs.existsSync(p));
@@ -43,9 +41,9 @@ if (!hostSrc) {
 }
 console.log(`Using host: ${hostSrc}`);
 
-const dist = path.join(repoRoot, "dist");
-if (!fs.existsSync(dist)) {
-  console.error("Missing dist/ — run npm run build");
+const desktopDist = path.join(repoRoot, "dist", "desktop");
+if (!fs.existsSync(path.join(desktopDist, "index.html"))) {
+  console.error("Missing dist/desktop/ — run npm run build");
   process.exit(1);
 }
 
@@ -60,8 +58,8 @@ if (!fs.existsSync(electronBinSrc)) {
   process.exit(1);
 }
 
-// Minimal app payload (UI is prebuilt; no need for react/etc in node_modules)
-fs.cpSync(dist, path.join(staging, "dist"), { recursive: true });
+// Portable runtime: flatten desktop build into pack `dist/`
+fs.cpSync(desktopDist, path.join(staging, "dist"), { recursive: true });
 fs.cpSync(path.join(desktopRoot, "electron"), path.join(staging, "electron"), {
   recursive: true,
 });
@@ -89,7 +87,6 @@ fs.cpSync(path.join(repoRoot, "fixtures"), path.join(staging, "fixtures"), {
   recursive: true,
 });
 
-// Bundle Electron runtime (binary + libs under dist/)
 const electronDest = path.join(staging, "node_modules", "electron");
 fs.mkdirSync(path.dirname(electronDest), { recursive: true });
 fs.cpSync(electronPkg, electronDest, { recursive: true });

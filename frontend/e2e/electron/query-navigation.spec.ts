@@ -19,7 +19,7 @@ test.afterEach(async () => {
 
 async function openLab(page: Page) {
   await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-  const title = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"))
+  const title = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"))
     .find((c: any) => c.id === "recon_ship_sales").title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();
@@ -242,7 +242,7 @@ test("Join prepared status cannot leak through committed project replacement", a
     await startedJoin(page, "join_prepare_status");
     // Same real lab route, new project identity, committed replacement reset.
     await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-    const title = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8")).find((c: any) => c.id === "recon_ship_sales").title;
+    const title = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8")).find((c: any) => c.id === "recon_ship_sales").title;
     await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
       .getByRole("button", { name: "Open lab", exact: true }).click();
     await page.getByRole("dialog", { name: "Save changes before switching projects?" })

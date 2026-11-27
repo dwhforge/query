@@ -2,25 +2,23 @@
 /**
  * Build a capture-mode UI + host, then shoot website feature PNGs.
  *
- * Capture mode (`DWH_CAPTURE=1`) enables the same renderer fixture hooks as
- * `DWH_E2E=1` (open project without native dialogs) but is a separate workflow
- * from Playwright smoke tests — use this when refreshing marketing shots.
- *
  *   npm run capture:website
  *   npm run capture:website -- --only join-lens
- *   DWH_CAPTURE_SKIP_UI_BUILD=1 npm run capture:website   # reuse dist/
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import captureConfig from "../website/capture.config.mjs";
+import captureConfig from "../../website/capture.config.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendRoot = path.resolve(scriptsDir, "..");
+const repoRoot = path.resolve(frontendRoot, "..");
+const backendRoot = path.join(repoRoot, "backend");
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, {
-    cwd: root,
+    cwd: opts.cwd ?? repoRoot,
     stdio: "inherit",
     shell: process.platform === "win32" || cmd === "npm" || cmd === "npx",
     ...opts,
@@ -29,13 +27,13 @@ function run(cmd, args, opts = {}) {
 }
 
 const hostName = process.platform === "win32" ? "dwh-host.exe" : "dwh-host";
-const hostBin = path.join(root, "target/release", hostName);
+const hostBin = path.join(repoRoot, "target/release", hostName);
 
 if (process.env.DWH_CAPTURE_SKIP_HOST_BUILD === "1") {
   console.log("skipping host build (DWH_CAPTURE_SKIP_HOST_BUILD=1)");
 } else {
   console.log("building dwh-host (release)…");
-  run("cargo", ["build", "-p", "dwh-host", "--release"]);
+  run("cargo", ["build", "-p", "dwh-host", "--release"], { cwd: backendRoot });
 }
 if (!fs.existsSync(hostBin)) {
   console.error(`dwh-host missing at ${hostBin}`);
@@ -43,20 +41,20 @@ if (!fs.existsSync(hostBin)) {
 }
 console.log(`capture host binary: ${hostBin}`);
 
-const indexHtml = path.join(root, "dist/index.html");
+const indexHtml = path.join(repoRoot, "dist/desktop/index.html");
 if (
   process.env.DWH_CAPTURE_SKIP_UI_BUILD === "1" &&
   fs.existsSync(indexHtml)
 ) {
   console.log("skipping UI build (DWH_CAPTURE_SKIP_UI_BUILD=1)");
 } else {
-  console.log("building UI (dist/) with DWH_CAPTURE=1…");
+  console.log("building UI (dist/desktop/) with DWH_CAPTURE=1…");
   run("npm", ["run", "build"], {
+    cwd: frontendRoot,
     env: {
       ...process.env,
       DWH_ELECTRON_BUILD: "1",
       DWH_CAPTURE: "1",
-      // Fixture open hooks share the E2E gate in the renderer.
       DWH_E2E: "1",
     },
   });
@@ -70,7 +68,8 @@ for (const s of disabled) {
 }
 
 const forward = process.argv.slice(2);
-run("node", ["scripts/capture-website-shots.mjs", ...forward], {
+run("node", [path.join(scriptsDir, "capture-website-shots.mjs"), ...forward], {
+  cwd: frontendRoot,
   env: {
     ...process.env,
     ELECTRON_DISABLE_SANDBOX: "1",

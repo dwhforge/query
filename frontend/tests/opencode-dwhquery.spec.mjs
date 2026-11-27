@@ -8,8 +8,8 @@ import { pathToFileURL } from "node:url"
 import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 
-const root = resolve(import.meta.dirname, "..")
-const install = join(root, "scripts/install-opencode-dwhquery.mjs")
+const root = resolve(import.meta.dirname, "../..")
+const install = join(root, "frontend/scripts/install-opencode-dwhquery.mjs")
 const fakeCli = `#!/usr/bin/env node
 console.log(JSON.stringify({ ok: true, argv: process.argv.slice(2), host: process.env.DWHQ_HOST_BIN, userSqlEnabled: process.env.DWHQ_ALLOW_SQL === '1' }))
 `
@@ -224,7 +224,7 @@ if(process.argv[2]==="--version") console.log("2.4.0");
 else {writeFileSync(process.env.OPENCODE_CAPTURE, JSON.stringify({argv:process.argv.slice(2),cwd:process.cwd(),hasPassword:Boolean(process.env.OPENCODE_PASSWORD)}));}
 `)
     chmodSync(mock, 0o755)
-    const launcher = join(root, "scripts/run-opencode-dwhquery-web.mjs")
+    const launcher = join(root, "frontend/scripts/run-opencode-dwhquery-web.mjs")
     const baseEnv = {...process.env, OPENCODE_BIN: mock, OPENCODE_CAPTURE: capture}
     const unauth = spawnSync(process.execPath, [launcher, f.business], { env: {...baseEnv, OPENCODE_PASSWORD:""}, encoding:"utf8" })
     assert.notEqual(unauth.status, 0)

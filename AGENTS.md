@@ -13,7 +13,7 @@ All coding agents (Cursor and others) must follow this.
 | Infra scripts | `infra/scripts/` |
 | OpenCode | `integrations/opencode/` |
 
-Commands: `cd frontend && npm …`; `cargo --manifest-path backend/Cargo.toml …`.
+Commands: `cd frontend && npm …` (or root forwarder); `(cd backend && cargo …)` so `backend/.cargo/config.toml` loads. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
 
 ## ADR + OpenSpec (required)
 

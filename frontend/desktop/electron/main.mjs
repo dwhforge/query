@@ -70,8 +70,10 @@ function portableRoot() {
 
 function resolveIndexHtml() {
   const candidates = [
+    // Portable pack: flat `dist/` next to electron/
     path.join(ROOT, "dist", "index.html"),
-    path.join(REPO_ROOT, "dist", "index.html"),
+    // Monorepo: desktop build under dist/desktop/
+    path.join(REPO_ROOT, "dist", "desktop", "index.html"),
     path.join(app.getAppPath(), "dist", "index.html"),
   ];
   for (const p of candidates) {
@@ -134,7 +136,7 @@ function startHost() {
     if (!fs.existsSync(bin)) {
       reject(
         new Error(
-          `dwh-host not found at ${bin}. Run: cargo build --manifest-path backend/Cargo.toml -p dwh-host --release`,
+          `dwh-host not found at ${bin}. Run: (cd backend && cargo build -p dwh-host --release)`,
         ),
       );
       return;
@@ -363,8 +365,8 @@ function createWindow() {
     void mainWindow.loadFile(indexHtml);
   } else {
     const msg =
-      "UI not found (dist/index.html). For portable: re-pack release. " +
-      "For dev: npm run electron:dev (sets VITE_DEV_SERVER_URL).";
+      "UI not found (dist/desktop/index.html or pack dist/index.html). " +
+      "For portable: re-pack release. For dev: npm run electron:dev.";
     console.error(`[dwh] ${msg}`);
     dialog.showErrorBox("DWHForge Query", msg);
   }

@@ -8,7 +8,7 @@ Status: **experimental**. External coding agents use this as a tool; the user do
 npm ci
 npm run cli:build
 cargo build -p dwh-host --release
-node dist/dwhq.mjs tools
+node dist/cli/dwhq.mjs tools
 ```
 
 `dwh-host` path defaults to `./target/release/dwh-host` from the repository root; override with `DWHQ_HOST_BIN=/absolute/path/to/dwh-host`.
@@ -19,19 +19,19 @@ All commands produce one JSON object on stdout and set a nonzero exit code on fa
 
 User: *“Я хочу увидеть поступления по договорам, проверить потерянные платежи и получить повторяемый расчёт.”*
 
-A coding harness can discover `node dist/dwhq.mjs tools` and issue commands such as:
+A coding harness can discover `node dist/cli/dwhq.mjs tools` and issue commands such as:
 
 ```sh
-node dist/dwhq.mjs project create --project /tmp/receipts.json --name Receipts
-node dist/dwhq.mjs query add --project /tmp/receipts.json --name Payments --csv /data/payments.csv
-node dist/dwhq.mjs query add --project /tmp/receipts.json --name Contracts --csv /data/contracts.csv
-node dist/dwhq.mjs project inspect --project /tmp/receipts.json
+node dist/cli/dwhq.mjs project create --project /tmp/receipts.json --name Receipts
+node dist/cli/dwhq.mjs query add --project /tmp/receipts.json --name Payments --csv /data/payments.csv
+node dist/cli/dwhq.mjs query add --project /tmp/receipts.json --name Contracts --csv /data/contracts.csv
+node dist/cli/dwhq.mjs project inspect --project /tmp/receipts.json
 # Retrieve generated query IDs from the JSON output; never guess them.
-node dist/dwhq.mjs query join --project /tmp/receipts.json --query q_payments --right q_contracts --on '[{"left":"contract_id","right":"contract_id"}]'
-node dist/dwhq.mjs project validate --project /tmp/receipts.json
-node dist/dwhq.mjs join diagnose --project /tmp/receipts.json --query q_payments --index 1
-node dist/dwhq.mjs query preview --project /tmp/receipts.json --query q_payments
-node dist/dwhq.mjs project export --project /tmp/receipts.json --output-dir /tmp/receipts_dbt
+node dist/cli/dwhq.mjs query join --project /tmp/receipts.json --query q_payments --right q_contracts --on '[{"left":"contract_id","right":"contract_id"}]'
+node dist/cli/dwhq.mjs project validate --project /tmp/receipts.json
+node dist/cli/dwhq.mjs join diagnose --project /tmp/receipts.json --query q_payments --index 1
+node dist/cli/dwhq.mjs query preview --project /tmp/receipts.json --query q_payments
+node dist/cli/dwhq.mjs project export --project /tmp/receipts.json --output-dir /tmp/receipts_dbt
 ```
 
 IDs are **illustrative**. The agent must discover generated IDs using `project inspect`. The user can open the saved `.json` project in the desktop IDE. The export writes dbt files but does not run `dbt build` or publish to an external database.
@@ -39,7 +39,7 @@ IDs are **illustrative**. The agent must discover generated IDs using `project i
 To add a transformation, use the typed query-edit service:
 
 ```sh
-node dist/dwhq.mjs query step --project /tmp/receipts.json --query q_payments --step '{"type":"SelectColumns","payload":{"columns":["contract_id","amount"]}}'
+node dist/cli/dwhq.mjs query step --project /tmp/receipts.json --query q_payments --step '{"type":"SelectColumns","payload":{"columns":["contract_id","amount"]}}'
 ```
 
 Other commands: `query derive`, `query focus`, `query describe`, `connection add` (Postgres credentials supplied only through `--dsn-env ENV_VAR`). Read `tools` for supported operation names.

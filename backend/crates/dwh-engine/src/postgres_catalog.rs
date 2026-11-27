@@ -462,7 +462,7 @@ mod pg_schema_import_integration {
     use std::collections::BTreeMap;
     use std::process::Command;
 
-    const FIXTURE_SQL: &str = include_str!("../../../../e2e/electron/fixtures/pg-import/setup.sql");
+    const FIXTURE_SQL: &str = include_str!("../../../../frontend/e2e/electron/fixtures/pg-import/setup.sql");
 
     fn dsn() -> Option<String> {
         std::env::var("DWH_PG_DSN")

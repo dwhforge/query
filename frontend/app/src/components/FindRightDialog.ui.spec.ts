@@ -1,9 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
 import type { JoinKeyFuzzySuggest } from "../lib/bridge";
+import { COMPONENT_APP_ROOT } from "./componentAppRoot";
 // Standalone browser component tests. No Rust host or Electron process required.
 const harness = buildSync({
-  stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+  stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "tsx", contents: `
     import { createElement, useState } from "react";
     import { createRoot } from "react-dom/client";
     import { FindRightDialog } from "./src/components/FindRightDialog";
@@ -35,6 +36,10 @@ const harness = buildSync({
     createRoot(document.getElementById("root")).render(createElement(App));
   ` },
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
+  alias: {
+    "@dwhforge/app": `${COMPONENT_APP_ROOT}/src`,
+    "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../common/contracts/typescript`,
+  },
   define: { "import.meta.env.DWH_E2E": '"0"', "process.env.NODE_ENV": '"test"' },
 }).outputFiles[0]!.text;
 

@@ -17,7 +17,8 @@ export default defineConfig(() => ({
   base: electron || process.env.DWH_ELECTRON_BUILD === "1" ? "./" : "/",
   root: desktopRoot,
   build: {
-    outDir: path.join(repoRoot, "dist"),
+    // Independent of dist/cli/ (ADR-0054 acceptance).
+    outDir: path.join(repoRoot, "dist/desktop"),
     emptyOutDir: true,
   },
   resolve: {

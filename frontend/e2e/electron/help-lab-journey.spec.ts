@@ -4,7 +4,7 @@ import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mj
 
 async function openLab(page: Page, id = "recon_ship_sales", discard = false) {
   await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-  const catalog = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"));
+  const catalog = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"));
   const title = catalog.find((c: { id: string }) => c.id === id).title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();

@@ -9,11 +9,11 @@ const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const repo = resolve(frontendRoot, "..")
 const argv = process.argv.slice(2)
 if (argv.length !== 1 || argv[0] === "--help") {
-  console.error("Usage: node frontend/scripts/install-opencode-dwhquery.mjs /path/to/business-workspace\nBuild first: (cd frontend && npm run cli:build) && cargo build --manifest-path backend/Cargo.toml -p dwh-host --release")
+  console.error("Usage: node frontend/scripts/install-opencode-dwhquery.mjs /path/to/business-workspace\nBuild first: (cd frontend && npm run cli:build) && (cd backend && cargo build -p dwh-host --release)")
   process.exit(argv[0] === "--help" ? 0 : 2)
 }
 const destination = resolve(argv[0])
-const cli = resolve(process.env.DWHQ_CLI_BIN || join(repo, "dist/dwhq.mjs"))
+const cli = resolve(process.env.DWHQ_CLI_BIN || join(repo, "dist/cli/dwhq.mjs"))
 const host = resolve(process.env.DWHQ_HOST_BIN || join(repo, "target/release", process.platform === "win32" ? "dwh-host.exe" : "dwh-host"))
 // The installer runs under Node; OpenCode itself runs under Bun and must never be reused as the CLI runtime.
 const node = resolve(process.env.DWHQ_NODE_BIN || process.execPath)

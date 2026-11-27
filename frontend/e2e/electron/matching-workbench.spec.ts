@@ -62,7 +62,7 @@ test("existing vendor Help Lab: sequential review, unified reverse evidence, rea
     let page = app.page;
     await page.setViewportSize({ width: 1700, height: 1200 });
     await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-    const catalog = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"));
+    const catalog = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"));
     const title = catalog.find((c: any) => c.id === "name_region_match").title;
     await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).getByRole("button", { name: "Open lab", exact: true }).click();
     await openMatching(page);

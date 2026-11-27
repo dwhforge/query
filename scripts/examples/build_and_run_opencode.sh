@@ -1,7 +1,7 @@
 cd "$(dirname "$0")/../.."
 
 (cd frontend && npm ci && npm run cli:build)
-cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
+(cd backend && cargo build -p dwh-host --release)
 
 mkdir -p /tmp/dwhq-business-test
 cp examples/opencode-sales/*.csv /tmp/dwhq-business-test/

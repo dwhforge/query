@@ -1,5 +1,5 @@
 import { test, expect, type Page, type ElectronApplication } from "@playwright/test";
-import type { Project } from "../../src/types/pipeline";
+import type { Project } from "../../app/src/types/pipeline";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -16,7 +16,7 @@ declare global {
 
 async function openReconLab(page: Page) {
   await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
-  const catalog = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"));
+  const catalog = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"));
   const title = catalog.find((c: { id: string }) => c.id === "recon_ship_sales").title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();

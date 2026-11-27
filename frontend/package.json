@@ -13,13 +13,16 @@
     "dev": "npm run dev -w @dwhforge/desktop",
     "build": "npm run build -w @dwhforge/desktop",
     "preview": "npm run preview -w @dwhforge/desktop",
-    "host:build": "cargo build --manifest-path ../backend/Cargo.toml -p dwh-host --release",
+    "host:build": "node scripts/cargo-in-backend.mjs build -p dwh-host --release",
     "cli:build": "node scripts/build-dwhq-cli.mjs",
-    "cli:test": "npm run cli:build && node --test --test-reporter=spec ../tests/dwhq-cli.spec.mjs",
+    "cli:test": "npm run cli:build && node --test --test-reporter=spec tests/dwhq-cli.spec.mjs",
+    "opencode:test": "node --test --test-reporter=spec tests/opencode-dwhquery.spec.mjs",
     "types:generate": "bash scripts/export-ts-types.sh",
     "types:check": "bash scripts/check-generated-types.sh",
     "test:unit": "node scripts/run-unit-tests.mjs",
+    "test:component": "node scripts/run-component-tests.mjs",
     "test:e2e:electron": "node scripts/run-electron-e2e.mjs",
+    "test:dist-independence": "node scripts/verify-dist-independence.mjs",
     "capture:website": "node scripts/run-website-capture.mjs",
     "electron:dev": "npm run host:build && node scripts/electron-dev.mjs",
     "electron:pack": "npm run host:build && npm run build && node scripts/pack-portable-electron.mjs",
@@ -27,6 +30,8 @@
     "typecheck": "npm run typecheck -w @dwhforge/app && npm run typecheck -w @dwhforge/desktop"
   },
   "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^22.15.0",
     "esbuild": "^0.25.12"
   },
   "optionalDependencies": {

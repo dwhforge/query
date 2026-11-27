@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mjs";
-import { emptyMatchingSession } from "../../src/app/matching/types";
+import { emptyMatchingSession } from "../../app/src/app/matching/types";
 
 let session: Awaited<ReturnType<typeof launchIsolatedSession>>;
 test.beforeEach(async () => {
@@ -50,7 +50,7 @@ async function openMatching(dirty = false) {
 
 async function requestLab(page: Page) {
   await tab(page, "Help Lab").click();
-  const catalog = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"));
+  const catalog = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"));
   const title = catalog.find((c: any) => c.id === "recon_ship_sales").title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();
@@ -154,7 +154,7 @@ test("project replacement Cancel retains dirty tabs; Discard resets owners and k
 test("quality service switches independently and project replacement clears its availability", async () => {
   const { page } = session;
   await tab(page, "Help Lab").click();
-  const catalog = JSON.parse(fs.readFileSync("fixtures/labs/catalog.json", "utf8"));
+  const catalog = JSON.parse(fs.readFileSync("../fixtures/labs/catalog.json", "utf8"));
   const title = catalog.find((c: any) => c.id === "mapping_quality").title;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("button", { name: "Open lab", exact: true }).click();

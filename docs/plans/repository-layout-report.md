@@ -87,4 +87,4 @@ cargo build --manifest-path backend/Cargo.toml -p dwh-host --release
 
 ## Final commit
 
-See branch tip after `refactor: unify repository layout and separate frontend application from desktop host`.
+`f73ef8bfeb0bb9e828bbc74b8f529d66f8dd5c86` — `refactor: unify repository layout and separate frontend application from desktop host`

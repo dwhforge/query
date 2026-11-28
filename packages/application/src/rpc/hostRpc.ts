@@ -35,7 +35,12 @@ export function isHostRpcError(e: unknown): e is HostRpcError {
 export function isHostCancelled(e: unknown): boolean {
   if (e instanceof HostRpcError && e.kind === "cancelled") return true;
   const msg = e instanceof Error ? e.message : String(e);
-  return /preview cancelled|superseded|cancelled/i.test(msg);
+  // Also match `String(err)` forms ("Error: Preview superseded.") and bare banners.
+  if (/preview cancelled|superseded|cancelled/i.test(msg)) return true;
+  if (e instanceof Error && /preview cancelled|superseded|cancelled/i.test(String(e))) {
+    return true;
+  }
+  return false;
 }
 
 export function isHostConflict(e: unknown): boolean {

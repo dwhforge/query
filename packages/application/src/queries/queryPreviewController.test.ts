@@ -120,7 +120,7 @@ for (const failure of [false, true]) {
   assert.equal(h.owner.getSnapshot().phase, "ready"); assert.equal(h.errors.at(-1), null);
   pending = h.owner.run(); h.calls[2].reply.reject("Preview cancelled."); await pending;
   assert.equal(h.owner.getSnapshot().phase, "cancelled");
-  assert.deepEqual(h.errors, ["broken", null], "host cancel is quiet, not a client error");
+  assert.deepEqual(h.errors, ["broken", null, null], "host cancel clears banner, not a client error");
   assert.equal(h.owner.getSnapshot().loading, false);
 }
 // Sample/full caches are distinct; refresh repeatedly bypasses cache in current mode.

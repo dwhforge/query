@@ -115,6 +115,7 @@ import {
   type OpProgressState,
 } from "./components/OpProgress";
 import { ErrorBanner } from "./components/ErrorBanner";
+import { isHostCancelled } from "./lib/hostRpc";
 import {
   JoinDiagnosticsPanel,
   type JoinDiagKind,
@@ -1086,7 +1087,12 @@ function App() {
   const queryPreview = useQueryPreview({
     project, workspace: dataWorkspace,
     enabled: !overlayOpen && centerTab.kind === "query",
-    surface: tabKey(centerTab), clientError: setError,
+    surface: tabKey(centerTab),
+    clientError: (message) => {
+      // Preview-lane newest-wins must never become the global banner (ADR-0031).
+      if (message && isHostCancelled(message)) return;
+      setError(message);
+    },
   });
   const { preview, phase: previewPhase, mode: previewMode, loading } = queryPreview;
   const previewController = queryPreview.controller;

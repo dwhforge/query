@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { describeWorkspace, projectRefContext } from "../lib/bridge";
+import { isHostCancelled } from "../lib/hostRpc";
 import type { Project } from "../types/pipeline";
 import {
   assertLiveSchemaMatchesPlan,
@@ -231,7 +232,8 @@ export function MappingCreateWizard({
       setStep("fields");
     } catch (e) {
       if (describeGen.current !== gen) return;
-      setError(typeof e === "string" ? e : String(e));
+      if (isHostCancelled(e)) return;
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (describeGen.current === gen) setBusy(false);
     }
@@ -301,7 +303,8 @@ export function MappingCreateWizard({
       onConfirm(current);
     } catch (e) {
       if (describeGen.current !== gen) return;
-      setError(typeof e === "string" ? e : String(e));
+      if (isHostCancelled(e)) return;
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (describeGen.current === gen) setBusy(false);
     }

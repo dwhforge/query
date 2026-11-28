@@ -118,10 +118,18 @@ export class QueryPreviewController {
       if (!this.isCurrent(input, request)) return;
       if (isHostCancelled(error)) {
         this.publish({ ...base, phase: "cancelled", loading: false });
+        // Newest-wins cancel is not a user-facing failure (ADR-0031).
+        this.ports.clientError(null);
         return;
       }
       this.publish({ ...base, phase: "error", loading: false });
-      this.ports.clientError(typeof error === "string" ? error : String(error));
+      const msg =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : String(error);
+      this.ports.clientError(msg);
     }
   };
   refresh = () => {

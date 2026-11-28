@@ -49,6 +49,7 @@ import type { LensTupleMapping } from "../lib/joinLensConfirm";
 import { tupleCell, type TupleParts } from "../lib/joinLensTuple";
 import { PreviewTable } from "./PreviewTable";
 import type { JoinPrepareStatus } from "../lib/bridge";
+import { isHostCancelled } from "../lib/hostRpc";
 
 const EMPTY_SIDE_INDICES: number[] = [];
 const EMPTY_ROWS: unknown[][] = [];
@@ -1022,12 +1023,15 @@ function JoinLensImpl({
         if (gen !== samplesLoadGenRef.current) return;
         setParentLeftRows([]);
         setParentRightRows([]);
-        errMsg =
-          typeof e === "string"
-            ? e
-            : e instanceof Error
-              ? e.message
-              : "Failed to load parent rows.";
+        // Preview-lane newest-wins must not sticky as samplesError (ADR-0031).
+        if (!isHostCancelled(e)) {
+          errMsg =
+            typeof e === "string"
+              ? e
+              : e instanceof Error
+                ? e.message
+                : "Failed to load parent rows.";
+        }
         // Keep autoSamplesAttemptedRef — one auto try per Join revision.
       } finally {
         if (gen !== samplesLoadGenRef.current) {

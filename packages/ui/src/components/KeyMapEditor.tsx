@@ -18,6 +18,7 @@ import {
   readKeyMap,
   type KeyMapDirtyDelta,
 } from "../lib/bridge";
+import { isHostCancelled } from "../lib/hostRpc";
 import {
   isQueryBackedMap,
   queryMapPreviewQuery,
@@ -391,7 +392,9 @@ export function KeyMapEditor({
         );
       } catch (e) {
         if (seq !== queryPreviewSeq.current) return;
-        setQueryPreviewNote(typeof e === "string" ? e : String(e));
+        // Host preview lane newest-wins (ADR-0031) — do not surface superseded/cancel.
+        if (isHostCancelled(e)) return;
+        setQueryPreviewNote(e instanceof Error ? e.message : String(e));
       } finally {
         if (seq === queryPreviewSeq.current) setQueryPreviewBusy(false);
       }

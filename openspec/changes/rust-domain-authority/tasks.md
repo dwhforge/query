@@ -1,40 +1,69 @@
 # Tasks: Rust domain authority
 
-Baseline: `bf7d018e9c8b016328ff58083e710e68bc8f2377` (`feature/moving_to_rust`).  
+Baseline review HEAD: `9b58af157ae03ecf024b0ba5725a0096a7f94657` (`feature/moving_to_rust`).  
 ADR: [0056](../../../docs/adr/0056-rust-domain-authority.md).  
-Audit: [rust-domain-migration-audit.md](../../../docs/plans/rust-domain-migration-audit.md).
+Audit: [rust-domain-migration-audit.md](../../../docs/plans/rust-domain-migration-audit.md).  
+Phase 0 report: [rust-domain-authority-phase0-report.md](../../../docs/plans/rust-domain-authority-phase0-report.md).
 
-**Gate:** validated audit + this OpenSpec reviewed before runtime slices. Do not wholesale-migrate TypeScript.
+**Architecture approved.** Phase 0 authorized and implemented. Phase 1 only after Phase 0 acceptance, one vertical slice at a time. Do not start Phase 2. Do not restructure. Do not wholesale-migrate TypeScript.
 
 ## 0. Decision + audit lock
 
 - [x] ADR-0056 Accepted and linked to this change
-- [x] Validate audit against HEAD `bf7d018` (paths, classifications, Rust reuse, UI/CLI gaps)
+- [x] Validate audit against repo (paths, classifications, Rust reuse, UI/CLI gaps)
 - [x] Scaffold OpenSpec change (`proposal` → `specs` → `design` → `tasks`)
 - [x] AGENTS.md references architectural responsibility rules (ADR-0056)
 - [x] Update audit companion with validation addendum + missing candidates
-- [ ] Owner review of validated findings + Phase 0 / first Phase 1 slice plan (no runtime until approved)
+- [x] Architecture review approved (state ownership, strong typing, matching batch efficiency, TS duplication rules, Application SDK debt carry-forward, performance baseline)
+- [x] Incorporate review clarifications into design.md / tasks.md / specs
 
-## 1. Phase 0 — stabilize boundary
+## 1. Phase 0 — stabilize boundary (authorized)
 
-- [ ] HostClient decoded-payload semantics + structured errors + real adapter tests
-- [ ] Generate strong contracts for Project, KeyMapDef, KeyMapEntry, KeyMapDirtyDelta, PgImportRegistry (+ necessary deps); remove opaque `unknown` for those families
-- [ ] Serde directional fixtures (ObjectTarget, transformations, skipped `root_path`, legacy load)
-- [ ] Contracts freshness CI; negative compile tests where applicable
-- [ ] Capture performance baselines (RPC counts/bytes, startup, preview, JOIN, matching, mapping save, memory)
-- [ ] No new crate/service; no arbitrary MCP RPC escape hatch
+### 1.0 Application SDK acceptance debt (carry forward; must not drop)
 
-## 2. Phase 1 — reuse existing Rust (first vertical slices)
+- [x] HostClient decoded-payload semantics (payloads containing `ok` are not transport envelopes)
+- [x] Strong contract restoration for known opaque families
+- [x] Reusable RPC wrapper consolidation (explicit context; no domain policy in generic transport)
+- [x] Node Adapter lifecycle limitations documented / non-regressing (decoded-payload note; Electron unify deferred)
+- [x] Portable Electron acceptance tracked (blocker or gate run) — **blocker: not re-run this session**
+- [x] Outstanding regression verification run and reported (arch/typecheck/unit/types/fixtures; CLI/e2e/portable outstanding)
 
-Implement only after Phase 0 review; one slice at a time with before/after SHA notes.
+### 1.1 Baseline before runtime changes
 
-- [ ] **1a** KeyMap effective columns/outputs, entry+SCD validation, dirty-delta at mutation boundary; demote TS/UI to non-authoritative draft feedback with parity tests
-- [ ] **1b** Batched matching accept+plan Host command reusing `accept_draft_decision` + `plan_bulk_confirm`; cut over `commitMatchingSession`; benchmarks
-- [ ] **1c** Authoring graph-deps domain op (distinct from compiler `direct_deps_ex`) + matching caps via Rust/`matching_caps`
+- [x] Capture paired baseline: Query Editing responsiveness; Query Preview + JOIN diagnostics; Matching Commit; Mapping Save; RPC counts + bytes; startup + peak memory (methodology + available gate timings in baseline doc; HostProcess scenario timings deferred)
+- [x] Record baseline test results and fixture identity
+- [x] Record baseline commit SHA (`9b58af1`)
+
+### 1.2 HostClient + RPC
+
+- [x] Correct HostClient response / decoded-payload semantics + structured errors
+- [x] Real adapter / dual-client tests (`createInvoker.test.ts`, hostRpc domain `{ok,log}`, hostClientIsolation)
+- [x] Consolidate relevant shared RPC wrappers (`createInvoker` / host operations; bridge `activeHostClient` unwrap once)
+
+### 1.3 Strong contracts
+
+- [x] Generate strong contracts for Project, KeyMapDef, KeyMapEntry, KeyMapDirtyDelta, PgImportRegistry (+ necessary deps) via ts-rs
+- [x] Remove opaque `unknown` / avoid `any` / `Record<string, unknown>` as public contracts for those families
+- [x] Serde directional fixtures (ObjectTarget, transformations, skipped `root_path`, dirty-delta camelCase)
+- [x] Contracts freshness CI (`npm run types:check`); negative compile tests where applicable (freshness gate; dedicated negative package not added)
+
+### 1.4 Gates + report
+
+- [x] Run focused and existing regression gates
+- [x] Phase 0 implementation report: results, limitations, commit identifiers
+- [x] No new crate/service; no arbitrary MCP RPC escape hatch; layout frozen
+
+## 2. Phase 1 — reuse existing Rust (after Phase 0 acceptance only)
+
+Each slice: individually reviewable; baseline SHA → implementation SHA; tests; limitations. New domain RPCs use Rust ts-rs types only. Snapshot editing stays Application/UI-owned.
+
+- [ ] **1a** KeyMap effective columns/outputs, entry+SCD validation, dirty-delta at mutation boundary; any retained TS marked non-authoritative + reason + parity + removal/presentation-only
+- [ ] **1b** Batched matching accept+plan: shared registries once, indexes once, no relocated per-decision loop; plan ≠ durable save; cut over `commitMatchingSession`; benchmarks
+- [ ] **1c** Authoring graph-deps domain op (≠ compiler `direct_deps_ex`) + matching caps via Rust/`matching_caps`
 - [ ] **1d** Tuple mapping plan authority (`keyMap/tupleMapping.ts`) aligned with ADR-0050/0051
-- [ ] Close UI sole-authority gates for migrated rules (`keyMapQuery`, edit-store delta as sole check) — Rust still enforces
+- [ ] Close UI sole-authority gates for migrated rules — Rust still enforces
 
-## 3. Phase 2 — subsequent verticals (backlog; not start-all-at-once)
+## 3. Phase 2 — subsequent verticals (do not start)
 
 - [ ] Query edit/remove domain commands (draft-preserving; selection stays TS/UI)
 - [ ] Mapping create / ApplyPlan / durable allocate-merge
@@ -46,7 +75,7 @@ Implement only after Phase 0 review; one slice at a time with before/after SHA n
 
 ## 4. Phase 3 — migration debt
 
-- [ ] Remove superseded TS authoritative functions; document any temporary dual feedback
+- [ ] Remove superseded TS authoritative functions; document any temporary dual feedback per four-point rule
 - [ ] Desktop/CLI equivalence for migrated commands
 - [ ] Architecture gates for ownership/import rules as needed
 - [ ] Full regression + portable Electron acceptance per ADR-0056
@@ -56,5 +85,7 @@ Implement only after Phase 0 review; one slice at a time with before/after SHA n
 
 - Repository restructure
 - Blanket Application→Rust port
+- Stateful Rust editing sessions (unless separately approved)
+- Phase 2+ implementation in this authorization
 - MCP/browser/Docker
 - New product features

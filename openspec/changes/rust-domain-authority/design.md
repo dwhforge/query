@@ -3,13 +3,53 @@
 Companion audit: [`docs/plans/rust-domain-migration-audit.md`](../../../docs/plans/rust-domain-migration-audit.md).  
 Decision: [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md). Layout: [ADR-0055](../../../docs/adr/0055-application-sdk-and-hosts.md).
 
+**Architecture review approved** at HEAD `9b58af157ae03ecf024b0ba5725a0096a7f94657`. Phase 0 authorized for implementation; Phase 1 only as individually reviewable vertical slices after Phase 0 acceptance. Phase 2+ not started.
+
 ## Principles
 
-1. **Responsibility first** — place logic by owner (Rust domain / TS orchestration / UI presentation), not by “small pure helper stays in TS.”
+1. **Responsibility first** — place logic by owner (Rust domain / TS orchestration / UI presentation), not by “small pure helper stays in TS.” Ownership is independent of function size and RPC granularity.
 2. **Reuse before rewrite** — call existing `dwh-pipeline` / `dwh-engine` symbols; reconcile golden fixtures when TS and Rust disagree; only add domain ops where Rust has no equivalent.
 3. **Coarse RPC** — one typed command per cohesive mutation; private helpers stay inside crates, not as Host methods.
 4. **Draft ≠ durable** — UI may stage incomplete drafts; Rust owns executable and durable validity; never skip Rust for CLI/MCP/raw RPC.
 5. **No restructure** — keep `packages/*` and `hosts/*`; Application becomes thinner orchestration over time.
+
+## State ownership (domain ≠ runtime state)
+
+Distinguish **domain authority** from **runtime state ownership**.
+
+| Concern | Owner |
+|---------|--------|
+| Editable project/workspace snapshots, incomplete drafts, request-generation counters, cancellation tokens, local provisional feedback | Application / UI |
+| Authoritative mutation semantics, revision validation, durable validity, conflict decisions | Rust |
+
+**Preserve the current snapshot-based editing architecture.** Callers own snapshots; services take explicit context. Do **not** introduce stateful Rust editing sessions unless justified by measured requirements and separately approved. A definition fingerprint is not proof of immutable external data.
+
+## Strong typing for domain commands
+
+All **new** structured domain RPC requests and results MUST have authoritative Rust-defined types exported through the existing **ts-rs** mechanism. Do not introduce opaque `unknown`, `any`, or generic `Record<string, unknown>` as public domain contracts for known structured payloads. Generic transport internals (framed envelopes, adapter plumbing) remain permitted. Contracts must not depend on Application or UI.
+
+## Temporary TypeScript domain duplication
+
+Any retained TypeScript implementation of a migrated domain rule MUST have:
+
+1. Explicit **non-authoritative** status (comment + docs).
+2. A documented **reason for retention**.
+3. **Parity tests** against Rust.
+4. A defined **removal condition**, or a justified permanent **presentation-only** purpose.
+
+Do not retain independent authoritative domain implementations in both languages.
+
+## Matching batch efficiency (Phase 1b constraint)
+
+The batch Matching commit operation must **not** merely relocate the existing per-decision loop into Rust. It MUST:
+
+- Receive shared registries **once**.
+- Build reusable indexes **once**.
+- Validate decisions and build the commit plan without repeated registry serialization, reconstruction, or unnecessary cloning.
+- Preserve candidate provenance, revision validation, replacement consent, and all existing refusal semantics.
+- Return structured per-key outcomes / blocked reasons.
+
+**Commit planning ≠ durable persistence.** Plan must not be treated as a save receipt.
 
 ## Crate ownership (reuse)
 
@@ -23,24 +63,33 @@ Do not put reusable domain rules into RPC handlers merely to relocate them from 
 
 ## Phase plan (ordered)
 
-### Phase 0 — boundary lock (prerequisite)
+### Phase 0 — boundary lock (authorized)
 
-| Work | Affected files (indicative) | Dependencies | Acceptance | Regression risks |
-|------|----------------------------|--------------|------------|------------------|
-| HostClient decoded payload + structured errors | `packages/application/src/rpc/{createInvoker,hostRpc,hostOperations}.ts`, `ports/hostClient.ts`, node-adapter tests | None | Dual clients; payload containing `ok` is not an envelope; adapter tests | CLI/Desktop invoke breakage |
-| Strong contracts for five opaque families | `packages/contracts/opaqueWire.ts`, generated DTOs, Rust `#[ts]` exports in pipeline/engine models | ts-rs / ADR-0029 | No `unknown` for Project/KeyMap*/DirtyDelta/PgImportRegistry; Serde fixtures; freshness CI | Legacy project load; ObjectTarget custom serde; `root_path` skip |
-| Freeze layout; baseline perf | scripts + delivery notes | Phase 0 contracts | Snapshot RPC counts/bytes, startup, preview, JOIN, matching, mapping save | Measurement noise |
+Carry forward **Application SDK acceptance debt** so it does not disappear under ADR-0056:
 
-### Phase 1 — reuse existing Rust authority
+| Work | Affected files (indicative) | Acceptance | Regression risks |
+|------|----------------------------|------------|------------------|
+| Performance + test **baseline before runtime changes** | scripts / delivery notes | Paired fixtures: Query Editing responsiveness; Query Preview + JOIN diagnostics; Matching Commit; Mapping Save; RPC counts + transferred bytes; startup + peak memory | Measurement noise |
+| HostClient **decoded-payload** semantics + structured errors | `packages/application/src/rpc/*`, `ports/hostClient.ts`, node-adapter tests | Dual clients; payload containing `ok` is not an envelope; adapter tests | CLI/Desktop invoke breakage |
+| Strong contracts for five opaque families | `packages/contracts/opaqueWire.ts`, generated DTOs, Rust `#[ts]` exports | No `unknown`/`any`/`Record<string, unknown>` for Project/KeyMap*/DirtyDelta/PgImportRegistry; Serde fixtures; freshness CI | Legacy project load; ObjectTarget custom serde; `root_path` skip |
+| Reusable **RPC wrapper consolidation** | Application `createInvoker` / `hostOperations`; UI bridge overlap where low-risk | Explicit context; no domain policy in generic transport | Duplicate wrappers diverge |
+| Node Adapter lifecycle limitations (track; harden if blocking Phase 0) | `packages/node-adapter` | Documented; known races not introduced as regressions | Host start/shutdown |
+| Portable Electron + outstanding regression verification | portable / e2e gates | Track blockers; run focused + existing gates; do not silently drop | CI flakiness |
+
+Freeze layout; no new crate/service; no arbitrary MCP RPC escape hatch.
+
+### Phase 1 — reuse existing Rust authority (architecture approved; implement only after Phase 0 acceptance, one slice at a time)
 
 | Slice | Reuse | New? | TS cut-over | Acceptance | Risks |
 |-------|-------|------|-------------|------------|-------|
-| **1a KeyMap identity / validate / SCD / dirty-delta** | `model.rs` `*_eff`/`validate`/`parse_scd_bound`; `key_map_delta`; existing `write_key_map` | Optional validate/expose for parity | Application `keyMap.ts` / `scdBound.ts` become non-authoritative or call Host; UI `keyMapEditStore` / `keyMapQuery` must not be sole gate | Golden fixtures vs TS; mutation boundary rejects invalid | Editor draft feedback lag; significant-blank / composite arity diffs |
-| **1b Matching batch accept+plan** | `accept_draft_decision`, `plan_bulk_confirm`, `gate_commit_write_policy` | **Yes:** one Host command batching accept+plan | `commitSave.ts` stops per-decision registry re-send | Stale/conflict/ambiguous/saved/demo/incomplete/replacement; bench 10/100/1000 | Trust semantics of caller registries; all-or-none plan vs save |
-| **1c Graph authoring deps + caps** | Caps: `matching/caps.rs` + `matching_caps`. Graph: do **not** raw-swap `direct_deps_ex` | **Yes:** authoring-deps op (encounter order / `targetKey` / unresolved refs) | `graphDeps.ts` + mappingCreate duplicate; `matchingCaps.ts` → fetch/generated | Cycles, missing IDs, external refs, SQL placeholders, query-backed maps | Compiler vs authoring confusion |
-| **1d Tuple mapping (unlisted gap)** | KeyMap validate + existing batch tuple Host paths where present | Domain plan ops if missing | `keyMap/tupleMapping.ts` | ADR-0050/0051 arity/overwrite/all-or-nothing | Partial batch apply |
+| **1a KeyMap identity / validate / SCD / dirty-delta** | `model.rs` `*_eff`/`validate`/`parse_scd_bound`; `key_map_delta`; existing `write_key_map` | Optional validate/expose for parity | Application `keyMap.ts` / `scdBound.ts` non-authoritative or Host; UI edit-store / `keyMapQuery` not sole gate | Golden fixtures; mutation boundary rejects invalid | Editor draft feedback; blank/arity/SCD diffs |
+| **1b Matching batch accept+plan** | `accept_draft_decision`, `plan_bulk_confirm`, `gate_commit_write_policy` | **Yes:** one Host command; shared registry once + indexes once | `commitSave.ts` cut over | Stale/conflict/ambiguous/saved/demo/incomplete/replacement; bench 10/100/1000; plan ≠ save | Registry trust; all-or-none; accidental per-decision loop in Rust |
+| **1c Graph authoring deps + caps** | Caps: `matching/caps.rs` + `matching_caps`. Graph: do **not** raw-swap `direct_deps_ex` | **Yes:** authoring-deps op | `graphDeps.ts` + mappingCreate dup; caps → fetch/generated | Cycles, missing IDs, external refs, placeholders, query-backed maps | Compiler vs authoring |
+| **1d Tuple mapping** | KeyMap validate + existing batch tuple paths | Domain plan ops if missing | `keyMap/tupleMapping.ts` | ADR-0050/0051 arity/overwrite/all-or-nothing | Partial batch apply |
 
-### Phase 2 — vertical domain operations
+Each Phase 1 slice: baseline SHA, implementation SHA, before/after behavior, tests, unresolved limitations. Temporary TS duplicates follow the four-point retention rule above.
+
+### Phase 2 — vertical domain operations (not started)
 
 | Slice | Reuse / gap | Notes |
 |-------|-------------|-------|
@@ -53,7 +102,7 @@ Do not put reusable domain rules into RPC handlers merely to relocate them from 
 
 ### Phase 3 — debt close
 
-Remove superseded TS authoritative functions; keep presentation projections and orchestration. Desktop/CLI equivalence gates; contracts freshness; architecture import checks; portable Electron acceptance per ADR-0056.
+Remove superseded TS authoritative functions; keep presentation projections and orchestration. Desktop/CLI equivalence; contracts freshness; architecture import checks; **portable Electron acceptance** and outstanding regression verification carried from Application SDK debt.
 
 ## UI / CLI domain still outside Application (must enter plan)
 
@@ -81,11 +130,16 @@ Desktop host remains bootstrap-only (no domain).
 
 ## Performance / responsiveness constraints
 
-- No sync RPC per keystroke; debounce/batch draft validation if needed.
-- Matching batch: measure RPC count, bytes, memory at 10/100/1000 decisions.
-- Prefer project patch / revision check over full document round-trip.
-- Application services keep explicit context; no mutable global client for headless callers.
+Capture **baseline before** Phase 0 runtime edits; pair baseline/final against identical fixtures:
+
+- Query Editing responsiveness
+- Query Preview and JOIN diagnostics
+- Matching Commit and Mapping Save
+- RPC counts and transferred bytes
+- Startup and peak memory
+
+No sync RPC per keystroke; debounce/batch draft validation if needed. Matching batch (Phase 1b): measure at 10/100/1000 decisions. Prefer project patch / revision check over full document round-trip. Application services keep explicit context; no mutable global client for headless callers.
 
 ## Explicit non-goals this change
 
-No new crate, no MCP, no Docker, no package moves, no blanket file ports, no equating dataset preflight APIs with acquired-evaluation APIs by name alone.
+No new crate, no MCP, no Docker, no package moves, no blanket file ports, no equating dataset preflight APIs with acquired-evaluation APIs by name alone, no stateful Rust editing session without separate approval.

@@ -29,7 +29,7 @@
     "electron:dev": "npm run host:build && node frontend/scripts/electron-dev.mjs",
     "electron:pack": "npm run host:build && npm run build && node frontend/scripts/pack-portable-electron.mjs",
     "start": "npm run electron:dev",
-    "typecheck": "npm run typecheck -w @dwhforge/application && npm run typecheck -w @dwhforge/ui && npm run typecheck -w @dwhforge/desktop"
+    "typecheck": "npm run typecheck -w @dwhforge/application && npm run typecheck -w @dwhforge/ui && npm run typecheck -w @dwhforge/desktop && npm run typecheck -w @dwhforge/node-adapter && npm run typecheck -w @dwhforge/cli"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.1",

@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@dwhforge/application": ["../../packages/application/src/index.ts"],
+      "@dwhforge/application/*": ["../../packages/application/src/*"],
+      "@dwhforge/contracts": ["../../packages/contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../../packages/contracts/*"],
+      "@dwhforge/node-adapter": ["../../packages/node-adapter/src/index.ts"],
+      "@dwhforge/node-adapter/*": ["../../packages/node-adapter/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

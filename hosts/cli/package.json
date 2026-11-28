@@ -9,7 +9,11 @@
     "@dwhforge/contracts": "file:../../packages/contracts",
     "@dwhforge/node-adapter": "file:../../packages/node-adapter"
   },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
   "devDependencies": {
+    "@types/node": "^22.15.0",
     "typescript": "~5.8.3"
   }
 }

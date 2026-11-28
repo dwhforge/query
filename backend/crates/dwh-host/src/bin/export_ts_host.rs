@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use dwh_host::commands::keymap::{KeyMapReadResultDto, KeyMapWhArgs, KeyMapWriteResultDto};
+use dwh_host::commands::keymap::KeyMapWhArgs;
 use dwh_host::commands::matching::{
     MatchingAcquireJoinArgs, MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
@@ -21,13 +21,13 @@ use dwh_engine::{
     DatasetReviewRequest, DatasetReviewStats, ExplainJoinKeyResult, ExplainJoinRowsResult,
     JoinDiagnostics, JoinKeyFuzzySuggest, JoinKeyNearMiss, JoinKeySide, JoinKeyTuple,
     JoinPrepareProgress, JoinPrepareResult, JoinPrepareStatus, JoinRowExplanation, JoinTupleReport,
-    KeyMapDirtyBaseline, KeyMapDirtyDelta,
+    KeyMapDirtyBaseline, KeyMapDirtyDelta, KeyMapReadResult, KeyMapWriteResult,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCheckpoint, MatchingJoinAcquisition,
-    MatchingJoinScope,     MatchingPlan, MatchingProgressSummary, MatchingPublicationHistoryRow,
-    MatchingPublicationReceipt, MatchingRetrieveRequest, MatchingRetrieveResult,
-    PARALLEL_LLM_REQUESTS, PreviewResult,
-    RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
+    MatchingJoinScope, MatchingMergeItem, MatchingPlan, MatchingProgressSummary,
+    MatchingPublicationHistoryRow, MatchingPublicationReceipt, MatchingRetrieveRequest,
+    MatchingRetrieveResult, PARALLEL_LLM_REQUESTS, PreviewResult, RETRIEVAL_SHORTLIST_PER_KEY,
+    TRIAL_UNIQUE_KEYS,
 };
 use std::path::Path;
 use ts_rs::TS;
@@ -75,8 +75,9 @@ fn main() {
     SaveProjectArgs::export_all_to(&out).expect("export SaveProjectArgs");
     LoadProjectArgs::export_all_to(&out).expect("export LoadProjectArgs");
     KeyMapWhArgs::export_all_to(&out).expect("export KeyMapWhArgs");
-    KeyMapWriteResultDto::export_all_to(&out).expect("export KeyMapWriteResultDto");
-    KeyMapReadResultDto::export_all_to(&out).expect("export KeyMapReadResultDto");
+    KeyMapWriteResult::export_all_to(&out).expect("export KeyMapWriteResult");
+    KeyMapReadResult::export_all_to(&out).expect("export KeyMapReadResult");
+    MatchingMergeItem::export_all_to(&out).expect("export MatchingMergeItem");
 
     // ADR-0056 Phase 0: roots that may not be reachable from Save/KeyMap DTOs alone.
     KeyMapDirtyDelta::export_all_to(&out).expect("export KeyMapDirtyDelta");
@@ -176,7 +177,10 @@ fn main() {
 /** @deprecated Use `KeyMapDef`. */\nexport type { KeyMapDef as WireKeyMapDef } from \"./KeyMapDef\";\n\
 /** @deprecated Use `KeyMapEntry`. */\nexport type { KeyMapEntry as WireKeyMapEntry } from \"./KeyMapEntry\";\n\
 /** @deprecated Use `KeyMapDirtyDelta`. */\nexport type { KeyMapDirtyDelta as WireKeyMapDirtyDelta } from \"./KeyMapDirtyDelta\";\n\
-/** @deprecated Use `PgImportRegistry`. */\nexport type { PgImportRegistry as WirePgImportRegistry } from \"./PgImportRegistry\";\n",
+/** @deprecated Use `PgImportRegistry`. */\nexport type { PgImportRegistry as WirePgImportRegistry } from \"./PgImportRegistry\";\n\
+/** @deprecated Use `KeyMapWriteResult`. */\nexport type { KeyMapWriteResult as KeyMapWriteResultDto } from \"./KeyMapWriteResult\";\n\
+/** @deprecated Use `KeyMapReadResult`. */\nexport type { KeyMapReadResult as KeyMapReadResultDto } from \"./KeyMapReadResult\";\n\
+/** @deprecated Use `MatchingMergeItem`. */\nexport type { MatchingMergeItem as MatchingMergeItemDto } from \"./MatchingMergeItem\";\n",
     );
     std::fs::write(out.join("index.ts"), index).expect("write index.ts");
     eprintln!("exported host wire types → {}", out.display());

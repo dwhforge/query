@@ -651,8 +651,8 @@ export function removeKeyMapFromExport(
   return invoke("remove_key_map_from_export", { exportPath, mapId });
 }
 
-/** @deprecated Prefer generated KeyMapWriteResultDto — alias kept for call sites. */
-export type KeyMapWriteResult = import("../types/generated").KeyMapWriteResultDto;
+/** Engine KeyMap write receipt (ADR-0056 Z4 — no Host Dto wrapper). */
+export type KeyMapWriteResult = import("@dwhforge/contracts").KeyMapWriteResult;
 
 /** Shim → @dwhforge/application (ADR-0055). */
 import type {

@@ -23,12 +23,15 @@ pub enum MatchingMergeOutcome {
     Replace,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct MatchingMergeItem {
     pub map_key: Vec<String>,
     pub outcome: MatchingMergeOutcome,
     pub affected_source_rows: u32,
+    #[ts(optional)]
     pub proposed_outputs: Option<Vec<String>>,
+    #[ts(optional)]
     pub live_outputs: Option<Vec<String>>,
 }
 

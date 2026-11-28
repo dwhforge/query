@@ -2744,7 +2744,7 @@ impl HostState {
                 let a: commands::project::SaveProjectArgs =
                     serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
                 let saved = commands::project::save_project(a)?;
-                serde_json::to_value(saved).map_err(|e| RpcError::from(e.to_string()))
+                commands::project::project_to_ipc_value(&saved)
             }
             "save_project" => {
                 drop(db);
@@ -2753,7 +2753,7 @@ impl HostState {
                 let path = a.path.clone();
                 let saved = commands::project::save_project(a)?;
                 remember_project_path(&path)?;
-                serde_json::to_value(saved).map_err(|e| RpcError::from(e.to_string()))
+                commands::project::project_to_ipc_value(&saved)
             }
             "load_project" => {
                 drop(db);
@@ -2765,7 +2765,7 @@ impl HostState {
                 if remember {
                     let _ = remember_project_path(&path);
                 }
-                serde_json::to_value(project).map_err(|e| e.to_string().into())
+                commands::project::project_to_ipc_value(&project)
             }
             "get_last_project_path" => {
                 drop(db);

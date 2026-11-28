@@ -45,49 +45,6 @@ pub struct KeyMapWhArgs {
     pub import_registry: Option<dwh_pipeline::PgImportRegistry>,
 }
 
-/// Wire response for `write_key_map` (ADR-0029).
-#[derive(Serialize, Deserialize, Debug, Clone, TS)]
-pub struct KeyMapWriteResultDto {
-    pub schema: String,
-    pub table: String,
-    #[ts(type = "number")]
-    pub rows_written: u64,
-    pub created_table: bool,
-    pub content_hash: String,
-}
-
-impl From<KeyMapWriteResult> for KeyMapWriteResultDto {
-    fn from(r: KeyMapWriteResult) -> Self {
-        Self {
-            schema: r.schema,
-            table: r.table,
-            rows_written: r.rows_written as u64,
-            created_table: r.created_table,
-            content_hash: r.content_hash,
-        }
-    }
-}
-
-/// Wire response for `read_key_map` (ADR-0029). Entries stay pipeline-shaped.
-#[derive(Serialize, Deserialize, Debug, Clone, TS)]
-pub struct KeyMapReadResultDto {
-    pub entries: Vec<dwh_pipeline::KeyMapEntry>,
-    pub content_hash: String,
-    #[serde(default)]
-    #[ts(optional, type = "number")]
-    pub total_count: Option<u64>,
-}
-
-impl From<KeyMapReadResult> for KeyMapReadResultDto {
-    fn from(r: KeyMapReadResult) -> Self {
-        Self {
-            entries: r.entries,
-            content_hash: r.content_hash,
-            total_count: r.total_count,
-        }
-    }
-}
-
 fn map_keymap_engine_err(e: String) -> RpcError {
     if e.contains("refused:") || e.contains("concurrently") || e.contains("hash mismatch") {
         HostError::conflict(e).into()
@@ -110,8 +67,7 @@ pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcErr
         args.expected_content_hash.as_deref(),
     )
     .map_err(map_keymap_engine_err)?;
-    let dto = KeyMapWriteResultDto::from(out);
-    serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
+    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
 }
 
 pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcError> {
@@ -124,8 +80,7 @@ pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcErro
     let out: KeyMapReadResult =
         run_read_key_map_paged(db, &args.key_map, &args.connection_string, &q)
             .map_err(map_keymap_engine_err)?;
-    let dto = KeyMapReadResultDto::from(out);
-    serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
+    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
 }
 
 #[cfg(test)]

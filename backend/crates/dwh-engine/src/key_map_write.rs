@@ -10,37 +10,44 @@ use sha2::{Digest, Sha256};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
+use ts_rs::TS;
 
 pub use crate::key_map_delta::{KeyMapDirtyBaseline, KeyMapDirtyDelta};
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct KeyMapWriteResult {
     pub schema: String,
     pub table: String,
-    pub rows_written: usize,
+    #[ts(type = "number")]
+    pub rows_written: u64,
     pub created_table: bool,
     /// SHA-256 of sorted typed field lines after write (optimistic concurrency token).
     pub content_hash: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyMapReadQuery {
+    #[ts(optional, type = "number")]
     pub limit: Option<u64>,
+    #[ts(optional, type = "number")]
     pub offset: Option<u64>,
     /// Case-insensitive prefix filter on From column (editor search).
+    #[ts(optional)]
     pub from_prefix: Option<String>,
     /// Exact From-tuple matches (equality, not ILIKE). Mutually exclusive with
     /// `from_prefix`. Bounded by the key list — do not combine with a smaller LIMIT.
+    #[ts(optional)]
     pub from_exact: Option<Vec<Vec<String>>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct KeyMapReadResult {
     pub entries: Vec<KeyMapEntry>,
     pub content_hash: String,
     /// Total matching rows (for paging UI). Absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
     pub total_count: Option<u64>,
 }
 
@@ -925,7 +932,7 @@ fn apply_validated_delta_to_postgres(
                 Ok(KeyMapWriteResult {
                     schema: schema.to_string(),
                     table: table.to_string(),
-                    rows_written,
+                    rows_written: rows_written as u64,
                     created_table: false,
                     content_hash: key_map_content_hash(delta.upserts()),
                 })

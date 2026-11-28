@@ -5,8 +5,8 @@ use dwh_engine::{
     accept_draft_decision, commit_blocked_reason, gate_commit_write_policy, matching_retrieve,
     plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, LlmIntakeRequest,
     MatchingCandidate, MatchingCheckpointPlan, MatchingDecision, MatchingMapRowSnapshot,
-    MatchingMergeItem, MatchingMergeOutcome, MatchingPlan, MatchingProposal,
-    MatchingRetrieveRequest, MatchingValidateError, MaterializedDecision,
+    MatchingMergeItem, MatchingPlan, MatchingProposal, MatchingRetrieveRequest,
+    MatchingValidateError, MaterializedDecision,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS, RETRIEVAL_SHORTLIST_PER_KEY,
     TRIAL_UNIQUE_KEYS,
@@ -431,31 +431,7 @@ pub struct MatchingPlanCommitResult {
     pub ok: bool,
     #[ts(optional)]
     pub blocked_reason: Option<String>,
-    pub items: Vec<MatchingMergeItemDto>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct MatchingMergeItemDto {
-    pub map_key: Vec<String>,
-    pub outcome: MatchingMergeOutcome,
-    pub affected_source_rows: u32,
-    #[ts(optional)]
-    pub proposed_outputs: Option<Vec<String>>,
-    #[ts(optional)]
-    pub live_outputs: Option<Vec<String>>,
-}
-
-impl From<&MatchingMergeItem> for MatchingMergeItemDto {
-    fn from(i: &MatchingMergeItem) -> Self {
-        Self {
-            map_key: i.map_key.clone(),
-            outcome: i.outcome,
-            affected_source_rows: i.affected_source_rows,
-            proposed_outputs: i.proposed_outputs.clone(),
-            live_outputs: i.live_outputs.clone(),
-        }
-    }
+    pub items: Vec<MatchingMergeItem>,
 }
 
 fn matching_default_page_size() -> u64 {
@@ -549,7 +525,7 @@ pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcEr
     let dto = MatchingPlanCommitResult {
         ok: blocked.is_none(),
         blocked_reason: blocked,
-        items: items.iter().map(MatchingMergeItemDto::from).collect(),
+        items,
     };
     serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
 }

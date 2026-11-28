@@ -86,11 +86,11 @@ export type { KeyMapDef } from "./KeyMapDef";
 export type { KeyMapDirtyBaseline } from "./KeyMapDirtyBaseline";
 export type { KeyMapDirtyDelta } from "./KeyMapDirtyDelta";
 export type { KeyMapEntry } from "./KeyMapEntry";
-export type { KeyMapReadResultDto } from "./KeyMapReadResultDto";
+export type { KeyMapReadResult } from "./KeyMapReadResult";
 export type { KeyMapStorage } from "./KeyMapStorage";
 export type { KeyMapTimeMode } from "./KeyMapTimeMode";
 export type { KeyMapWhArgs } from "./KeyMapWhArgs";
-export type { KeyMapWriteResultDto } from "./KeyMapWriteResultDto";
+export type { KeyMapWriteResult } from "./KeyMapWriteResult";
 export type { LlmIntakeRequest } from "./LlmIntakeRequest";
 export type { LoadProjectArgs } from "./LoadProjectArgs";
 export type { MappingAllowDecision } from "./MappingAllowDecision";
@@ -125,7 +125,7 @@ export type { MatchingJoinVerifyDecision } from "./MatchingJoinVerifyDecision";
 export type { MatchingLlmIntakeArgs } from "./MatchingLlmIntakeArgs";
 export type { MatchingLookupPage } from "./MatchingLookupPage";
 export type { MatchingMapRowSnapshot } from "./MatchingMapRowSnapshot";
-export type { MatchingMergeItemDto } from "./MatchingMergeItemDto";
+export type { MatchingMergeItem } from "./MatchingMergeItem";
 export type { MatchingMergeOutcome } from "./MatchingMergeOutcome";
 export type { MatchingPlan } from "./MatchingPlan";
 export type { MatchingPlanCommitArgs } from "./MatchingPlanCommitArgs";
@@ -192,3 +192,9 @@ export type { KeyMapEntry as WireKeyMapEntry } from "./KeyMapEntry";
 export type { KeyMapDirtyDelta as WireKeyMapDirtyDelta } from "./KeyMapDirtyDelta";
 /** @deprecated Use `PgImportRegistry`. */
 export type { PgImportRegistry as WirePgImportRegistry } from "./PgImportRegistry";
+/** @deprecated Use `KeyMapWriteResult`. */
+export type { KeyMapWriteResult as KeyMapWriteResultDto } from "./KeyMapWriteResult";
+/** @deprecated Use `KeyMapReadResult`. */
+export type { KeyMapReadResult as KeyMapReadResultDto } from "./KeyMapReadResult";
+/** @deprecated Use `MatchingMergeItem`. */
+export type { MatchingMergeItem as MatchingMergeItemDto } from "./MatchingMergeItem";

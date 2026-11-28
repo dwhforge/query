@@ -288,10 +288,20 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 
 | Field | Content |
 |-------|---------|
-| Location | `Project.root_path` `skip_serializing` + `#[ts(optional = nullable)]` |
-| Semantic difference | Runtime-only; never written; load ignores legacy |
-| Recommendation | **RETAIN WITH JUSTIFICATION** — directional asymmetry is intentional; not a mapper layer |
-| Acceptance | Save payloads omit `root_path`; TS treats as optional nullable |
+| Location | `Project.root_path` `skip_serializing` on disk; Host `project_to_ipc_value` reinjects for load/save IPC |
+| Semantic difference | Never on disk; present on Host session responses so clients need not invent pathHint as SoT |
+| Recommendation | **RETAIN** disk skip; **ELIMINATE** IPC pathHint necessity via Host reinjection (Z4) |
+| Acceptance | Disk/fixture serialize omits `root_path`; load/save IPC includes it when set |
+| Z4 status | **CLOSED** for IPC reinjection (`project_to_ipc_value`); pathHint remains defensive fallback only |
+
+### X-023 — Soft-migrate helpers (`normalizeAttrsProjection`, `*Eff`)
+
+| Field | Content |
+|-------|---------|
+| Location | `mappingCheck.ts`, `keyMap.ts` |
+| Semantic difference | Mirrors Rust soft-migrate / effective-column helpers |
+| Recommendation | **DOCUMENT** now; **ELIMINATE** after Host/document always returns normalized shapes (post–Phase 1a edge) |
+| Acceptance | No dual IR; helpers shrink as Rust load guarantees stabilize |
 
 ---
 

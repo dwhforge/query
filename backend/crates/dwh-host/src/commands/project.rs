@@ -4,7 +4,21 @@ use crate::error::{HostError, RpcError};
 use crate::secrets_io;
 use dwh_pipeline::Project;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
+
+/// Serialize a Project for Host IPC: document Serde still skips `root_path` on
+/// disk, but session responses reinject the runtime path so clients need not
+/// pathHint-overlay after load/save (ADR-0056 Z4 / X-022).
+pub fn project_to_ipc_value(project: &Project) -> Result<Value, RpcError> {
+    let mut value = serde_json::to_value(project).map_err(|e| RpcError::from(e.to_string()))?;
+    if let Some(path) = project.root_path.as_ref() {
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("root_path".into(), Value::String(path.clone()));
+        }
+    }
+    Ok(value)
+}
 
 /// IPC args for `save_project` (ADR-0029 wire DTO).
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]

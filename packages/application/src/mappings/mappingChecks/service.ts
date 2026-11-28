@@ -28,7 +28,6 @@ import {
   fromPartsEff,
   outputColumnsEff,
   outputValuesEff,
-  primaryTo,
 } from "../keyMap";
 import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "../dirtyDelta";
 import {
@@ -730,7 +729,7 @@ export function applyConfirmRemapOntoProject(
 }
 
 function entryFromKey(entry: KeyMapDef["entries"][number]): string {
-  return (fromPartsEff(entry)[0] ?? entry.from).trim();
+  return (fromPartsEff(entry)[0] ?? "").trim();
 }
 
 /**
@@ -776,8 +775,7 @@ export function dirtyDeltaFromFrozenRemap(
       upserts.push({ ...next, attrs: nextAttrs });
     } else {
       upserts.push({
-        from,
-        to: c.to,
+        from_parts: [from],
         output_values: [c.to],
         attrs: attrsFromPrior,
       });
@@ -793,7 +791,6 @@ export function dirtyDeltaFromFrozenRemap(
       baselines.push({
         fromParts: fromPartsEff(prev),
         existed: true,
-        to: primaryTo(prev),
         outputs: Object.fromEntries(
           outputColumnsEff(map).map((c, i) => [c, outputValuesEff(prev)[i] ?? ""]),
         ),
@@ -804,19 +801,17 @@ export function dirtyDeltaFromFrozenRemap(
       baselines.push({
         fromParts: [from],
         existed: false,
-        to: "",
         outputs: Object.fromEntries(outputColumnsEff(map).map((c) => [c, ""])),
         attrs: {},
       });
     }
   }
-  return { upserts, deletedFroms: [], baselines };
+  return { upserts, deletedFromParts: [], baselines };
 }
 
 function dirtyDeltaHasLocalChanges(delta: KeyMapDirtyDelta): boolean {
   return (
     delta.upserts.length > 0 ||
-    (delta.deletedFroms ?? []).length > 0 ||
     (delta.deletedFromParts?.length ?? 0) > 0
   );
 }
@@ -889,9 +884,6 @@ export function unrelatedDraftBlocksConfirm(args: {
     const draftFroms = new Set<string>();
     for (const u of delta.upserts) {
       draftFroms.add(entryFromKey(u));
-    }
-    for (const f of delta.deletedFroms ?? []) {
-      draftFroms.add(f.trim());
     }
     for (const parts of delta.deletedFromParts ?? []) {
       draftFroms.add((parts[0] ?? "").trim());

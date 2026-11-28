@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { describeWorkspace, projectRefContext } from "../lib/bridge";
 import { isHostCancelled } from "../lib/hostRpc";
 import type { Project } from "../types/pipeline";
+import { fromColumnsEff, outputColumnsEff } from "../lib/keyMap";
 import {
   assertLiveSchemaMatchesPlan,
   buildMappingCreatePlan,
@@ -669,15 +670,11 @@ export function MappingCreateWizard({
                 </span>{" "}
                 · seed · relation From{" "}
                 <span className="font-mono text-teal-200/90">
-                  {(plan.map.from_columns ?? [plan.map.from_column ?? "from"]).join(
-                    " · ",
-                  )}
+                  {fromColumnsEff(plan.map).join(" · ")}
                 </span>{" "}
                 → outputs{" "}
                 <span className="font-mono text-teal-200/90">
-                  {(
-                    plan.map.output_columns ?? [plan.map.to_column ?? "to"]
-                  ).join(" · ")}
+                  {outputColumnsEff(plan.map).join(" · ")}
                 </span>
               </p>
               <p className="text-[12px] text-slate-500">
@@ -687,11 +684,7 @@ export function MappingCreateWizard({
                 </span>{" "}
                 → target{" "}
                 <span className="font-mono">
-                  {(
-                    plan.authoringContext.target_columns?.length
-                      ? plan.authoringContext.target_columns
-                      : [plan.authoringContext.target_column]
-                  ).join(" · ")}
+                  {plan.authoringContext.target_columns.join(" · ")}
                 </span>
               </p>
               {plan.patches.length === 0 ? (

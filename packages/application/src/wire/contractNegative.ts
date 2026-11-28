@@ -42,11 +42,12 @@ export const badKeyMap: KeyMapDef = {
   entries: [],
   // @ts-expect-error storage is required on wire KeyMapDef
   storage: undefined,
-  from_column: "from",
+  from_columns: ["from"],
+  output_columns: ["to"],
 };
 
 export const badWhArgs: KeyMapWhArgs = {
-  // @ts-expect-error keyMap must be wire KeyMapDef (storage + from_column)
+  // @ts-expect-error keyMap must be wire KeyMapDef (storage + from_columns)
   keyMap: { id: "m", name: "M", entries: [] },
   connectionString: "postgres://x",
 };

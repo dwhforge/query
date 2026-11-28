@@ -10,9 +10,9 @@ import { outputColumnsEff } from "../lib/keyMap";
 
 export type KeyMapBindResult = {
   storage: Extract<KeyMapStorage, { kind: "source" }>;
-  from_column: string;
   /** Composite From columns (ADR-0024); length ≥ 1. */
   from_columns: string[];
+  /** Primary output column (wizard edits the primary output only; draft UX). */
   to_column: string;
   editable_columns: string[];
 };
@@ -66,7 +66,6 @@ export function KeyMapBindWizard({
   const [colStatus, setColStatus] = useState<string | null>(null);
   const [fromCols, setFromCols] = useState<string[]>(() => {
     if (initial?.from_columns?.length) return [...initial.from_columns];
-    if (initial?.from_column?.trim()) return [initial.from_column];
     return [];
   });
   const [toCol, setToCol] = useState(initial?.to_column ?? "");
@@ -215,7 +214,6 @@ export function KeyMapBindWizard({
         table: table.trim(),
         connection_id: connectionId,
       },
-      from_column: cleanedFrom[0]!,
       from_columns: cleanedFrom,
       to_column: toCol.trim(),
       editable_columns: [...editable].filter(
@@ -440,11 +438,7 @@ export function applyKeyMapBind(
   return {
     ...map,
     storage: bind.storage,
-    from_column: bind.from_column,
-    from_columns: bind.from_columns?.length
-      ? bind.from_columns
-      : [bind.from_column],
-    to_column: bind.to_column,
+    from_columns: bind.from_columns,
     // ADR-0037: wizard edits the primary output; keep any extra outputs.
     output_columns: [
       bind.to_column,

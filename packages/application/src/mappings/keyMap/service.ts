@@ -5,6 +5,7 @@ import type { KeyMapDirtyDelta } from "../dirtyDelta";
 import type { KeyMapSaveResult } from "../../matching/hostTypes";
 import {
   applyKeyMapToWorkspace,
+  fromColumnsEff,
   fromPartsEff,
   mergeLensOutputCells,
   outputColumnsEff,
@@ -93,10 +94,6 @@ function dirtyDeletesEntry(
 ): boolean {
   if (!delta) return false;
   const parts = fromPartsEff(entry).map((p) => p.trim());
-  if (parts.length <= 1) {
-    const from = parts[0] ?? (entry.from ?? "").trim();
-    return (delta.deletedFroms ?? []).some((d) => d.trim() === from);
-  }
   return (delta.deletedFromParts ?? []).some(
     (d) => tupleKey(d) === tupleKey(parts),
   );
@@ -253,14 +250,10 @@ export function applyKeyMapOntoProject(
 }
 
 export function normalizeKeyMapForEditor(map: KeyMapDef): KeyMapDef {
-  const from_column = (map.from_column ?? "from").trim() || "from";
-  const to_column = (map.to_column ?? "to").trim() || "to";
   return {
     ...map,
-    from_column,
-    to_column,
-    from_columns: map.from_columns?.length ? map.from_columns : [from_column],
-    output_columns: outputColumnsEff({ ...map, from_column, to_column }),
+    from_columns: fromColumnsEff(map),
+    output_columns: outputColumnsEff(map),
   };
 }
 
@@ -276,9 +269,7 @@ function hasAnyOutput(e: KeyMapEntry): boolean {
 }
 
 function entrySnapshotsEqual(a: KeyMapEntry, b: KeyMapEntry): boolean {
-  if ((a.from ?? "").trim() !== (b.from ?? "").trim() || outputsKey(a) !== outputsKey(b)) {
-    return false;
-  }
+  if (outputsKey(a) !== outputsKey(b)) return false;
   const ap = fromPartsEff(a).map((p) => p.trim());
   const bp = fromPartsEff(b).map((p) => p.trim());
   if (tupleKey(ap) !== tupleKey(bp)) return false;
@@ -420,14 +411,13 @@ export function mergeKeyMapTabSession(
       byId.set(id, {
         ...cur,
         ...(toIn
-          ? { to: e.to, output_values: outputValuesEff(e) }
+          ? { output_values: outputValuesEff(e) }
           : {}),
         attrs: { ...(cur.attrs ?? {}), ...e.attrs },
       });
     } else if (toIn && !toCur) {
       byId.set(id, {
         ...cur,
-        to: e.to,
         output_values: outputValuesEff(e),
       });
     }
@@ -481,7 +471,6 @@ export function dirtyDeltaHasChanges(
   if (!delta) return false;
   return (
     delta.upserts.length > 0 ||
-    (delta.deletedFroms ?? []).length > 0 ||
     (delta.deletedFromParts?.length ?? 0) > 0
   );
 }
@@ -670,18 +659,13 @@ export function mergeFromValuesIntoMap(args: {
     return [{ column: outCols[0]!, value: to }, ...named];
   };
   const blank = (parts: string[]): KeyMapEntry => ({
-    from: parts[0]!,
     from_parts: parts,
-    to: "",
     output_values: outCols.map(() => ""),
   });
   const entries: KeyMapEntry[] = [...map.entries];
   const indexByFrom = new Map(
     entries.map((e, i) => {
-      const legacyFrom = e.from ?? "";
-      const parts =
-        e.from_parts?.length ? e.from_parts : legacyFrom.trim() ? [legacyFrom] : [];
-      return [JSON.stringify(parts.map((p) => p.trim())), i] as const;
+      return [JSON.stringify(fromPartsEff(e).map((p) => p.trim())), i] as const;
     }),
   );
   fromValues.forEach((rawFrom, i) => {
@@ -730,11 +714,10 @@ export function mergeFromValuesIntoMap(args: {
           ? joinCtx.leftOn.slice(0, arity)
           : map.from_columns?.length
             ? map.from_columns
-            : [map.from_column ?? "from"];
+            : fromColumnsEff(map);
   return {
     ...map,
     from_columns,
-    from_column: from_columns[0],
     entries,
   };
 }
@@ -771,7 +754,7 @@ export function mapEditorFillSnapshot(args: {
     suggestedFrom: args.fromValues,
     suggestedFromParts,
     probeSide: args.joinCtx.probeSide,
-    fromColumns: merged.from_columns ?? [merged.from_column ?? "from"],
+    fromColumns: fromColumnsEff(merged),
     emptyToCount,
     filledToCount,
   };

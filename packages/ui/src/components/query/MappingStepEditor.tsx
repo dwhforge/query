@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 import { parseTargetKey } from "../../lib/projectRefs";
 
-import { emptyKeyMap } from "../../lib/keyMap";
+import { emptyKeyMap, fromPartsEff, primaryTo } from "../../lib/keyMap";
 import { targetKey, externalTarget, type NormalizeOp, type ObjectTarget } from "../../types/pipeline";
 
 import type { StepEditorProps } from "./QueryStepEditor";
@@ -103,7 +103,7 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
             Column
             <input
               list="inspector-cols"
-              defaultValue={selectedStep.payload.column}
+              defaultValue={selectedStep.payload.columns.join(", ")}
               id="apply-keymap-col"
               className="mt-0.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
             />
@@ -147,7 +147,7 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
                 replaceStepAt(selectedStepIndex, {
                   type: "ApplyKeyMap",
                   payload: {
-                    column: selectedStep.payload.column,
+                    columns: selectedStep.payload.columns,
                     as_of_column:
                       selectedStep.payload.as_of_column,
                     map_id,
@@ -194,7 +194,7 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
             in step snapshot
             {(selectedStep.payload.entries ?? [])
               .slice(0, 3)
-              .map((e) => ` · ${e.from}→${e.to}`)
+              .map((e) => ` · ${fromPartsEff(e).join("+")}→${primaryTo(e)}`)
               .join("")}
             {(selectedStep.payload.entries?.length ?? 0) > 3
               ? "…"
@@ -210,8 +210,11 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
               const asOfEl = editorRoot.current?.querySelector<HTMLInputElement>(
                 "#apply-keymap-asof",
               ) as HTMLInputElement | null;
-              const column =
-                el?.value.trim() || selectedStep.payload.column;
+              const typed = (el?.value ?? "")
+                .split(",")
+                .map((c) => c.trim())
+                .filter(Boolean);
+              const columns = typed.length ? typed : selectedStep.payload.columns;
               const as_of_column =
                 asOfEl?.value.trim() ||
                 selectedStep.payload.as_of_column;
@@ -219,7 +222,7 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
                 type: "ApplyKeyMap",
                 payload: {
                   ...selectedStep.payload,
-                  column,
+                  columns,
                   as_of_column: as_of_column || undefined,
                 },
               });

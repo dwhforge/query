@@ -55,9 +55,9 @@ pub struct KeyMapReadResult {
 
 /// Canonical, type-preserving serialization of one From→outputs (+ attrs) for hashing.
 fn entry_hash_line(e: &KeyMapEntry) -> String {
-    let parts = e.from_parts_eff();
+    let parts = e.from_parts.clone();
     let from = serde_json::to_string(&parts).unwrap_or_else(|_| "[]".into());
-    let outs = e.output_values_eff();
+    let outs = e.output_values.clone();
     let to = serde_json::to_string(&outs).unwrap_or_else(|_| "[]".into());
     let mut attrs: Vec<_> = e.attrs.iter().collect();
     attrs.sort_by(|a, b| a.0.cmp(b.0));
@@ -104,9 +104,13 @@ fn advisory_lock_key(schema: &str, table: &str) -> i64 {
     h.finish() as i64
 }
 
-/// After deletes under advisory lock: refuse upserts whose SCD intervals overlap
-/// remaining warehouse rows for the same From tuple (affected-key query only).
-/// Range SCD allows multiple live versions per From — read all of them.
+/// After deletes under advisory lock: refuse upserts whose **resulting** SCD
+/// intervals overlap for the same From tuple (affected-key query only).
+///
+/// Row identity is From + `valid_from` ([ADR-0037](../../../../docs/adr/0037-keymap-multi-output.md)).
+/// An upsert that replaces an existing version (same From + same `valid_from`)
+/// does not conflict with the row it replaces — that live interval is excluded
+/// from the resulting-state set before proposed intervals are added.
 fn refuse_scd_overlap_with_live_rows(
     conn: &duckdb::Connection,
     alias: &str,
@@ -121,10 +125,12 @@ fn refuse_scd_overlap_with_live_rows(
         return Ok(());
     }
     let arity = from_columns.len();
-    let mut by_key: BTreeMap<String, Vec<(i64, Option<i64>)>> = BTreeMap::new();
+    // Proposed intervals per From key, plus valid_from epochs this delta replaces.
+    let mut proposed: BTreeMap<String, Vec<(i64, Option<i64>)>> = BTreeMap::new();
+    let mut replace_vf: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let mut keys: Vec<Vec<String>> = Vec::new();
     for e in upserts {
-        let parts = e.from_parts_eff();
+        let parts = e.from_parts.clone();
         if parts.len() != arity {
             continue;
         }
@@ -158,7 +164,8 @@ fn refuse_scd_overlap_with_live_rows(
             }
         }
         let key = baseline_tuple_key(&parts);
-        by_key.entry(key).or_default().push((vf, vt));
+        proposed.entry(key.clone()).or_default().push((vf, vt));
+        replace_vf.entry(key).or_default().push(vf);
         keys.push(parts);
     }
     if keys.is_empty() {
@@ -174,12 +181,24 @@ fn refuse_scd_overlap_with_live_rows(
         valid_to_col,
         &keys,
     )?;
-    for (key, mut proposed) in by_key {
+    for (key, mut next) in proposed {
+        let replaced: std::collections::HashSet<i64> = replace_vf
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
         if let Some(existing) = live.get(&key) {
-            proposed.extend(existing.iter().copied());
+            for &(vf, vt) in existing {
+                // Same From + valid_from → upsert replaces this version.
+                if replaced.contains(&vf) {
+                    continue;
+                }
+                next.push((vf, vt));
+            }
         }
-        proposed.sort_by(|a, b| a.0.cmp(&b.0));
-        refuse_sorted_interval_overlap(&key, &proposed)?;
+        next.sort_by(|a, b| a.0.cmp(&b.0));
+        refuse_sorted_interval_overlap(&key, &next)?;
     }
     Ok(())
 }
@@ -311,14 +330,14 @@ fn validate_entries(entries: &[KeyMapEntry], output_arity: usize) -> Result<(), 
     let out_n = output_arity.max(1);
     for e in entries {
         let parts: Vec<String> = e
-            .from_parts_eff()
+            .from_parts.clone()
             .into_iter()
             .map(|p| p.trim().to_string())
             .collect();
         if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
             return Err("empty from part in KeyMap entries".into());
         }
-        let outs = e.output_values_eff();
+        let outs = e.output_values.clone();
         if outs.len() != out_n || outs.iter().any(|v| v.is_empty()) {
             return Err(format!(
                 "empty or incomplete outputs for from {parts:?} (need {out_n})"
@@ -341,7 +360,7 @@ fn entry_output_by_name(
         .iter()
         .position(|c| c.eq_ignore_ascii_case(name))
     {
-        return row.output_values_eff().get(i).cloned();
+        return row.output_values.clone().get(i).cloned();
     }
     if name.eq_ignore_ascii_case("to") || output_columns.is_empty() {
         return Some(row.primary_to());
@@ -349,23 +368,20 @@ fn entry_output_by_name(
     None
 }
 
-/// Compare outputs (or legacy `to`) + every editable attr.
-/// Baseline `outputs` is name → value frozen at first local edit.
+/// Compare frozen outputs + every editable attr.
+/// Baseline `outputs` is name → value frozen at first local edit (required for
+/// output concurrency; empty map skips output comparison).
 fn entry_to_matches(
     baseline: &KeyMapDirtyBaseline,
     row: &KeyMapEntry,
     output_columns: &[String],
     editable: &[String],
 ) -> bool {
-    if !baseline.outputs.is_empty() {
-        for (name, expected) in &baseline.outputs {
-            let got = entry_output_by_name(row, output_columns, name);
-            if got.as_deref() != Some(expected.as_str()) {
-                return false;
-            }
+    for (name, expected) in &baseline.outputs {
+        let got = entry_output_by_name(row, output_columns, name);
+        if got.as_deref() != Some(expected.as_str()) {
+            return false;
         }
-    } else if baseline.to != row.primary_to() {
-        return false;
     }
     for col in editable {
         let expected = match baseline.attrs.get(col) {
@@ -538,10 +554,9 @@ fn verify_baselines_on_conn(
                 if !entry_to_matches(b, row, output_columns, editable) {
                     return Err(format!(
                         "refused: KeyMap row {parts:?} changed concurrently \
-                         (expected outputs={:?}/to={:?}, got {:?})",
+                         (expected outputs={:?}, got {:?})",
                         b.outputs,
-                        b.to,
-                        row.output_values_eff()
+                        row.output_values.clone()
                     ));
                 }
             }
@@ -771,8 +786,8 @@ fn values_row(
     output_arity: usize,
     editable: &[String],
 ) -> String {
-    let from_parts = e.from_parts_eff();
-    let outs = e.output_values_eff();
+    let from_parts = e.from_parts.clone();
+    let outs = e.output_values.clone();
     let mut parts = Vec::with_capacity(from_arity + output_arity + editable.len());
     for i in 0..from_arity {
         let v = from_parts.get(i).map(|s| s.trim()).unwrap_or("");
@@ -1114,7 +1129,8 @@ fn apply_validated_delta_to_postgres(
                         sql_cast_expr(&format!("v.a{i}"), editable_tys[i])
                     ));
                 }
-                let join_pred: String = (0..arity)
+                // Static maps: identity = From. Range SCD: From + valid_from (ADR-0037).
+                let mut join_pred: String = (0..arity)
                     .map(|i| {
                         format!(
                             "CAST(m.{} AS VARCHAR) = v.f{i}",
@@ -1123,6 +1139,14 @@ fn apply_validated_delta_to_postgres(
                     })
                     .collect::<Vec<_>>()
                     .join(" AND ");
+                if let Some((ref vf_col, _)) = range_scd {
+                    if let Some(ai) = editable.iter().position(|c| c == vf_col) {
+                        join_pred.push_str(&format!(
+                            " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
+                            quote_ident(vf_col)
+                        ));
+                    }
+                }
                 let upd = format!(
                     "UPDATE {pg_rel} AS m SET {} FROM {values_sql} WHERE {join_pred}",
                     set_parts.join(", ")
@@ -1143,7 +1167,7 @@ fn apply_validated_delta_to_postgres(
                 for (i, _) in editable.iter().enumerate() {
                     select_cols.push(sql_cast_expr(&format!("v.a{i}"), editable_tys[i]));
                 }
-                let exists_pred: String = (0..arity)
+                let mut exists_pred: String = (0..arity)
                     .map(|i| {
                         format!(
                             "CAST(m.{} AS VARCHAR) = v.f{i}",
@@ -1152,6 +1176,14 @@ fn apply_validated_delta_to_postgres(
                     })
                     .collect::<Vec<_>>()
                     .join(" AND ");
+                if let Some((ref vf_col, _)) = range_scd {
+                    if let Some(ai) = editable.iter().position(|c| c == vf_col) {
+                        exists_pred.push_str(&format!(
+                            " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
+                            quote_ident(vf_col)
+                        ));
+                    }
+                }
                 let ins = format!(
                     "INSERT INTO {pg_rel} ({cols}) \
                      SELECT {sel} FROM {values_sql} \
@@ -1227,7 +1259,7 @@ pub fn write_key_map_to_postgres_ex(
     validate_entries(entries, output_columns.len())?;
     let keep: std::collections::HashSet<String> = entries
         .iter()
-        .map(|e| e.from_parts_eff().join("\0"))
+        .map(|e| e.from_parts.clone().join("\0"))
         .collect();
 
     let current = read_key_map_from_postgres_ex(
@@ -1243,13 +1275,12 @@ pub fn write_key_map_to_postgres_ex(
     let deleted_from_parts: Vec<Vec<String>> = current
         .entries
         .iter()
-        .map(|e| e.from_parts_eff())
+        .map(|e| e.from_parts.clone())
         .filter(|p| !keep.contains(&p.join("\0")))
         .collect();
 
     let delta = KeyMapDirtyDelta {
         upserts: entries.to_vec(),
-        deleted_froms: vec![],
         deleted_from_parts,
         baselines: vec![],
     };
@@ -1362,8 +1393,8 @@ pub fn write_key_map_with_delta(
     }
     match &map.storage {
         KeyMapStorage::Source { source, table, .. } => {
-            let from_cols = map.from_columns_eff();
-            let out_cols = map.output_columns_eff();
+            let from_cols = map.from_columns.clone();
+            let out_cols = map.output_columns.clone();
             let editable = map.stewardship_columns();
             if let Some(d) = delta {
                 write_key_map_delta_to_postgres_ex(
@@ -1437,8 +1468,8 @@ pub fn read_key_map_paged(
             connection_string,
             source,
             table,
-            &map.from_columns_eff(),
-            &map.output_columns_eff(),
+            &map.from_columns.clone(),
+            &map.output_columns.clone(),
             &map.editable_columns,
             query,
         ),
@@ -1526,12 +1557,10 @@ mod tests {
     fn validated_delta_prefers_from_parts() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![],
-            deleted_froms: vec!["ignored".into()],
             deleted_from_parts: vec![vec!["SKU123".into(), "2024-06-01".into()]],
             baselines: vec![KeyMapDirtyBaseline {
                 from_parts: vec!["SKU123".into(), "2024-06-01".into()],
                 existed: true,
-                to: "x".into(),
                 outputs: BTreeMap::new(),
                 attrs: BTreeMap::new(),
             }],
@@ -1548,7 +1577,6 @@ mod tests {
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
             existed: true,
-            to: "X".into(),
             outputs: BTreeMap::new(),
             attrs: BTreeMap::new(),
         };
@@ -1557,7 +1585,6 @@ mod tests {
         row.attrs.insert("note".into(), "extra".into());
         // `note` not in editable → ignored (autogenerated / unselected cols).
         assert!(entry_to_matches(&b, &row, &outs, &[]));
-        row.to = "Z".into();
         row.output_values = vec!["Z".into()];
         assert!(!entry_to_matches(&b, &row, &outs, &[]));
     }
@@ -1570,7 +1597,6 @@ mod tests {
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
             existed: true,
-            to: "P1".into(),
             outputs,
             attrs: BTreeMap::new(),
         };
@@ -1588,7 +1614,6 @@ mod tests {
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
             existed: true,
-            to: "X".into(),
             outputs: BTreeMap::new(),
             attrs,
         };
@@ -1609,7 +1634,6 @@ mod tests {
         let b_empty = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
             existed: true,
-            to: "X".into(),
             outputs: BTreeMap::new(),
             attrs: empty_attrs,
         };
@@ -1626,7 +1650,6 @@ mod tests {
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
             existed: true,
-            to: "X".into(),
             outputs: BTreeMap::new(),
             attrs,
         };
@@ -1738,6 +1761,131 @@ mod tests {
         ];
         let err = refuse_sorted_interval_overlap("s1", &bad).expect_err("overlap");
         assert!(err.contains("overlapping SCD"), "{err}");
+    }
+
+    /// Resulting-state helper: drop live intervals whose valid_from is replaced.
+    fn resulting_after_replace(
+        live: Vec<(i64, Option<i64>)>,
+        replace_vfs: &[i64],
+        proposed: Vec<(i64, Option<i64>)>,
+    ) -> Vec<(i64, Option<i64>)> {
+        let replaced: std::collections::HashSet<i64> = replace_vfs.iter().copied().collect();
+        let mut next: Vec<(i64, Option<i64>)> = live
+            .into_iter()
+            .filter(|(vf, _)| !replaced.contains(vf))
+            .collect();
+        next.extend(proposed);
+        next.sort_by(|a, b| a.0.cmp(&b.0));
+        next
+    }
+
+    #[test]
+    fn scd_resulting_state_excludes_replaced_valid_from_identity() {
+        // Live [2020,2021) + [2021,∞). Upsert replaces 2020 version with same valid_from
+        // but different end — must not conflict with the replaced row.
+        let live = vec![
+            (parse_scd_bound("2020-01-01").unwrap(), Some(parse_scd_bound("2021-01-01").unwrap())),
+            (parse_scd_bound("2021-01-01").unwrap(), None),
+        ];
+        let replace_vf = parse_scd_bound("2020-01-01").unwrap();
+        let next = resulting_after_replace(
+            live,
+            &[replace_vf],
+            vec![(replace_vf, Some(parse_scd_bound("2020-06-01").unwrap()))],
+        );
+        refuse_sorted_interval_overlap("s1", &next).expect("replace same valid_from");
+    }
+
+    #[test]
+    fn scd_resulting_state_update_outputs_only_ok() {
+        // Same From+valid_from, same interval, different outputs → replace, no overlap.
+        let vf = parse_scd_bound("2020-01-01").unwrap();
+        let vt = Some(parse_scd_bound("2021-01-01").unwrap());
+        let next = resulting_after_replace(vec![(vf, vt)], &[vf], vec![(vf, vt)]);
+        refuse_sorted_interval_overlap("s1", &next).expect("output-only replace");
+    }
+
+    #[test]
+    fn scd_resulting_state_update_interval_boundaries_ok() {
+        let vf = parse_scd_bound("2020-01-01").unwrap();
+        let live = vec![(vf, Some(parse_scd_bound("2021-01-01").unwrap()))];
+        let next = resulting_after_replace(
+            live,
+            &[vf],
+            vec![(vf, Some(parse_scd_bound("2022-01-01").unwrap()))],
+        );
+        refuse_sorted_interval_overlap("s1", &next).expect("boundary replace");
+    }
+
+    #[test]
+    fn scd_resulting_state_insert_non_overlapping_ok() {
+        let live = vec![(
+            parse_scd_bound("2020-01-01").unwrap(),
+            Some(parse_scd_bound("2021-01-01").unwrap()),
+        )];
+        let next = resulting_after_replace(
+            live,
+            &[],
+            vec![(parse_scd_bound("2021-01-01").unwrap(), None)],
+        );
+        refuse_sorted_interval_overlap("s1", &next).expect("adjacent insert");
+    }
+
+    #[test]
+    fn scd_resulting_state_genuine_overlap_refused() {
+        let live = vec![(
+            parse_scd_bound("2020-01-01").unwrap(),
+            Some(parse_scd_bound("2021-01-01").unwrap()),
+        )];
+        let next = resulting_after_replace(
+            live,
+            &[],
+            vec![(
+                parse_scd_bound("2020-06-01").unwrap(),
+                Some(parse_scd_bound("2022-01-01").unwrap()),
+            )],
+        );
+        let err = refuse_sorted_interval_overlap("s1", &next).expect_err("overlap");
+        assert!(err.contains("overlapping SCD"), "{err}");
+    }
+
+    #[test]
+    fn scd_resulting_state_delete_and_replace_in_one_delta() {
+        // Delete old [2020,2021) via replace_vf, insert new non-overlapping [2022,∞).
+        let old_vf = parse_scd_bound("2020-01-01").unwrap();
+        let live = vec![
+            (old_vf, Some(parse_scd_bound("2021-01-01").unwrap())),
+            (parse_scd_bound("2021-01-01").unwrap(), None),
+        ];
+        // Replace deletes 2020 version; also delete open 2021 by replacing it away then insert 2022.
+        let vf_2021 = parse_scd_bound("2021-01-01").unwrap();
+        let next = resulting_after_replace(
+            live,
+            &[old_vf, vf_2021],
+            vec![(parse_scd_bound("2022-01-01").unwrap(), None)],
+        );
+        refuse_sorted_interval_overlap("s1", &next).expect("delete+replace");
+    }
+
+    #[test]
+    fn scd_resulting_state_multiple_versions_same_business_key() {
+        // Three live versions; replace middle only — keep outer two + new middle.
+        let v0 = parse_scd_bound("2019-01-01").unwrap();
+        let v1 = parse_scd_bound("2020-01-01").unwrap();
+        let v2 = parse_scd_bound("2021-01-01").unwrap();
+        let live = vec![
+            (v0, Some(v1)),
+            (v1, Some(v2)),
+            (v2, None),
+        ];
+        let next = resulting_after_replace(
+            live,
+            &[v1],
+            vec![(v1, Some(parse_scd_bound("2020-06-01").unwrap()))],
+        );
+        // [2019,2020) + [2020,2020-06) + [2021,∞) — no overlap
+        refuse_sorted_interval_overlap("s1", &next).expect("multi-version middle replace");
+        assert_eq!(next.len(), 3);
     }
 
     #[test]

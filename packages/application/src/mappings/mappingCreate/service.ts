@@ -5,7 +5,9 @@
 import {
   emptyKeyMap,
   fromColumnsEff,
+  fromPartsEff,
   outputColumnsEff,
+  outputValuesEff,
 } from "../keyMap";
 import { slugify, targetKey } from "../../models/pipeline";
 import type {
@@ -117,16 +119,8 @@ export function fingerprintKeyMapForBasis(map: KeyMapDef): string {
   const rows = [...(map.entries ?? [])]
     .map((e) =>
       JSON.stringify({
-        from_parts: e.from_parts?.length
-          ? e.from_parts
-          : e.from != null && e.from !== ""
-            ? [e.from]
-            : [],
-        output_values: e.output_values?.length
-          ? e.output_values
-          : e.to != null && e.to !== ""
-            ? [e.to]
-            : [],
+        from_parts: fromPartsEff(e),
+        output_values: outputValuesEff(e),
         attrs: Object.fromEntries(
           Object.entries(e.attrs ?? {}).sort(([a], [b]) =>
             a.localeCompare(b),
@@ -380,8 +374,6 @@ export function allocateMapRelationColumns(args: {
   preferredOutputs?: string[];
 }): {
   from_columns: string[];
-  from_column: string;
-  to_column: string;
   output_columns: string[];
 } {
   const from_columns = uniqueOrdered(args.sourceColumns);
@@ -406,8 +398,6 @@ export function allocateMapRelationColumns(args: {
   const output_columns = wants.map(allocate);
   return {
     from_columns,
-    from_column: from_columns[0]!,
-    to_column: output_columns[0]!,
     output_columns,
   };
 }
@@ -615,7 +605,6 @@ export function buildMappingCreatePlan(args: {
     source_query_id: draft.sourceQueryId,
     source_columns: sourceCols,
     target_query_id: draft.targetQueryId,
-    target_column: targetCol,
     target_columns: targetCols,
   };
   const relation = allocateMapRelationColumns({
@@ -628,9 +617,7 @@ export function buildMappingCreatePlan(args: {
     name: draft.name.trim(),
     entries: [],
     storage: { kind: "seed" },
-    from_column: relation.from_column,
     from_columns: relation.from_columns,
-    to_column: relation.to_column,
     output_columns: relation.output_columns,
     authoring_context: authoringContext,
   };
@@ -810,9 +797,7 @@ export function validateMappingCreatePlan(
       };
     }
   }
-  const plannedTargets = plan.authoringContext.target_columns?.length
-    ? plan.authoringContext.target_columns
-    : [plan.authoringContext.target_column ?? ""];
+  const plannedTargets = plan.authoringContext.target_columns;
   for (const col of plannedTargets) {
     if (!plannedTarget.some((c) => c.toLowerCase() === col.toLowerCase())) {
       return {

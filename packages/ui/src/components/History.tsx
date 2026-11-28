@@ -116,7 +116,7 @@ export function stepSummaryLine(
     case "ApplyKeyMap":
       return {
         kind: "Apply Mapping",
-        detail: `${step.payload.column} ← ${targetKey(step.payload.map_id)}`,
+        detail: `${step.payload.columns.join(", ")} ← ${targetKey(step.payload.map_id)}`,
       };
     default:
       return { kind: "Step", detail: "" };

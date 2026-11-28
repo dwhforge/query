@@ -78,27 +78,25 @@ fn project_ignores_legacy_root_path_and_never_serializes_it() {
 #[test]
 fn key_map_dirty_delta_camel_case_round_trips() {
     let wire = json!({
-        "upserts": [{ "from": "a", "from_parts": ["a"], "output_values": ["b"] }],
-        "deletedFroms": ["x"],
+        "upserts": [{ "from_parts": ["a"], "output_values": ["b"] }],
         "deletedFromParts": [["y", "z"]],
         "baselines": [{
             "fromParts": ["a"],
             "existed": true,
-            "to": "",
             "outputs": { "to": "b" },
             "attrs": { "note": null, "label": "L" }
         }]
     });
     let delta: KeyMapDirtyDelta = serde_json::from_value(wire.clone()).unwrap();
-    assert_eq!(delta.deleted_froms, vec!["x".to_string()]);
     assert_eq!(delta.deleted_from_parts, vec![vec!["y".to_string(), "z".to_string()]]);
     assert_eq!(delta.baselines.len(), 1);
     assert_eq!(delta.baselines[0].from_parts, vec!["a".to_string()]);
     assert_eq!(delta.baselines[0].attrs.get("note"), Some(&None));
 
     let out = serde_json::to_value(&delta).unwrap();
-    assert!(out.get("deletedFroms").is_some());
-    assert!(out.get("deleted_froms").is_none());
+    assert!(out.get("deletedFromParts").is_some());
+    assert!(out.get("deleted_from_parts").is_none());
+    assert!(out.get("deletedFroms").is_none());
     assert!(out["baselines"][0].get("fromParts").is_some());
     let back: KeyMapDirtyDelta = serde_json::from_value(out).unwrap();
     assert_eq!(back.deleted_from_parts, delta.deleted_from_parts);

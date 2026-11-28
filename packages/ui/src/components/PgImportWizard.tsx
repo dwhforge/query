@@ -205,12 +205,8 @@ export function PgImportWizard({
       return { decision: "exclude", confirmed: null, resolved: true };
     }
     if (map) {
-      const from = map.from_columns?.length ? map.from_columns : map.from_column ? [map.from_column] : [];
-      const outputs = map.output_columns?.length
-        ? map.output_columns
-        : map.to_column
-          ? [map.to_column]
-          : [];
+      const from = map.from_columns ?? [];
+      const outputs = map.output_columns ?? [];
       return {
         decision: "force",
         resolved: true,

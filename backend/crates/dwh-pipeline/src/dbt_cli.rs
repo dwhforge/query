@@ -463,16 +463,8 @@ mod tests {
 
         let mut map = KeyMapDef::new("codes", "codes");
         map.entries = vec![
-            KeyMapEntry {
-                from: "001".into(),
-                to: "online".into(),
-                ..Default::default()
-            },
-            KeyMapEntry {
-                from: "1".into(),
-                to: "offline".into(),
-                ..Default::default()
-            },
+            KeyMapEntry::pair("001", "online"),
+            KeyMapEntry::pair("1", "offline"),
         ];
         let ws = Workspace {
             queries: vec![QueryDef {
@@ -480,11 +472,8 @@ mod tests {
                 name: "codes_out".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "dummy.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: "c".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: map.entries.clone(),

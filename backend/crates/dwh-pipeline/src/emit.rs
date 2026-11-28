@@ -261,17 +261,13 @@ pub fn emit_transform_step_ex(
             }
             emit_normalize_key(dialect, prev, columns, ops, opts.prev_columns)
         }
-        TransformationStep::ApplyKeyMap {
-            column,
-            columns,
-            output_column,
-            output_bindings,
+        TransformationStep::ApplyKeyMap { columns, output_bindings,
             as_of_column,
             map_id,
             entries,
         } => {
             require_prev(prev, "ApplyKeyMap")?;
-            let fact_cols = crate::model::apply_keymap_columns(column, columns);
+            let fact_cols = crate::model::apply_keymap_columns(columns);
             if fact_cols.is_empty() || fact_cols.iter().any(|c| c.trim().is_empty()) {
                 return Err("ApplyKeyMap: columns must be non-empty".into());
             }
@@ -298,9 +294,7 @@ pub fn emit_transform_step_ex(
                 return Err("ApplyKeyMap: map output_columns must be non-empty".into());
             }
             let primary_out = output_cols[0].as_str();
-            let bindings = crate::model::apply_keymap_output_bindings(
-                output_column.as_deref(),
-                output_bindings,
+            let bindings = crate::model::apply_keymap_output_bindings(output_bindings,
                 &fact_cols,
                 primary_out,
             );
@@ -753,8 +747,8 @@ fn emit_apply_key_map(
         let values = entries
             .iter()
             .map(|e| {
-                let parts = e.from_parts_eff();
-                let outs = e.output_values_eff();
+                let parts = e.from_parts.clone();
+                let outs = e.output_values.clone();
                 let mut cells: Vec<String> = parts
                     .iter()
                     .take(n)
@@ -1094,8 +1088,8 @@ pub fn key_map_seed_csv_outputs(
     let n = from_cols.len().max(1);
     let out_n = output_cols.len().max(1);
     for e in entries {
-        let parts = e.from_parts_eff();
-        let outs = e.output_values_eff();
+        let parts = e.from_parts.clone();
+        let outs = e.output_values.clone();
         let mut row: Vec<String> = (0..n)
             .map(|i| {
                 parts
@@ -2180,10 +2174,7 @@ mod tests {
     #[test]
     fn apply_key_map_multi_output_bindings() {
         use crate::model::{ApplyKeyMapOutputBinding, KeyMapEntry};
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![
                 ApplyKeyMapOutputBinding {
                     map_column: "product_id".into(),
@@ -2234,10 +2225,7 @@ mod tests {
     fn apply_key_map_same_named_fact_and_map_outputs() {
         use crate::model::{ApplyKeyMapOutputBinding, KeyMapEntry};
         // Fact already has product_id=OLD; map overwrites with NEW via same name.
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![
                 ApplyKeyMapOutputBinding {
                     map_column: "product_id".into(),
@@ -2301,19 +2289,11 @@ mod tests {
     #[test]
     fn apply_key_map_values_join() {
         use crate::model::KeyMapEntry;
-        let step = TransformationStep::ApplyKeyMap {
-            column: "channel".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "ch".into(),
-            entries: vec![KeyMapEntry {
-                from: "web".into(),
-                from_parts: vec!["web".into()],
-                to: "online".into(),
-                ..Default::default()
-            }],
+            entries: vec![KeyMapEntry::pair("web", "online")],
         };
         let prev = vec!["channel".into()];
         let sql = emit_transform_step_ex(
@@ -2337,10 +2317,7 @@ mod tests {
     #[test]
     fn apply_key_map_composite_values_join() {
         use crate::model::KeyMapEntry;
-        let step = TransformationStep::ApplyKeyMap {
-            column: String::new(),
-            columns: vec!["ext_id".into(), "day".into()],
-            output_column: Some("ext_id".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext_id".into(), "day".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "offers".into(),
@@ -2377,10 +2354,7 @@ mod tests {
     fn apply_key_map_existing_output_not_in_from_uses_exclude() {
         use crate::model::KeyMapEntry;
         // output_column exists on prev but is not a From fact col → overwrite, not duplicate.
-        let step = TransformationStep::ApplyKeyMap {
-            column: "ext".into(),
-            columns: vec!["ext".into()],
-            output_column: Some("canonical".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "m".into(),
@@ -2412,10 +2386,7 @@ mod tests {
     fn apply_key_map_new_output_column_no_exclude() {
         use crate::model::KeyMapEntry;
         // ADR-0024: output_column not on the fact → add column, do not EXCLUDE.
-        let step = TransformationStep::ApplyKeyMap {
-            column: String::new(),
-            columns: vec!["ext_offer_id".into(), "day".into()],
-            output_column: Some("offer_sk".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext_offer_id".into(), "day".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "offers".into(),
@@ -2460,10 +2431,7 @@ mod tests {
         use crate::model::KeyMapEntry;
         // Even overwrite of a fact column is unsafe without the full prior schema:
         // unknown inputs may already use `_dwh_*` and collide under SELECT *.
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec!["sku".into()],
-            output_column: Some("sku".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["sku".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "m".into(),
@@ -2504,7 +2472,7 @@ mod tests {
     fn header_csv_skips_from_to_row() {
         let rows = parse_key_map_seed_csv("from,to\n001,online\n").unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].from_parts_eff()[0], "001");
+        assert_eq!(rows[0].from_parts.clone()[0], "001");
         assert_eq!(rows[0].primary_to(), "online");
     }
 
@@ -2519,7 +2487,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].from_parts_eff()[0], "001");
+        assert_eq!(rows[0].from_parts.clone()[0], "001");
     }
 
     #[test]
@@ -2550,10 +2518,7 @@ mod tests {
         let mut e = KeyMapEntry::pair("sku1", "item1");
         e.attrs.insert("valid_from".into(), "2024-01-01".into());
         e.attrs.insert("valid_to".into(), "2024-06-01".into());
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![],
             as_of_column: Some("event_day".into()),
             map_id: "scd".into(),
@@ -2603,7 +2568,7 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
         .unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(
-            entries[0].output_values_eff(),
+            entries[0].output_values.clone(),
             vec!["P100".to_string(), "BLUE-M".to_string()]
         );
         assert_eq!(entries[0].attrs.get("note").map(String::as_str), Some("reviewed"));
@@ -2641,9 +2606,9 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
         )
         .unwrap();
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].from_parts_eff()[0], "A");
+        assert_eq!(entries[0].from_parts.clone()[0], "A");
         assert_eq!(entries[0].primary_to(), "A");
-        assert_eq!(entries[1].from_parts_eff()[0], "B");
+        assert_eq!(entries[1].from_parts.clone()[0], "B");
         assert_eq!(entries[1].primary_to(), "C");
     }
 
@@ -2665,10 +2630,7 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
     #[test]
     fn apply_key_map_internal_aliases_avoid_prev_collision() {
         use crate::model::{ApplyKeyMapOutputBinding, KeyMapEntry};
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![ApplyKeyMapOutputBinding {
                 map_column: "product_id".into(),
                 destination_column: "product_id".into(),
@@ -2719,10 +2681,7 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
     #[test]
     fn apply_key_map_postgres_abort_not_constant_div_zero() {
         use crate::model::KeyMapEntry;
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "m".into(),
@@ -2752,10 +2711,7 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
 
     #[test]
     fn apply_key_map_range_requires_as_of() {
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec![],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "scd".into(),

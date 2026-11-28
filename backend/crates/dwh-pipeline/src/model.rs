@@ -297,24 +297,13 @@ pub enum TransformationStep {
         columns: Vec<String>,
         ops: Vec<NormalizeOp>,
     },
-    /// Remap join-key values via a KeyMap (`from` → outputs, or From tuple → outputs).
-    /// Soft-migrate: legacy `column` → `columns: [column]` ([ADR-0024](../../../docs/adr/0024-keymap-composite.md));
-    /// legacy `output_column` → `output_bindings` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+    /// Remap join-key values via a KeyMap (From tuple → outputs).
+    /// Legacy `column` / `output_column` exist only in JSON migration
+    /// ([`crate::keymap_migrate`] / `migrate_v5_to_v6`), not on this variant.
     ApplyKeyMap {
-        /// Legacy single fact column (arity 1) — **read-only for pre-v6 files**; v5→v6
-        /// migration moves it into `columns`. Apply domain still soft-reads it via
-        /// [`apply_keymap_columns`] until Phase 1c/1d.
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        #[ts(as = "Option<String>", optional)]
-        column: String,
         /// Fact columns matching KeyMap `from_columns` (ordered).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[ts(as = "Option<Vec<String>>", optional)]
+        #[serde(default)]
         columns: Vec<String>,
-        /// Legacy single destination. Prefer `output_bindings`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        output_column: Option<String>,
         /// Map output column → fact destination ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(as = "Option<Vec<ApplyKeyMapOutputBinding>>", optional)]
@@ -348,25 +337,16 @@ pub enum KeyMapTimeMode {
 
 /// One From→outputs alias row. Unique by trimmed From **tuple** within a [`KeyMapDef`].
 /// Optional `attrs` hold whitelisted extra columns for Postgres source maps ([ADR-0022](../../../docs/adr/0022-keymap-postgres-live-bind.md)).
+///
+/// Canonical tuple fields only. Historical `from`/`to` scalars live in
+/// [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct KeyMapEntry {
-    /// Legacy arity-1 From — **read-only for pre-v6 files** (ADR-0056 / format v6).
-    /// Never written after canonicalize; canonical SoT is `from_parts`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[ts(as = "Option<String>", optional)]
-    pub from: String,
-    /// Canonical From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    /// From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
+    #[serde(default)]
     pub from_parts: Vec<String>,
-    /// Legacy single To — **read-only for pre-v6 files**. Canonical SoT is `output_values`
-    /// ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[ts(as = "Option<String>", optional)]
-    pub to: String,
-    /// Canonical output values aligned to [`KeyMapDef::output_columns`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    /// Output values aligned to [`KeyMapDef::output_columns`] ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+    #[serde(default)]
     pub output_values: Vec<String>,
     /// Extra editable column values (keys ⊆ `KeyMapDef.editable_columns`). Ignored by ApplyKeyMap join.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -376,101 +356,47 @@ pub struct KeyMapEntry {
 
 impl KeyMapEntry {
     pub fn pair(from: impl Into<String>, to: impl Into<String>) -> Self {
-        let from = from.into();
-        let to = to.into();
         Self {
-            from: String::new(),
-            from_parts: vec![from],
-            to: String::new(),
-            output_values: vec![to],
+            from_parts: vec![from.into()],
+            output_values: vec![to.into()],
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
     pub fn parts(from_parts: Vec<String>, to: impl Into<String>) -> Self {
-        let to = to.into();
         Self {
-            from: String::new(),
             from_parts,
-            to: String::new(),
-            output_values: vec![to],
+            output_values: vec![to.into()],
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
     pub fn parts_multi(from_parts: Vec<String>, output_values: Vec<String>) -> Self {
         Self {
-            from: String::new(),
             from_parts,
-            to: String::new(),
             output_values,
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
-    /// Effective From parts. After format v6 load this equals `from_parts`; the legacy
-    /// `from` fallback remains only for typed values that bypassed `Project::from_json`
-    /// (e.g. IPC DTOs from pre-v6 UI builds) — remove with Application 1c/1d.
-    pub fn from_parts_eff(&self) -> Vec<String> {
-        if !self.from_parts.is_empty() {
-            self.from_parts.clone()
-        } else if !self.from.trim().is_empty() {
-            vec![self.from.clone()]
-        } else {
-            vec![]
-        }
-    }
-
-    /// Effective output values (legacy `to` fallback: see [`Self::from_parts_eff`]).
-    pub fn output_values_eff(&self) -> Vec<String> {
-        if !self.output_values.is_empty() {
-            self.output_values.clone()
-        } else if !self.to.is_empty() {
-            vec![self.to.clone()]
-        } else {
-            vec![]
-        }
-    }
-
-    /// First output value (legacy single-To callers).
+    /// First output value (arity-1 convenience).
     pub fn primary_to(&self) -> String {
-        self.output_values_eff()
-            .into_iter()
-            .next()
-            .unwrap_or_default()
-    }
-
-    /// Collapse legacy `from`/`to` into canonical `from_parts`/`output_values`
-    /// (format v6; same precedence as `from_parts_eff` / `output_values_eff`) and clear
-    /// legacy scalars so they are not serialized.
-    pub fn canonicalize(&mut self) {
-        self.from_parts = self.from_parts_eff();
-        self.output_values = self.output_values_eff();
-        self.from.clear();
-        self.to.clear();
-    }
-
-    /// True when legacy scalars are absent (nothing left to collapse).
-    pub fn is_canonical(&self) -> bool {
-        self.from.is_empty() && self.to.is_empty()
+        self.output_values.first().cloned().unwrap_or_default()
     }
 }
 
-/// Effective ApplyKeyMap fact columns (soft-migrate legacy `column`).
-pub fn apply_keymap_columns(column: &str, columns: &[String]) -> Vec<String> {
-    if !columns.is_empty() {
-        columns.to_vec()
-    } else if !column.trim().is_empty() {
-        vec![column.to_string()]
-    } else {
-        vec![]
-    }
+/// ApplyKeyMap fact columns (canonical `columns` only after format v6).
+pub fn apply_keymap_columns(columns: &[String]) -> Vec<String> {
+    columns
+        .iter()
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .collect()
 }
 
-/// Effective ApplyKeyMap output bindings ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-/// Legacy `output_column` → one binding; `map_column_hint` is the map's primary output name.
+/// ApplyKeyMap output bindings ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+/// When bindings are empty, synthesize one destination from `fact_cols[0]` using `map_column_hint`.
 pub fn apply_keymap_output_bindings(
-    output_column: Option<&str>,
     output_bindings: &[ApplyKeyMapOutputBinding],
     fact_cols: &[String],
     map_column_hint: &str,
@@ -478,12 +404,7 @@ pub fn apply_keymap_output_bindings(
     if !output_bindings.is_empty() {
         return output_bindings.to_vec();
     }
-    let dest = output_column
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .or_else(|| fact_cols.first().cloned())
-        .unwrap_or_default();
+    let dest = fact_cols.first().cloned().unwrap_or_default();
     if dest.is_empty() {
         return vec![];
     }
@@ -532,10 +453,10 @@ pub enum KeyMapStorage {
     },
 }
 
-fn default_from_col() -> String {
+pub(crate) fn default_from_col() -> String {
     "from".into()
 }
-fn default_to_col() -> String {
+pub(crate) fn default_to_col() -> String {
     "to".into()
 }
 
@@ -549,29 +470,15 @@ pub struct KeyMapAuthoringContext {
     /// Ordered From columns on the source query (composite arity ≥ 1).
     pub source_columns: Vec<String>,
     pub target_query_id: String,
-    /// Legacy single target field. Prefer `target_columns` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[ts(as = "Option<String>", optional)]
-    pub target_column: String,
     /// Ordered target-query fields chosen at create (intent, not Apply SoT).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    #[serde(default)]
     pub target_columns: Vec<String>,
 }
 
-impl KeyMapAuthoringContext {
-    pub fn target_columns_eff(&self) -> Vec<String> {
-        if !self.target_columns.is_empty() {
-            self.target_columns.clone()
-        } else if !self.target_column.trim().is_empty() {
-            vec![self.target_column.clone()]
-        } else {
-            vec![]
-        }
-    }
-}
-
 /// Named join-key alias table (project resource).
+///
+/// Canonical tuple fields only. Historical `from_column` / `to_column` live in
+/// [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct KeyMapDef {
     pub id: String,
@@ -583,23 +490,11 @@ pub struct KeyMapDef {
     /// Backend relation — seed (default), dbt ref, or dbt source.
     #[serde(default)]
     pub storage: KeyMapStorage,
-    /// Legacy single From column — **read-only for pre-v6 files**. Never written after
-    /// canonicalize; canonical SoT is `from_columns` (len ≥ 1).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[ts(as = "Option<String>", optional)]
-    pub from_column: String,
-    /// Canonical From columns on the map relation (ordered, len ≥ 1 after canonicalize).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    /// From columns on the map relation (ordered, len ≥ 1).
+    #[serde(default)]
     pub from_columns: Vec<String>,
-    /// Legacy single To column — **read-only for pre-v6 files**. Canonical SoT is
-    /// `output_columns` (len ≥ 1 after canonicalize).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[ts(as = "Option<String>", optional)]
-    pub to_column: String,
-    /// Canonical ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    /// Ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+    #[serde(default)]
     pub output_columns: Vec<String>,
     /// Extra columns editable in the KeyMap UI (not From/outputs). Empty = from/outputs only.
     /// Seed export includes these after outputs ([ADR-0028](../../../docs/adr/0028-keymap-stewardship-shapes.md)).
@@ -619,7 +514,6 @@ pub struct KeyMapDef {
     #[ts(optional)]
     pub valid_to_column: Option<String>,
     /// Optional creation intent from query-based mapping wizard ([ADR-0034](../../../docs/adr/0034-keymap-authoring-context.md)).
-    /// Absent on legacy maps. No `format_version` bump (additive optional; old readers may drop on re-save).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub authoring_context: Option<KeyMapAuthoringContext>,
@@ -636,9 +530,7 @@ impl KeyMapDef {
             name: name.into(),
             entries: vec![],
             storage: KeyMapStorage::Seed,
-            from_column: String::new(),
             from_columns: vec![default_from_col()],
-            to_column: String::new(),
             output_columns: vec![default_to_col()],
             editable_columns: vec![],
             time_mode: KeyMapTimeMode::None,
@@ -666,7 +558,7 @@ impl KeyMapDef {
             .to_string()
     }
 
-    /// Seed / relation columns after From+To: range bounds (if any) then editable attrs.
+    /// Seed / relation columns after From+outputs: range bounds (if any) then editable attrs.
     pub fn stewardship_columns(&self) -> Vec<String> {
         let mut cols = Vec::new();
         if matches!(self.time_mode, KeyMapTimeMode::RangeScd) {
@@ -690,77 +582,20 @@ impl KeyMapDef {
         matches!(self.time_mode, KeyMapTimeMode::RangeScd)
     }
 
-    /// Effective From column names on the map relation ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
-    /// After format v6 load this equals `from_columns`; legacy fallbacks serve typed values
-    /// that bypassed `Project::from_json` (IPC / tests).
-    pub fn from_columns_eff(&self) -> Vec<String> {
-        if !self.from_columns.is_empty() {
-            self.from_columns.clone()
-        } else if !self.from_column.trim().is_empty() {
-            vec![self.from_column.clone()]
-        } else {
-            vec![default_from_col()]
-        }
-    }
-
-    /// Effective output column names ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-    ///
-    /// Prefer `output_columns` when it is a real authoring list. A stale
-    /// `KeyMapDef::new` default of `["to"]` after only `to_column` was set must
-    /// not win over `to_column` (seed headers and Apply emit must agree).
-    pub fn output_columns_eff(&self) -> Vec<String> {
-        if !self.output_columns.is_empty() {
-            let only_default_to = self.output_columns.len() == 1
-                && self.output_columns[0].eq_ignore_ascii_case("to");
-            let to = self.to_column.trim();
-            if only_default_to && !to.is_empty() && !to.eq_ignore_ascii_case("to") {
-                return vec![to.to_string()];
-            }
-            self.output_columns.clone()
-        } else if !self.to_column.trim().is_empty() {
-            vec![self.to_column.clone()]
-        } else {
-            vec![default_to_col()]
-        }
-    }
-
-    /// Collapse legacy `from_column`/`to_column` into canonical `from_columns`/
-    /// `output_columns` (format v6) using the `*_eff` rules — including the stale
-    /// `["to"]` default vs `to_column`, and `from_columns` winning over `from_column`
-    /// — then clear legacy scalars and canonicalize entries.
-    pub fn canonicalize(&mut self) {
-        self.from_columns = self.from_columns_eff();
-        self.output_columns = self.output_columns_eff();
-        self.from_column.clear();
-        self.to_column.clear();
-        for e in &mut self.entries {
-            e.canonicalize();
-        }
-    }
-
-    /// True when no legacy scalars remain on the def or its entries.
-    pub fn is_canonical(&self) -> bool {
-        self.from_column.is_empty()
-            && self.to_column.is_empty()
-            && !self.from_columns.is_empty()
-            && !self.output_columns.is_empty()
-            && self.entries.iter().all(KeyMapEntry::is_canonical)
-    }
-
-    /// Primary (first) output column — legacy single-To callers.
+    /// Primary (first) output column.
     pub fn primary_to_column(&self) -> String {
-        self.output_columns_eff()
-            .into_iter()
-            .next()
+        self.output_columns
+            .first()
+            .cloned()
             .unwrap_or_else(default_to_col)
     }
 
     pub fn arity(&self) -> usize {
-        self.from_columns_eff().len().max(1)
+        self.from_columns.len().max(1)
     }
 
     pub fn output_arity(&self) -> usize {
-        self.output_columns_eff().len().max(1)
+        self.output_columns.len().max(1)
     }
 
     /// Reject empty / duplicate From **tuples** and empty outputs for seed-backed maps.
@@ -800,8 +635,8 @@ impl KeyMapDef {
             }
             KeyMapStorage::Seed => {}
         }
-        let from_cols = self.from_columns_eff();
-        let out_cols = self.output_columns_eff();
+        let from_cols = &self.from_columns;
+        let out_cols = &self.output_columns;
         if from_cols.iter().any(|c| c.trim().is_empty())
             || out_cols.is_empty()
             || out_cols.iter().any(|c| c.trim().is_empty())
@@ -859,7 +694,7 @@ impl KeyMapDef {
             let mut ranges: std::collections::BTreeMap<Vec<String>, Vec<(i64, Option<i64>)>> =
                 std::collections::BTreeMap::new();
             for e in &self.entries {
-                let parts = e.from_parts_eff();
+                let parts = &e.from_parts;
                 if parts.len() != n {
                     return Err(format!(
                         "KeyMap '{}': entry from_parts len {} != arity {n}",
@@ -867,7 +702,7 @@ impl KeyMapDef {
                         parts.len()
                     ));
                 }
-                let outs = e.output_values_eff();
+                let outs = &e.output_values;
                 if outs.len() != out_n {
                     return Err(format!(
                         "KeyMap '{}': entry output_values len {} != output arity {out_n}",
@@ -1294,7 +1129,6 @@ mod authoring_context_tests {
             source_query_id: "supplier_products".into(),
             source_columns: vec!["supplier_id".into(), "product_code".into()],
             target_query_id: "catalog_products".into(),
-            target_column: String::new(),
             target_columns: vec!["product_id".into()],
         });
         let json = serde_json::to_string_pretty(&map).unwrap();
@@ -1306,34 +1140,32 @@ mod authoring_context_tests {
     }
 
     #[test]
-    fn legacy_keymap_without_authoring_context_deserializes() {
-        let legacy = r#"{
+    fn canonical_keymap_without_authoring_context_deserializes() {
+        let raw = r#"{
             "id": "map_old",
             "name": "old",
-            "entries": [{"from": "a", "to": "b"}],
+            "entries": [{"from_parts": ["a"], "output_values": ["b"]}],
             "storage": {"kind": "seed"},
-            "from_column": "from",
-            "to_column": "to"
+            "from_columns": ["from"],
+            "output_columns": ["to"]
         }"#;
-        let map: KeyMapDef = serde_json::from_str(legacy).unwrap();
+        let map: KeyMapDef = serde_json::from_str(raw).unwrap();
         assert!(map.authoring_context.is_none());
         let out = serde_json::to_value(&map).unwrap();
         assert!(out.get("authoring_context").is_none());
+        assert!(out.get("from_column").is_none());
+        assert!(out.get("to_column").is_none());
     }
 
     #[test]
     fn validate_rejects_from_to_column_name_collision() {
         let mut map = KeyMapDef::new("map_bad", "bad");
-        map.from_column = "to".into();
         map.from_columns = vec!["to".into()];
-        map.to_column = "to".into();
         map.output_columns = vec!["to".into()];
         let err = map.validate().unwrap_err();
         assert!(err.contains("duplicate"), "{err}");
 
         map.from_columns = vec!["sku".into(), "TO".into()];
-        map.from_column = "sku".into();
-        map.to_column = "to".into();
         map.output_columns = vec!["to".into()];
         let err2 = map.validate().unwrap_err();
         assert!(err2.contains("duplicate"), "{err2}");

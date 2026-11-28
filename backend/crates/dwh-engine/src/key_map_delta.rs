@@ -20,10 +20,6 @@ pub struct KeyMapDirtyBaseline {
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub existed: bool,
-    /// Legacy single To. Prefer `outputs` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
-    #[serde(default)]
-    #[ts(as = "Option<String>", optional)]
-    pub to: String,
     /// Frozen output column → value at first local edit (name-keyed).
     #[serde(default)]
     #[ts(as = "Option<BTreeMap<String, String>>", optional)]
@@ -39,10 +35,6 @@ pub struct KeyMapDirtyBaseline {
 #[serde(rename_all = "camelCase")]
 pub struct KeyMapDirtyDelta {
     pub upserts: Vec<KeyMapEntry>,
-    /// Arity-1 deletes (soft-migrated into `deleted_from_parts` when empty parts).
-    #[serde(default)]
-    #[ts(as = "Option<Vec<String>>", optional)]
-    pub deleted_froms: Vec<String>,
     /// From-tuple deletes ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
     #[serde(default)]
     #[ts(as = "Option<Vec<Vec<String>>>", optional)]
@@ -108,30 +100,19 @@ fn normalize_from_parts(parts: &[String], arity: usize, ctx: &str) -> Result<Vec
 }
 
 fn normalize_entry(entry: &KeyMapEntry, arity: usize) -> Result<KeyMapEntry, String> {
-    let parts = normalize_from_parts(&entry.from_parts_eff(), arity, "upsert")?;
-    let outs = entry.output_values_eff();
+    let parts = normalize_from_parts(&entry.from_parts.clone(), arity, "upsert")?;
+    let outs = entry.output_values.clone();
     if outs.is_empty() || outs.iter().any(|v| v.trim().is_empty()) {
         return Err(format!("refused: empty output for from {parts:?}"));
     }
     let mut out = entry.clone();
-    // Canonical only (format v6): do not reconstruct legacy `from` / `to`.
-    out.from.clear();
     out.from_parts = parts;
-    out.to.clear();
     out.output_values = outs;
     Ok(out)
 }
 
-/// Soft-migrate arity-1 `deleted_froms` into parts when `deleted_from_parts` empty.
 fn raw_delete_lists(delta: &KeyMapDirtyDelta) -> Vec<Vec<String>> {
-    if !delta.deleted_from_parts.is_empty() {
-        return delta.deleted_from_parts.clone();
-    }
-    delta
-        .deleted_froms
-        .iter()
-        .map(|f| vec![f.clone()])
-        .collect()
+    delta.deleted_from_parts.clone()
 }
 
 /// Build a validated delta. When wire `baselines` is non-empty, every
@@ -148,11 +129,11 @@ pub fn validate_mapping_delta(
     let mut seen_ups = HashSet::new();
     for e in &delta.upserts {
         let norm = normalize_entry(e, from_arity)?;
-        let key = tuple_key(&norm.from_parts_eff());
+        let key = tuple_key(&norm.from_parts.clone());
         if !seen_ups.insert(key) {
             return Err(format!(
                 "refused: duplicate upsert from {:?}",
-                norm.from_parts_eff()
+                norm.from_parts.clone()
             ));
         }
         upserts.push(norm);
@@ -189,7 +170,7 @@ pub fn validate_mapping_delta(
     if !delta.baselines.is_empty() {
         let mut required: HashSet<String> = HashSet::new();
         for e in &upserts {
-            required.insert(tuple_key(&e.from_parts_eff()));
+            required.insert(tuple_key(&e.from_parts.clone()));
         }
         for d in &deletes {
             required.insert(tuple_key(d));
@@ -224,11 +205,14 @@ mod tests {
     }
 
     fn baseline(from: &str, existed: bool, to: &str) -> KeyMapDirtyBaseline {
+        let mut outputs = BTreeMap::new();
+        if !to.is_empty() {
+            outputs.insert("to".into(), to.into());
+        }
         KeyMapDirtyBaseline {
             from_parts: vec![from.into()],
             existed,
-            to: to.into(),
-            outputs: BTreeMap::new(),
+            outputs,
             attrs: BTreeMap::new(),
         }
     }
@@ -237,12 +221,10 @@ mod tests {
     fn rejects_empty_part_in_composite_delete() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![],
-            deleted_froms: vec![],
             deleted_from_parts: vec![vec!["A".into(), "".into()]],
             baselines: vec![KeyMapDirtyBaseline {
                 from_parts: vec!["A".into(), "".into()],
                 existed: true,
-                to: "X".into(),
                 outputs: BTreeMap::new(),
                 attrs: BTreeMap::new(),
             }],
@@ -255,7 +237,6 @@ mod tests {
     fn requires_baseline_for_each_key_when_any_present() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![upsert("A", "Y")],
-            deleted_froms: vec![],
             deleted_from_parts: vec![],
             baselines: vec![],
         };
@@ -263,7 +244,6 @@ mod tests {
 
         let delta2 = KeyMapDirtyDelta {
             upserts: vec![upsert("A", "Y")],
-            deleted_froms: vec![],
             deleted_from_parts: vec![],
             baselines: vec![baseline("B", true, "X")],
         };
@@ -272,11 +252,10 @@ mod tests {
     }
 
     #[test]
-    fn soft_migrates_deleted_froms() {
+    fn deletes_use_from_parts_only() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![],
-            deleted_froms: vec!["A".into()],
-            deleted_from_parts: vec![],
+            deleted_from_parts: vec![vec!["A".into()]],
             baselines: vec![baseline("A", true, "X")],
         };
         let v = validate_mapping_delta(&delta, 1).unwrap();
@@ -287,7 +266,6 @@ mod tests {
     fn rename_needs_both_baselines() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![upsert("B", "X")],
-            deleted_froms: vec![],
             deleted_from_parts: vec![vec!["A".into()]],
             baselines: vec![baseline("A", true, "X"), baseline("B", false, "")],
         };
@@ -300,7 +278,6 @@ mod tests {
     fn rejects_upsert_and_delete_same_key() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![upsert("A", "Y")],
-            deleted_froms: vec!["A".into()],
             deleted_from_parts: vec![],
             baselines: vec![baseline("A", true, "X")],
         };

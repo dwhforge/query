@@ -23,7 +23,7 @@ function draft() {
     "prop:a1-eurpope", "choose_alternative", "cand:2");
 }
 
-const row: KeyMapEntry = { from: "a1", from_parts: ["a1", "Eurpope"], to: "2", output_values: ["2"] };
+const row: KeyMapEntry = { from_parts: ["a1", "Eurpope"], output_values: ["2"] };
 const seed = (): KeyMapDef => ({ id: "map", name: "Map", from_columns: ["provider", "region"],
   output_columns: ["id"], entries: [], storage: { kind: "seed" } });
 
@@ -127,13 +127,13 @@ for (const external of ["conflict", "error", "skipped"] as const) {
   const repeated = await persistMatchingSession(result.session, h.deps);
   assert.equal(repeated.status, "no_changes"); assert.equal(h.writes, 1);
   assert.equal(h.context.map!.entries.length, 1);
-  h.context.map!.entries = [{ ...row, to: "3", output_values: ["3"] }];
+  h.context.map!.entries = [{ ...row, output_values: ["3"] }];
   assert.equal((await persistMatchingSession(result.session, h.deps)).status, "conflict");
 }
 
 {
   const h = harness();
-  h.context.map!.entries = [{ ...row, to: "old", output_values: ["old"], attrs: { note: "keep" } }];
+  h.context.map!.entries = [{ ...row, output_values: ["old"], attrs: { note: "keep" } }];
   h.session = { ...h.session, mapBaseline: [{ fromParts: row.from_parts!, outputValues: ["old"] }],
     explicitReplaceKeys: [mapKeyToken(row.from_parts!)] };
   assert.equal((await persistMatchingSession(h.session, h.deps)).status, "saved");

@@ -272,10 +272,7 @@ export function matchingDatasetPublishSource(args: {
   workspace: Workspace; keyMapId: string; connectionString: string;
   importRegistry?: import("./pgImport").PgImportRegistry | null; maxBatches: number;
 }): Promise<MatchingPublicationReceipt> {
-  return invoke<MatchingPublicationReceipt>("matching_dataset_publish_source", {
-    ...args,
-    importRegistry: args.importRegistry ?? { prefixes: [], relations: [] },
-  });
+  return invoke<MatchingPublicationReceipt>("matching_dataset_publish_source", args);
 }
 export function matchingDatasetPublicationHistory(runId: string): Promise<MatchingPublicationHistoryRow[]> {
   return invoke<MatchingPublicationHistoryRow[]>("matching_dataset_publication_history", { runId });
@@ -674,8 +671,8 @@ export function writeKeyMap(
   delta?: KeyMapDirtyDelta | null,
   importRegistry?: import("./pgImport").PgImportRegistry | null,
 ): Promise<KeyMapWriteResult> {
-  // Host requires a registry object for Source writes (empty = not import-governed).
-  const registry = importRegistry ?? { prefixes: [], relations: [] };
+  // Pass project.pg_import as-is (including null/undefined). Host refuses
+  // omitted registry; do not invent an empty permissive object.
   return invoke(
     "write_key_map",
     keyMapWhArgs({
@@ -683,7 +680,7 @@ export function writeKeyMap(
       connectionString,
       expectedContentHash,
       delta,
-      importRegistry: registry,
+      importRegistry,
     }),
   );
 }

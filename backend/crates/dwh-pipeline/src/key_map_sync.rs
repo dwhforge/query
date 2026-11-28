@@ -57,8 +57,8 @@ pub fn sync_key_maps_from_export(
             .find(|m| key_map_seed_name(&m.id) == stem || m.id == stem)
             .map(|m| {
                 (
-                    m.from_columns_eff(),
-                    m.output_columns_eff(),
+                    m.from_columns.clone(),
+                    m.output_columns.clone(),
                     m.stewardship_columns(),
                 )
             })
@@ -130,8 +130,8 @@ pub fn push_key_map_to_export(
     let rel = format!("seeds/{seed}.csv");
     let seeds_dir = export_root.join("seeds");
     fs::create_dir_all(&seeds_dir).map_err(|e| format!("mkdir seeds: {e}"))?;
-    let from_cols = map.from_columns_eff();
-    let out_cols = map.output_columns_eff();
+    let from_cols = map.from_columns.clone();
+    let out_cols = map.output_columns.clone();
     let extras = map.stewardship_columns();
     let body =
         crate::emit::key_map_seed_csv_outputs(&map.entries, &from_cols, &out_cols, &extras);
@@ -250,18 +250,11 @@ mod tests {
             queries: vec![QueryDef {
                 id: "q".into(),
                 name: "q".into(),
-                steps: vec![TransformationStep::ApplyKeyMap {
-                    column: "channel".into(),
-                    columns: vec![],
-                    output_column: None,
+                steps: vec![TransformationStep::ApplyKeyMap {                     columns: vec![],
                     output_bindings: vec![],
                     as_of_column: None,
                     map_id: "map_channel".into(),
-                    entries: vec![KeyMapEntry {
-                        from: "old".into(),
-                        to: "x".into(),
-                        ..Default::default()
-                    }],
+                    entries: vec![KeyMapEntry::pair("old", "x")],
                 }],
                 execution: Default::default(),
             }],
@@ -311,11 +304,7 @@ mod tests {
         .unwrap();
 
         let mut map = KeyMapDef::new("map_channel", "channel");
-        map.entries = vec![KeyMapEntry {
-            from: "www".into(),
-            to: "online".into(),
-            ..Default::default()
-        }];
+        map.entries = vec![KeyMapEntry::pair("www", "online")];
         let err = push_key_map_to_export(&dir, &map).unwrap_err();
         assert!(err.contains("refused"), "{err}");
         assert!(
@@ -377,30 +366,22 @@ mod tests {
     fn leading_zero_seed_roundtrip() {
         use crate::emit::parse_key_map_seed_csv;
         let body = key_map_seed_csv_named(
-            &[KeyMapEntry {
-                from: "001".into(),
-                to: "online".into(),
-                ..Default::default()
-            }],
+            &[KeyMapEntry::pair("001", "online")],
             "from",
             "to",
         );
         let back = parse_key_map_seed_csv(&body).unwrap();
-        assert_eq!(back[0].from_parts_eff()[0], "001");
+        assert_eq!(back[0].from_parts.clone()[0], "001");
     }
 
     #[test]
     fn csv_roundtrip_preserves_newline_in_field() {
         use crate::emit::{key_map_seed_csv, parse_key_map_seed_csv};
-        let entries = vec![KeyMapEntry {
-            from: "a\nb".into(),
-            to: "x".into(),
-            ..Default::default()
-        }];
+        let entries = vec![KeyMapEntry::pair("a\nb", "x")];
         let body = key_map_seed_csv(&entries);
         let back = parse_key_map_seed_csv(&body).unwrap();
         assert_eq!(back.len(), 1);
-        assert_eq!(back[0].from_parts_eff()[0], "a\nb");
+        assert_eq!(back[0].from_parts.clone()[0], "a\nb");
         assert_eq!(back[0].primary_to(), "x");
     }
 
@@ -432,7 +413,7 @@ mod tests {
         };
         sync_key_maps_from_export(&mut ws, &dir).unwrap();
         assert_eq!(
-            ws.key_maps[0].entries[0].output_values_eff(),
+            ws.key_maps[0].entries[0].output_values.clone(),
             vec!["P1".to_string(), "RED-L".to_string()]
         );
         let _ = fs::remove_dir_all(&dir);

@@ -16,7 +16,7 @@ function assert(cond: unknown, msg: string) {
     entries: [],
     storage: { kind: "query", query_id: "q_map" },
     from_columns: ["a", "d"],
-    to_column: "b",
+    output_columns: ["b"],
   } as KeyMapDef;
   const ws = {
     focus_query_id: "q_map",
@@ -39,7 +39,7 @@ function assert(cond: unknown, msg: string) {
   );
   assert(
     !validateQueryMapBinding(
-      { ...map, to_column: "a" },
+      { ...map, output_columns: ["a"] },
       ws,
       ["a", "d"],
     ).ok,

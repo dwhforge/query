@@ -64,8 +64,8 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
     if max_batches == 0 || max_batches > 10_000 { return Err("max_batches must be 1..10000".into()); }
     if !matches!(&map.storage, KeyMapStorage::Source{..}) { return Err("source publication requires a source-backed Mapping".into()); }
     if map.time_mode != dwh_pipeline::KeyMapTimeMode::None { return Err("range-SCD publication requires its dedicated editor".into()); }
-    let from_cols = map.from_columns_eff();
-    let out_cols = map.output_columns_eff();
+    let from_cols = map.from_columns.clone();
+    let out_cols = map.output_columns.clone();
     if from_cols.is_empty() || out_cols.is_empty() { return Err("Mapping has no From/To shape".into()); }
     let journal = journal_table(run_id);
     ensure_matching_publication_journal(db, run_id)?;
@@ -102,7 +102,7 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
         let existing=read_key_map_paged(db, map, dsn, &KeyMapReadQuery { from_exact:Some(keys.clone()), ..Default::default() })?;
         let mut found: HashMap<String,KeyMapEntry> = HashMap::new();
         for entry in existing.entries {
-            let token=serde_json::to_string(&entry.from_parts_eff()).map_err(|e|e.to_string())?;
+            let token=serde_json::to_string(&entry.from_parts.clone()).map_err(|e|e.to_string())?;
             if !targets.contains_key(&token) || found.insert(token.clone(),entry).is_some() {
                 return Err(format!("unexpected or duplicate source Mapping key {token}"));
             }
@@ -112,17 +112,16 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
             let token=serde_json::to_string(key).map_err(|e|e.to_string())?;
             let desired=targets.get(&token).ok_or("approved key vanished")?;
             if let Some(current)=found.get(&token) {
-                let old=current.output_values_eff();
+                let old=current.output_values.clone();
                 if old == *desired { continue; } // retry after a write-before-journal crash
                 if old.iter().any(|v|!v.trim().is_empty()) {
                     return Err(format!("refused to overwrite populated Mapping key {token}"));
                 }
             }
             let current=found.get(&token);
-            let existing=current.map(|e|e.output_values_eff()).unwrap_or_default();
+            let existing=current.map(|e|e.output_values.clone()).unwrap_or_default();
             delta.baselines.push(KeyMapDirtyBaseline {
                 from_parts:key.clone(), existed:current.is_some(),
-                to:existing.first().cloned().unwrap_or_default(),
                 outputs:out_cols.iter().enumerate().map(|(i,c)|(c.clone(),existing.get(i).cloned().unwrap_or_default())).collect::<BTreeMap<_,_>>(),
                 attrs:current.map(|e|e.attrs.iter().map(|(k,v)|(k.clone(),Some(v.clone()))).collect()).unwrap_or_default(),
             });

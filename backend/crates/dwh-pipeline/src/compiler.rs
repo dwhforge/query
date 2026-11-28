@@ -200,8 +200,8 @@ fn preview_key_map_opts(
     let mut ranges = HashMap::new();
     let mut query_maps = HashMap::new();
     for km in &workspace.key_maps {
-        let froms = km.from_columns_eff();
-        let outs = km.output_columns_eff();
+        let froms = km.from_columns.clone();
+        let outs = km.output_columns.clone();
         columns.insert(km.id.clone(), (froms.clone(), outs.clone()));
         if km.is_range_scd() {
             ranges.insert(
@@ -429,11 +429,8 @@ mod tests {
                     name: "fact".into(),
                     steps: vec![
                         TransformationStep::LoadCsv { path: "/tmp/fact.csv".into(), path_kind: Default::default() },
-                        TransformationStep::ApplyKeyMap {
-                            column: "alias".into(),
-                            columns: vec![],
-                            output_column: None,
-            output_bindings: vec![],
+                        TransformationStep::ApplyKeyMap {                             columns: vec![],
+                            output_bindings: vec![],
                             as_of_column: None,
                             map_id: "map_q".into(),
                             entries: vec![],
@@ -476,11 +473,8 @@ mod tests {
                 name: "q1".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "/tmp/t.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: "channel".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: "map_ref".into(),
                         entries: km.entries.clone(),
@@ -523,11 +517,8 @@ mod tests {
                 name: "q1".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "/tmp/t.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: "channel".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: "map_x".into(),
                         entries: vec![],

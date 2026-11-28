@@ -209,7 +209,7 @@ fn mapping_revision(
         "id": km.id,
         "name": km.name,
         "storage": serde_json::to_value(&km.storage).map_err(|e| e.to_string())?,
-        "from_columns": km.from_columns_eff(),
+        "from_columns": km.from_columns.clone(),
         "to_column": km.primary_to_column(),
         "editable_columns": km.editable_columns,
     });
@@ -1603,7 +1603,7 @@ fn materialize_map_for_reference(
             }
             let body = fs::read_to_string(&seed)
                 .map_err(|e| format!("read seed {}: {e}", seed.display()))?;
-            let (from_cols, to_col) = (map.from_columns_eff(), map.primary_to_column());
+            let (from_cols, to_col) = (map.from_columns.clone(), map.primary_to_column());
             map.entries = crate::emit::parse_key_map_seed_csv_cols(&body, &from_cols, &to_col)?;
         }
     } else if matches!(map.storage, KeyMapStorage::Source { .. }) {
@@ -2713,11 +2713,8 @@ mod tests {
             name: "q".into(),
             steps: vec![
                 TransformationStep::LoadCsv { path: "a.csv".into(), path_kind: Default::default() },
-                TransformationStep::ApplyKeyMap {
-                    column: "sku".into(),
-                    columns: vec![],
-                    output_column: None,
-            output_bindings: vec![],
+                TransformationStep::ApplyKeyMap {                     columns: vec![],
+                    output_bindings: vec![],
                     as_of_column: None,
                     map_id: "map_live".into(),
                     entries: vec![],
@@ -2734,11 +2731,8 @@ mod tests {
             queries: vec![QueryDef {
                 id: "q_use".into(),
                 name: "use".into(),
-                steps: vec![TransformationStep::ApplyKeyMap {
-                    column: "sku".into(),
-                    columns: vec![],
-                    output_column: None,
-            output_bindings: vec![],
+                steps: vec![TransformationStep::ApplyKeyMap {                     columns: vec![],
+                    output_bindings: vec![],
                     as_of_column: None,
                     map_id: ObjectTarget::external(&reference.id, ObjectKind::Mapping, "map_live"),
                     entries: vec![],

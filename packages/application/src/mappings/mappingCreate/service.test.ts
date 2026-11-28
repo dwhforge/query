@@ -457,7 +457,7 @@ function ev(
   const legacy: import("../../types/pipeline").KeyMapDef = {
     id: "map_old",
     name: "old",
-    entries: [{ from: "a", to: "b" }],
+    entries: [{ from_parts: ["a"], output_values: ["b"] }],
     storage: { kind: "seed" },
   };
   assert(legacy.authoring_context === undefined, "legacy absence");
@@ -467,14 +467,14 @@ function ev(
   // Physical To must not collide with From (incl. case).
   const single = allocateMapRelationColumns({ sourceColumns: ["to"] });
   assert(single.from_columns.join(",") === "to", "keep From name to");
-  assert(single.to_column === "to_2", "To becomes to_2");
+  assert(single.output_columns[0] === "to_2", "To becomes to_2");
   const composite = allocateMapRelationColumns({
     sourceColumns: ["sku", "to"],
   });
-  assert(composite.to_column === "to_2", "composite with to");
+  assert(composite.output_columns[0] === "to_2", "composite with to");
   const upper = allocateMapRelationColumns({ sourceColumns: ["TO"] });
   assert(upper.from_columns[0] === "TO", "keep TO");
-  assert(upper.to_column.toLowerCase() !== "to", "case-insensitive collision");
+  assert(upper.output_columns[0].toLowerCase() !== "to", "case-insensitive collision");
 
   const toColProject = {
     ...project,
@@ -516,7 +516,7 @@ function ev(
       "authoring keeps query col",
     );
     assert(toPlan.plan.map.from_columns?.[0] === "to", "map From is to");
-    assert(toPlan.plan.map.to_column === "to_2", "map To disambiguated");
+    assert(toPlan.plan.map.output_columns?.[0] === "to_2", "map To disambiguated");
   }
 }
 

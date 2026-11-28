@@ -51,7 +51,10 @@ fn shared_project_minimal_ignores_legacy_root_path() {
 fn shared_keymap_def_and_dirty_delta() {
     let map: KeyMapDef = serde_json::from_str(&load("keymap_def.json")).unwrap();
     assert_eq!(map.id, "map_1");
-    assert_eq!(map.from_column, "from");
+    assert_eq!(map.from_columns, vec!["from".to_string()]);
+    assert_eq!(map.output_columns, vec!["to".to_string()]);
+    assert_eq!(map.entries[0].from_parts, vec!["A".to_string()]);
+    assert_eq!(map.entries[0].output_values, vec!["1".to_string()]);
 
     let delta: KeyMapDirtyDelta = serde_json::from_str(&load("keymap_dirty_delta.json")).unwrap();
     assert_eq!(delta.upserts.len(), 1);

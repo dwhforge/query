@@ -17,10 +17,9 @@ function assert(cond: unknown, msg: string) {
 const map = {
   id: "map_1",
   name: "M",
-  entries: [{ from: "a", to: "1", output_values: ["1", "x"] }],
+  entries: [{ from_parts: ["a"], output_values: ["1"], output_values: ["1", "x"]  }],
   storage: { kind: "seed" as const },
   output_columns: ["product_id", "variant_code"],
-  to_column: "product_id",
 };
 
 const ctx: KeyMapJoinCtx = {
@@ -212,7 +211,7 @@ const project = {
 
   const r2 = {
     ...map,
-    entries: [{ from: "a", to: "CHANGED", output_values: ["CHANGED", "x"] }],
+    entries: [{ from_parts: ["a"], output_values: ["CHANGED"], output_values: ["CHANGED", "x"]  }],
   };
   const moved = {
     ...project,
@@ -229,7 +228,7 @@ const project = {
   assert(fold.result.status === "stale", "stale refuses commit");
   assert(fold.project === moved, "project untouched");
   assert(
-    fold.project.workspace.key_maps?.[0]?.entries?.[0]?.to === "CHANGED" ||
+    fold.project.workspace.key_maps?.[0]?.entries?.[0]?.output_values?.[0] === "CHANGED" ||
       fold.project.workspace.key_maps?.[0]?.entries?.[0]?.output_values?.[0] ===
         "CHANGED",
     "R2 preserved",
@@ -240,7 +239,7 @@ const project = {
   // Trailing space in output only → different revision / stale commit.
   const spaced = {
     ...map,
-    entries: [{ from: "a", to: "1 ", output_values: ["1 ", "x"] }],
+    entries: [{ from_parts: ["a"], output_values: ["1 "], output_values: ["1 ", "x"]  }],
   };
   assert(
     keyMapRevisionFingerprint(spaced as never, project.workspace) !==
@@ -278,9 +277,8 @@ const project = {
     name: "QM",
     entries: [],
     storage: { kind: "query" as const, query_id: "q_map" },
-    from_column: "sku",
+    from_columns: ["sku"],
     output_columns: ["product_id"],
-    to_column: "product_id",
   };
   const wsBase = {
     queries: [
@@ -387,19 +385,16 @@ const project = {
     name: "Inner",
     entries: [],
     storage: { kind: "query" as const, query_id: "q_dictionary" },
-    from_column: "alias_a",
     from_columns: ["alias_a"],
     output_columns: ["canonical_id"],
-    to_column: "canonical_id",
   };
   const outerMap = {
     id: "outer_map",
     name: "Outer",
     entries: [],
     storage: { kind: "query" as const, query_id: "q_outer" },
-    from_column: "sku",
+    from_columns: ["sku"],
     output_columns: ["product_id"],
-    to_column: "product_id",
   };
   const wsNested = {
     queries: [
@@ -488,7 +483,6 @@ const project = {
 
   const innerRebound = {
     ...innerMap,
-    from_column: "alias_b",
     from_columns: ["alias_b"],
   };
   const wsRebound = {

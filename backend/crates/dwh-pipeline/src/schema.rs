@@ -135,21 +135,15 @@ fn apply_step_schema_ex(
         | TransformationStep::SortBy { .. }
         | TransformationStep::Limit { .. }
         | TransformationStep::NormalizeKey { .. } => Ok(prev.map(|p| p.to_vec())),
-        TransformationStep::ApplyKeyMap {
-            column,
-            columns,
-            output_column,
-            output_bindings,
+        TransformationStep::ApplyKeyMap { columns, output_bindings,
             ..
         } => {
             // ADR-0024 / ADR-0037: new destinations are appended; overwrites keep the list.
             let Some(cols) = prev else {
                 return Ok(None);
             };
-            let fact = apply_keymap_columns(column, columns);
-            let bindings = crate::model::apply_keymap_output_bindings(
-                output_column.as_deref(),
-                output_bindings,
+            let fact = apply_keymap_columns(columns);
+            let bindings = crate::model::apply_keymap_output_bindings(output_bindings,
                 &fact,
                 "to",
             );
@@ -394,10 +388,7 @@ mod tests {
     #[test]
     fn apply_keymap_appends_new_output_column() {
         let prev = vec!["ext".into(), "region".into()];
-        let step = TransformationStep::ApplyKeyMap {
-            column: "ext".into(),
-            columns: vec!["ext".into()],
-            output_column: Some("canonical".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "m".into(),
@@ -419,10 +410,7 @@ mod tests {
     #[test]
     fn apply_keymap_keeps_schema_when_overwriting() {
         let prev = vec!["ext".into(), "canonical".into()];
-        let step = TransformationStep::ApplyKeyMap {
-            column: "ext".into(),
-            columns: vec!["ext".into()],
-            output_column: Some("canonical".into()),
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext".into()],
             output_bindings: vec![],
             as_of_column: None,
             map_id: "m".into(),

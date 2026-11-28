@@ -230,6 +230,7 @@ import {
   emptyKeyMap,
   findApplyKeyMapIdForJoin,
   fromColumnsEff,
+  fromPartsEff,
   outputColumnsEff,
   resolveKeyMapConnection,
   type ApplySide,
@@ -3240,7 +3241,6 @@ function App() {
         return {
           ...emptyKeyMap("join aliases"),
           from_columns,
-          from_column: from_columns[0],
           editable_columns: wantNameAttrs
             ? ["from_name", "to_name"]
             : [],
@@ -3279,7 +3279,7 @@ function App() {
         entries: merged.entries.map((e) => {
           const i = fromValues.findIndex((f, idx) => {
             const parts = fromParts?.[idx] ?? [f];
-            const ep = e.from_parts?.length ? e.from_parts : [e.from ?? ""];
+            const ep = fromPartsEff(e);
             return (
               JSON.stringify(parts.map((p) => p.trim())) ===
               JSON.stringify(ep.map((p) => p.trim()))
@@ -3633,13 +3633,11 @@ function App() {
         {
           ...emptyKeyMap("join aliases"),
           from_columns,
-          from_column: from_columns[0],
           entries: fromValues.map((from, i) => {
             const parts = fromParts?.[i] ?? [from];
             return {
-              from: parts[0] ?? from,
               from_parts: parts,
-              to: toValues?.[i] ?? "",
+              output_values: [toValues?.[i] ?? ""],
             };
           }),
         },
@@ -4418,7 +4416,7 @@ function App() {
         appendStep({
           type: "ApplyKeyMap",
           payload: {
-            column: col,
+            columns: [col],
             map_id: map.id,
             entries: map.entries,
           },
@@ -4856,13 +4854,11 @@ function App() {
                       {
                         ...emptyKeyMap("join aliases"),
                         from_columns,
-                        from_column: from_columns[0],
                         entries: pending.fromValues.map((from, i) => {
                           const parts = pending.fromParts?.[i] ?? [from];
                           return {
-                            from: parts[0] ?? from,
                             from_parts: parts,
-                            to: pending.toValues?.[i] ?? "",
+                            output_values: [pending.toValues?.[i] ?? ""],
                           };
                         }),
                       },
@@ -5792,7 +5788,6 @@ function App() {
                       const hasDirty =
                         !!dirty &&
                         (dirty.upserts.length > 0 ||
-                          (dirty.deletedFroms ?? []).length > 0 ||
                           (dirty.deletedFromParts?.length ?? 0) > 0);
                       return {
                         ...s,

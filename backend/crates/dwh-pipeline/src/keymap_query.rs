@@ -36,8 +36,8 @@ pub fn validate_query_map_binding(
             map.id
         ));
     }
-    let from_cols = map.from_columns_eff();
-    let out_cols = map.output_columns_eff();
+    let from_cols = map.from_columns.clone();
+    let out_cols = map.output_columns.clone();
     if out_cols.is_empty() || out_cols.iter().any(|c| c.trim().is_empty()) {
         return Err(format!("KeyMap '{}': output_columns must be non-empty", map.id));
     }
@@ -407,19 +407,13 @@ mod tests {
                     name: "fact".into(),
                     steps: vec![
                         TransformationStep::LoadCsv { path: "f.csv".into(), path_kind: Default::default() },
-                        TransformationStep::ApplyKeyMap {
-                            column: "a".into(),
-                            columns: vec![],
-                            output_column: None,
+                        TransformationStep::ApplyKeyMap {                             columns: vec![],
                             output_bindings: vec![],
                             as_of_column: None,
                             map_id: "qm".into(),
                             entries: vec![],
                         },
-                        TransformationStep::ApplyKeyMap {
-                            column: "b".into(),
-                            columns: vec![],
-                            output_column: None,
+                        TransformationStep::ApplyKeyMap {                             columns: vec![],
                             output_bindings: vec![],
                             as_of_column: None,
                             map_id: "sm".into(),
@@ -447,11 +441,8 @@ mod tests {
             name: "map".into(),
             steps: vec![
                 TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                TransformationStep::ApplyKeyMap {
-                    column: "a".into(),
-                    columns: vec![],
-                    output_column: None,
-            output_bindings: vec![],
+                TransformationStep::ApplyKeyMap {                     columns: vec![],
+                    output_bindings: vec![],
                     as_of_column: None,
                     map_id: "m1".into(),
                     entries: vec![],

@@ -16,7 +16,6 @@ mod tests {
         map.from_columns = vec!["sku".into()];
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
         map.entries = map_entries;
-        map.canonicalize();
         Workspace {
             queries: vec![QueryDef {
                 id: "q".into(),
@@ -25,10 +24,7 @@ mod tests {
                     TransformationStep::SqlModel {
                         raw_sql: fact_sql.into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "sku".into(),
-                        columns: vec!["sku".into()],
-                        output_column: None,
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["sku".into()],
                         output_bindings: vec![
                             ApplyKeyMapOutputBinding {
                                 map_column: "product_id".into(),
@@ -59,7 +55,6 @@ mod tests {
         map.from_columns = vec!["sku".into()];
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
         map.entries = vec![];
-        map.canonicalize();
         Workspace {
             queries: vec![
                 QueryDef {
@@ -80,10 +75,7 @@ mod tests {
                         TransformationStep::SqlModel {
                             raw_sql: "select 'A' as sku".into(),
                         },
-                        TransformationStep::ApplyKeyMap {
-                            column: "sku".into(),
-                            columns: vec!["sku".into()],
-                            output_column: None,
+                        TransformationStep::ApplyKeyMap {                             columns: vec!["sku".into()],
                             output_bindings: vec![
                                 ApplyKeyMapOutputBinding {
                                     map_column: "product_id".into(),
@@ -245,10 +237,7 @@ mod tests {
     /// Postgres abort idiom is row-dependent in emitted SQL (shape gate).
     #[test]
     fn postgres_apply_abort_shape_is_row_dependent() {
-        let step = TransformationStep::ApplyKeyMap {
-            column: "sku".into(),
-            columns: vec!["sku".into()],
-            output_column: None,
+        let step = TransformationStep::ApplyKeyMap {             columns: vec!["sku".into()],
             output_bindings: vec![ApplyKeyMapOutputBinding {
                 map_column: "product_id".into(),
                 destination_column: "product_id".into(),

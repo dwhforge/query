@@ -20,7 +20,11 @@ ADR-0055 extracted reusable TypeScript packages and hosts, but many authoritativ
 - New code-generation framework without a proven ts-rs limitation.
 - MCP/browser/HTTP/Docker hosts; new product features; Matching algorithm redesign.
 - General remote RPC escape hatch; stateful Rust editing session unless measured evidence later justifies it.
-- Phase 1a+ domain migration **until** zero-manual-mapping audit review completes.
+- Phase 1b Matching domain ownership (until Phase 1a closes).
+
+## Canonical models (ADR-0057)
+
+Phase 1a KeyMap: runtime and generated contracts are tuple-canonical only. Dual scalars and `*Eff` helpers are removed; JSON history folds via private migration types. Write-policy, SCD resulting-state, and concurrency gates remain in force.
 
 ## Related
 

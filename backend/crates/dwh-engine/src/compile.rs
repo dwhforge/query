@@ -410,11 +410,8 @@ mod tests {
                     TransformationStep::SqlModel {
                         raw_sql: "select 'x' as ext, 'OLD' as canonical;".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "ext".into(),
-                        columns: vec!["ext".into()],
-                        output_column: Some("canonical".into()),
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["ext".into()],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: "m".into(),
                         entries: map.entries.clone(),

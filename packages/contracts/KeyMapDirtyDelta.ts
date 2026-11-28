@@ -7,10 +7,6 @@ import type { KeyMapEntry } from "./KeyMapEntry";
  */
 export type KeyMapDirtyDelta = { upserts: Array<KeyMapEntry>, 
 /**
- * Arity-1 deletes (soft-migrated into `deleted_from_parts` when empty parts).
- */
-deletedFroms?: Array<string>, 
-/**
  * From-tuple deletes ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
  */
 deletedFromParts?: Array<Array<string>>, 

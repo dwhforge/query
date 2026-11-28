@@ -25,14 +25,14 @@ function assert(cond: boolean, msg: string) {
 const map = {
   id: "map_actual",
   name: "Actual",
-  entries: [{ from: "x", to: "B" }],
+  entries: [{ from_parts: ["x"], output_values: ["B"] }],
   storage: { kind: "seed" as const },
 };
 
 const mapUnrelated = {
   id: "map_unrelated",
   name: "Unrelated",
-  entries: [{ from: "z", to: "9" }],
+  entries: [{ from_parts: ["z"], output_values: ["9"] }],
   storage: { kind: "seed" as const },
 };
 
@@ -44,8 +44,8 @@ const joinQuery: QueryDef = {
       type: "ApplyKeyMap",
       payload: {
         map_id: "map_actual",
-        column: "sku",
-        entries: [{ from: "x", to: "B" }],
+        columns: ["sku"],
+        entries: [{ from_parts: ["x"], output_values: ["B"] }],
       },
     },
     {
@@ -111,7 +111,7 @@ assert(lab != null && lab.id === "check_lab_quality", "lab alone");
         type: "ApplyKeyMap",
         payload: {
           map_id: "map_actual",
-          column: "sku",
+          columns: ["sku"],
           entries: [],
         },
       },
@@ -130,7 +130,7 @@ assert(lab != null && lab.id === "check_lab_quality", "lab alone");
         type: "ApplyKeyMap",
         payload: {
           map_id: "map_actual",
-          column: "channel",
+          columns: ["channel"],
           entries: [],
         },
       },
@@ -299,7 +299,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   assert(confirmed.ok === true, "confirm ok");
   if (confirmed.ok) {
     assert(
-      confirmed.nextMap.entries.some((e) => e.from === "x" && e.to === "NEW"),
+      confirmed.nextMap.entries.some((e) => e.from_parts?.[0] === "x" && e.output_values?.[0] === "NEW"),
       "map updated",
     );
     assert(confirmed.dirtyDelta.upserts.length === 1, "dirty upserts");
@@ -321,7 +321,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
       if (apply?.type === "ApplyKeyMap") {
         assert(
           (apply.payload.entries ?? []).some(
-            (e) => e.from === "x" && e.to === "NEW",
+            (e) => e.from_parts?.[0] === "x" && e.output_values?.[0] === "NEW",
           ),
           "ApplyKeyMap snapshot synced on confirm path",
         );
@@ -364,8 +364,8 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     name: "Rich",
     editable_columns: ["note"],
     entries: [
-      { from: "x", to: "OLD", attrs: { note: "keep" } },
-      { from: "y", to: "Y1", attrs: { note: "other" } },
+      { from_parts: ["x"], output_values: ["OLD"], attrs: { note: "keep"  } },
+      { from_parts: ["y"], output_values: ["Y1"], attrs: { note: "other"  } },
     ],
     storage: { kind: "seed" as const },
   };
@@ -387,20 +387,20 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     {
       ...richMap,
       entries: [
-        { from: "x", to: "NEW", attrs: { note: "keep" } },
-        { from: "y", to: "Y1", attrs: { note: "other" } },
+        { from_parts: ["x"], output_values: ["NEW"], attrs: { note: "keep"  } },
+        { from_parts: ["y"], output_values: ["Y1"], attrs: { note: "other"  } },
       ],
     } as never,
   );
   assert(delta.upserts.length === 1, "only remapped From upserted");
   assert(
-    delta.upserts[0]!.to === "NEW" && delta.upserts[0]!.attrs?.note === "keep",
+    delta.upserts[0]!.output_values?.[0] === "NEW" && delta.upserts[0]!.attrs?.note === "keep",
     "Confirm upsert keeps attrs",
   );
   assert(
     delta.baselines?.length === 1 &&
       delta.baselines[0]!.existed === true &&
-      delta.baselines[0]!.to === "OLD" &&
+      delta.baselines[0]!.outputs?.to === "OLD" &&
       delta.baselines[0]!.attrs?.note === "keep",
     "Confirm baseline freezes prior To+attrs",
   );
@@ -448,7 +448,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   assert(noPrior.ok === false, "source Confirm refuses without WH prior");
 
   const whRows = [
-    { from: "x", to: "OLD", attrs: { note: "wh-note" } },
+    { from_parts: ["x"], output_values: ["OLD"], attrs: { note: "wh-note"  } },
   ];
   const withPrior = confirmFrozenCheckRemap({
     frozen: srcFrozen,
@@ -464,7 +464,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   if (withPrior.ok) {
     assert(
       withPrior.dirtyDelta.baselines?.[0]?.existed === true &&
-        withPrior.dirtyDelta.baselines?.[0]?.to === "OLD" &&
+        withPrior.dirtyDelta.baselines?.[0]?.outputs?.to === "OLD" &&
         withPrior.dirtyDelta.baselines?.[0]?.attrs?.note === "wh-note",
       "WH baseline existed:true + attrs",
     );
@@ -478,7 +478,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
       dirtyDeltaFromFrozenRemap(
         sourceMap as never,
         srcFrozen.changes,
-        { ...sourceMap, entries: [{ from: "x", to: "NEW" }] } as never,
+        { ...sourceMap, entries: [{ from_parts: ["x"], output_values: ["NEW"] }] } as never,
       );
     } catch {
       threw = true;
@@ -492,8 +492,8 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   const blocked = unrelatedDraftBlocksConfirm({
     frozenFroms: ["A"],
     dirtyDelta: {
-      upserts: [{ from: "B", to: "2" }],
-      deletedFroms: [],
+      upserts: [{ from_parts: ["B"], output_values: ["2"] }],
+      deletedFromParts: [],
     },
   });
   assert(blocked != null && blocked.includes("B"), `block unrelated: ${blocked}`);
@@ -501,8 +501,8 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   const sameKeyOk = unrelatedDraftBlocksConfirm({
     frozenFroms: ["A"],
     dirtyDelta: {
-      upserts: [{ from: "A", to: "draft" }],
-      deletedFroms: [],
+      upserts: [{ from_parts: ["A"], output_values: ["draft"] }],
+      deletedFromParts: [],
     },
   });
   assert(sameKeyOk == null, "same From draft allowed (Confirm overwrites)");
@@ -512,8 +512,8 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     workspace: project.workspace,
     checks: [check],
     openTabDirty: {
-      upserts: [{ from: "other", to: "z" }],
-      deletedFroms: [],
+      upserts: [{ from_parts: ["other"], output_values: ["z"] }],
+      deletedFromParts: [],
     },
   });
   assert(refuseConfirm.ok === false, "Confirm refuses unrelated dirty");
@@ -693,7 +693,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
         type: "ApplyKeyMap",
         payload: {
           map_id: "map_actual",
-          column: "sku",
+          columns: ["sku"],
           entries: [],
         },
       },
@@ -710,7 +710,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
         type: "ApplyKeyMap",
         payload: {
           map_id: "map_actual",
-          column: "sku2",
+          columns: ["sku2"],
           entries: [],
         },
       },
@@ -756,7 +756,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
   const companyMap = {
     id: "map_co",
     name: "Companies",
-    from_column: "ext_code",
+    from_columns: ["ext_code"],
     entries: [],
     storage: { kind: "seed" as const },
   } as KeyMapDef;

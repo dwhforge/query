@@ -108,7 +108,7 @@ fn key_map_relations(
 fn key_map_columns(workspace: &Workspace) -> HashMap<String, (Vec<String>, Vec<String>)> {
     let mut out = HashMap::new();
     for km in &workspace.key_maps {
-        out.insert(km.id.clone(), (km.from_columns_eff(), km.output_columns_eff()));
+        out.insert(km.id.clone(), (km.from_columns.clone(), km.output_columns.clone()));
     }
     out
 }
@@ -394,8 +394,8 @@ pub fn build_export_plan_routed(
                 .key_map(map_id)
                 .map(|m| {
                     (
-                        m.from_columns_eff(),
-                        m.output_columns_eff(),
+                        m.from_columns.clone(),
+                        m.output_columns.clone(),
                         m.stewardship_columns(),
                     )
                 })
@@ -487,8 +487,8 @@ models:\n  {pipeline_name}:\n    staging:\n      +materialized: view\n    interm
             .key_map(map_id)
             .map(|m| {
                 (
-                    m.from_columns_eff(),
-                    m.output_columns_eff(),
+                    m.from_columns.clone(),
+                    m.output_columns.clone(),
                     m.stewardship_columns(),
                 )
             })
@@ -658,8 +658,8 @@ fn query_backed_keymap_schema_yml(
         };
         let q = query_id.trim();
         let model = models.get(q)?;
-        let froms = km.from_columns_eff();
-        let outs = km.output_columns_eff();
+        let froms = km.from_columns.clone();
+        let outs = km.output_columns.clone();
         models_block.push_str(&format!("  - name: {model}\n    columns:\n"));
         for (i, fc) in froms.iter().enumerate() {
             models_block.push_str(&format!("      - name: {fc}\n        data_tests:\n          - not_null\n"));
@@ -1502,11 +1502,8 @@ mod tests {
                 name: "events".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: String::new(),
-                        columns: vec!["ext_offer_id".into(), "day".into()],
-                        output_column: Some("offer_sk".into()),
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["ext_offer_id".into(), "day".into()],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: map.entries.clone(),
@@ -1542,22 +1539,15 @@ mod tests {
     fn keymap_export_writes_seed_and_ref() {
         use crate::model::{KeyMapDef, KeyMapEntry};
         let mut map = KeyMapDef::new("channel_alias", "channel");
-        map.entries = vec![KeyMapEntry {
-            from: "www".into(),
-            to: "web".into(),
-            ..Default::default()
-        }];
+        map.entries = vec![KeyMapEntry::pair("www", "web")];
         let ws = Workspace {
             queries: vec![QueryDef {
                 id: "q".into(),
                 name: "sales".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: "channel".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: map.entries.clone(),
@@ -1626,22 +1616,15 @@ mod tests {
             connection_id: Some("pg1".into()),
             db_schema: None,
         };
-        map.entries = vec![KeyMapEntry {
-            from: "www".into(),
-            to: "web".into(),
-            ..Default::default()
-        }];
+        map.entries = vec![KeyMapEntry::pair("www", "web")];
         let ws = Workspace {
             queries: vec![QueryDef {
                 id: "q".into(),
                 name: "sales".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {
-                        column: "channel".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: map.entries.clone(),

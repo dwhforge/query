@@ -1,43 +1,40 @@
-import { describe, expect, it } from "vitest";
-import { fromColumnsEff, outputColumnsEff } from "./keyMap";
-import type { KeyMapDef } from "../models/pipeline";
+/**
+ * Canonical KeyMap accessors (ADR-0057).
+ * Run: npx tsx src/mappings/keyMap.eff.test.ts
+ */
+import { fromColumnsEff, outputColumnsEff, fromPartsEff, outputValuesEff } from "./keyMap";
+import type { KeyMapDef, KeyMapEntry } from "../models/pipeline";
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
 
 function base(partial: Partial<KeyMapDef>): KeyMapDef {
   return {
     id: "km",
     name: "km",
     storage: { kind: "seed" },
-    from_column: "",
-    to_column: "",
-    from_columns: [],
-    output_columns: [],
+    from_columns: ["from"],
+    output_columns: ["to"],
     entries: [],
     ...partial,
   } as KeyMapDef;
 }
 
-describe("KeyMap *Eff (draft helpers, format v6)", () => {
-  it("prefers canonical from_columns", () => {
-    expect(
-      fromColumnsEff(
-        base({ from_columns: ["a", "b"], from_column: "legacy" }),
-      ),
-    ).toEqual(["a", "b"]);
-  });
+{
+  const from = fromColumnsEff(base({ from_columns: ["a", "b"] }));
+  assert(from.join(",") === "a,b", "from_columns");
+  const outs = outputColumnsEff(base({ output_columns: ["sku", "variant"] }));
+  assert(outs.join(",") === "sku,variant", "output_columns");
+}
 
-  it("outputColumnsEff mirrors Rust stale ['to'] vs to_column (F6)", () => {
-    expect(
-      outputColumnsEff(
-        base({ output_columns: ["to"], to_column: "product_id" }),
-      ),
-    ).toEqual(["product_id"]);
-    expect(
-      outputColumnsEff(base({ output_columns: ["to"], to_column: "to" })),
-    ).toEqual(["to"]);
-    expect(
-      outputColumnsEff(
-        base({ output_columns: ["sku", "variant"], to_column: "ignored" }),
-      ),
-    ).toEqual(["sku", "variant"]);
-  });
-});
+{
+  const e = {
+    from_parts: ["x"],
+    output_values: ["y"],
+  } as KeyMapEntry;
+  assert(fromPartsEff(e).join() === "x", "from_parts");
+  assert(outputValuesEff(e).join() === "y", "output_values");
+}
+
+console.log("keyMap.eff.test.ts: ok");

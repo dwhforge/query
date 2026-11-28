@@ -82,7 +82,8 @@ export function keyMapRevision(
   const outCols = outputColumnsEff(map);
   const schema = JSON.stringify({
     from_columns: fromColumnsEff(map),
-    to_column: map.to_column ?? "to",
+    // Fingerprint key kept stable for persisted check revisions.
+    to_column: outCols[0] ?? "to",
     ...(outCols.length > 1 ? { output_columns: outCols } : {}),
     ...(consumers.length ? { consumers } : {}),
     editable_columns: map.editable_columns ?? [],
@@ -106,7 +107,7 @@ export function keyMapRevision(
   }
   const rows = [...map.entries]
     .map((e) => {
-      const from = (e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim();
+      const from = fromPartsEff(e).join("\0").trim();
       const attrs = Object.entries(e.attrs ?? {})
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, v]) => `${k}=${v}`)
@@ -359,14 +360,14 @@ export function applyFrozenRemapToMap(
   const base = isSource ? priorEntries! : map.entries;
   const byFrom = new Map(freeze.changes.map((c) => [c.from.trim(), c.to]));
   const entries = base.map((e) => {
-    const fromKey = fromPartsEff(e)[0]?.trim() || (e.from ?? "").trim();
+    const fromKey = fromPartsEff(e)[0]?.trim() ?? "";
     const hit = byFrom.get(fromKey);
     if (hit == null) return e;
     byFrom.delete(fromKey);
-    return { ...e, to: hit };
+    return { ...e, output_values: [hit] };
   });
   for (const [from, to] of byFrom) {
-    entries.push({ from, to, attrs: {} });
+    entries.push({ from_parts: [from], output_values: [to], attrs: {} });
   }
   return { ...map, entries };
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { KeyMapDef } from "../types/pipeline";
-import { emptyKeyMap, primaryTo } from "../lib/keyMap";
+import { emptyKeyMap, fromPartsEff, primaryTo } from "../lib/keyMap";
 import { KeyMapEditor } from "./KeyMapEditor";
 
 export type DemoId =
@@ -53,9 +53,9 @@ function initialHeroMap(): KeyMapDef {
   const map = emptyKeyMap("F&B company aliases");
   map.id = "map_company_alias";
   map.entries = [
-    { from: "STARBUCKS CORP", to: "STBUX" },
-    { from: "Coca Cola Co", to: "KO" },
-    { from: "DIAGEO PLC", to: "UBL" },
+    { from_parts: ["STARBUCKS CORP"], output_values: ["STBUX"] },
+    { from_parts: ["Coca Cola Co"], output_values: ["KO"] },
+    { from_parts: ["DIAGEO PLC"], output_values: ["UBL"] },
   ];
   return map;
 }
@@ -72,7 +72,7 @@ export function EmptyHero({
   const [heroMap, setHeroMap] = useState<KeyMapDef>(initialHeroMap);
   const unmatchedLeft = useMemo(() => {
     const mapped = new Set(
-      heroMap.entries.filter((e) => primaryTo(e).trim()).map((e) => (e.from_parts?.[0] ?? e.from ?? "").trim()),
+      heroMap.entries.filter((e) => primaryTo(e).trim()).map((e) => (fromPartsEff(e)[0] ?? "").trim()),
     );
     return HERO_UNMATCHED.filter((k) => !mapped.has(k.trim()));
   }, [heroMap.entries]);

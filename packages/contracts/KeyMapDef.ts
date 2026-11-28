@@ -6,6 +6,9 @@ import type { KeyMapTimeMode } from "./KeyMapTimeMode";
 
 /**
  * Named join-key alias table (project resource).
+ *
+ * Canonical tuple fields only. Historical `from_column` / `to_column` live in
+ * [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
  */
 export type KeyMapDef = { id: string, name: string, 
 /**
@@ -18,23 +21,13 @@ entries: Array<KeyMapEntry>,
  */
 storage: KeyMapStorage, 
 /**
- * Legacy single From column — **read-only for pre-v6 files**. Never written after
- * canonicalize; canonical SoT is `from_columns` (len ≥ 1).
+ * From columns on the map relation (ordered, len ≥ 1).
  */
-from_column?: string, 
+from_columns: Array<string>, 
 /**
- * Canonical From columns on the map relation (ordered, len ≥ 1 after canonicalize).
+ * Ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
  */
-from_columns?: Array<string>, 
-/**
- * Legacy single To column — **read-only for pre-v6 files**. Canonical SoT is
- * `output_columns` (len ≥ 1 after canonicalize).
- */
-to_column?: string, 
-/**
- * Canonical ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
- */
-output_columns?: Array<string>, 
+output_columns: Array<string>, 
 /**
  * Extra columns editable in the KeyMap UI (not From/outputs). Empty = from/outputs only.
  * Seed export includes these after outputs ([ADR-0028](../../../docs/adr/0028-keymap-stewardship-shapes.md)).
@@ -54,6 +47,5 @@ valid_from_column?: string,
 valid_to_column?: string, 
 /**
  * Optional creation intent from query-based mapping wizard ([ADR-0034](../../../docs/adr/0034-keymap-authoring-context.md)).
- * Absent on legacy maps. No `format_version` bump (additive optional; old readers may drop on re-save).
  */
 authoring_context?: KeyMapAuthoringContext, };

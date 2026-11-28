@@ -1,19 +1,15 @@
 {
   "upserts": [
     {
-      "from": "A",
       "from_parts": ["A"],
-      "to": "1",
       "output_values": ["1"]
     }
   ],
-  "deletedFroms": [],
   "deletedFromParts": [["B"]],
   "baselines": [
     {
       "fromParts": ["A"],
       "existed": true,
-      "to": "0",
       "outputs": { "to": "0" },
       "attrs": { "note": null }
     }

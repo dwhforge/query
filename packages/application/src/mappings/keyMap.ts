@@ -15,49 +15,24 @@ import { slugify, targetKey } from "../models/pipeline";
 export type ApplySide = "left" | "right" | "both";
 
 
-/**
- * Effective From column names (ADR-0024).
- * After format v6, documents are canonical (`from_columns`); legacy scalars remain
- * only for IPC/tests that bypassed Project load. Not a write-authority surface —
- * Host `KeyMapDef::from_columns_eff` / `validate` own mutation gates.
- */
+/** From columns — canonical `from_columns` only (ADR-0057). */
 export function fromColumnsEff(map: KeyMapDef): string[] {
-  if (map.from_columns?.length) return map.from_columns;
-  const one = (map.from_column ?? "from").trim() || "from";
-  return [one];
+  return map.from_columns?.length ? map.from_columns : ["from"];
 }
 
-/**
- * Effective output column names (ADR-0037).
- * Mirrors Rust `output_columns_eff` including the stale `["to"]` default vs
- * `to_column` rule (Phase 1a F6). Draft/UI convenience only.
- */
+/** Output columns — canonical `output_columns` only (ADR-0057). */
 export function outputColumnsEff(map: KeyMapDef): string[] {
-  if (map.output_columns?.length) {
-    const onlyDefaultTo =
-      map.output_columns.length === 1 &&
-      map.output_columns[0]!.toLowerCase() === "to";
-    const to = (map.to_column ?? "").trim();
-    if (onlyDefaultTo && to && to.toLowerCase() !== "to") {
-      return [to];
-    }
-    return map.output_columns;
-  }
-  const one = (map.to_column ?? "to").trim() || "to";
-  return [one];
+  return map.output_columns?.length ? map.output_columns : ["to"];
 }
 
-/** Effective From parts (ADR-0024). Prefer `from_parts` after v6 canonicalize. */
+/** From parts — canonical `from_parts` only. */
 export function fromPartsEff(e: KeyMapEntry): string[] {
-  if (e.from_parts?.length) return e.from_parts;
-  return e.from?.trim() ? [e.from] : [];
+  return e.from_parts?.length ? e.from_parts : [];
 }
 
-/** Effective output values (ADR-0037). Prefer `output_values` after v6 canonicalize. */
+/** Output values — canonical `output_values` only. */
 export function outputValuesEff(e: KeyMapEntry): string[] {
-  if (e.output_values?.length) return e.output_values;
-  if (e.to != null && e.to !== "") return [e.to];
-  return [];
+  return e.output_values?.length ? e.output_values : [];
 }
 
 /** First output value (legacy single-To). */
@@ -70,18 +45,14 @@ export type ApplyKeyMapOutputBinding = {
   destination_column: string;
 };
 
-/** Effective Apply output bindings (ADR-0037). */
+/** Apply output bindings (ADR-0037) — canonical bindings only. */
 export function applyKeymapOutputBindings(args: {
-  output_column?: string;
   output_bindings?: ApplyKeyMapOutputBinding[];
   factCols: string[];
   mapColumnHint?: string;
 }): ApplyKeyMapOutputBinding[] {
   if (args.output_bindings?.length) return args.output_bindings;
-  const dest =
-    args.output_column?.trim() ||
-    args.factCols[0] ||
-    "";
+  const dest = args.factCols[0] || "";
   if (!dest) return [];
   const mapCol = (args.mapColumnHint ?? "to").trim() || "to";
   return [{ map_column: mapCol, destination_column: dest }];
@@ -308,15 +279,6 @@ export function tupleKey(parts: string[]): string {
   return JSON.stringify(parts.map((p) => p.trim()));
 }
 
-export function applyKeymapColumns(
-  column: string | undefined,
-  columns: string[] | undefined,
-): string[] {
-  if (columns?.length) return columns;
-  if (column?.trim()) return [column.trim()];
-  return [];
-}
-
 /**
  * Prefer the KeyMap already wired via ApplyKeyMap on this Join's key column
  * (host before Join for left; right query for right).
@@ -359,10 +321,7 @@ export function findApplyKeyMapIdForJoin(
         continue;
       }
       if (s.type === "ApplyKeyMap") {
-        const cols = applyKeymapColumns(
-          s.payload.column,
-          s.payload.columns,
-        ).map(fold);
+        const cols = (s.payload.columns ?? []).map(fold);
         if (cols.some((c) => names.has(c))) {
           return targetKey(s.payload.map_id);
         }
@@ -592,9 +551,7 @@ export function parseFromToPaste(
           );
     if (fromParts.every(Boolean)) {
       out.push({
-        from: fromParts[0]!,
         from_parts: fromParts,
-        to: outputs[0] ?? "",
         output_values: outputs,
       });
     }
@@ -612,13 +569,12 @@ function defaultOutputBindings(
   const outs = outputColumnsEff(map);
   if (outs.length <= 1) {
     return applyKeymapOutputBindings({
-      output_column: outputColumn,
-      factCols,
+      factCols: outputColumn?.trim() ? [outputColumn.trim()] : factCols,
       mapColumnHint: outs[0] ?? "to",
     });
   }
   // Multi-output: destination defaults to map column name (new fact cols).
-  // First binding may still use a legacy scalar outputColumn overwrite.
+  // First binding may still use an explicit outputColumn overwrite (draft arg).
   return outs.map((map_column, i) => ({
     map_column,
     destination_column:
@@ -646,7 +602,6 @@ function upsertApplyStep(
   if (!cols.length) return { steps: next, insertedBefore: false };
   const bindings = defaultOutputBindings(map, cols, outputColumn, outputBindings);
   const payload = {
-    column: cols[0]!,
     columns: cols,
     output_bindings: bindings,
     map_id: map.id,
@@ -661,7 +616,7 @@ function upsertApplyStep(
     ) {
       return false;
     }
-    const sc = applyKeymapColumns(s.payload.column, s.payload.columns)
+    const sc = (s.payload.columns ?? [])
       .map((c) => c.toLowerCase())
       .join("\0");
     return sc === key;
@@ -1038,9 +993,7 @@ export function mergeKeyMapProposals(
     const cur = merged.get(key);
     if (cur && outputValuesEff(cur).some((v) => v.trim())) continue;
     merged.set(key, {
-      from: parts[0]!,
       from_parts: parts,
-      to: proposal.to_key,
       output_values: [proposal.to_key],
     });
   }
@@ -1091,6 +1044,6 @@ export function mergeLensOutputCells(
   }
   return {
     ok: true,
-    entry: { ...entry, to: outs[0] ?? "", output_values: outs },
+    entry: { ...entry, output_values: outs },
   };
 }

@@ -155,8 +155,7 @@ for (let n = 1; n <= 6; n++) {
   assert.ok(conflict.error.includes(JSON.stringify(selections[2]!.fromParts)), "identify the exact offending tuple");
   const corrupt = (map: typeof batch.map): Workspace => ({ ...withMap.workspace, key_maps: [map] });
   assertRefused(corrupt({ ...batch.map, entries: [...batch.map.entries, batch.map.entries[2]!] }), ctx, [selections[0]!]);
-  assertRefused(corrupt({ ...batch.map, entries: [...batch.map.entries, {
-    from: "unfinished", from_parts: leftOn.map(() => "unfinished"), to: "", output_values: rightOn.map(() => ""),
+  assertRefused(corrupt({ ...batch.map, entries: [...batch.map.entries, { from_parts: leftOn.map(() => "unfinished"), output_values: rightOn.map(() => ""),
   }] }), ctx, [selections[0]!]);
   // An applied scalar / external / temporal map must not be silently replaced by a new seed.
   for (const incompatible of [

@@ -1,5 +1,5 @@
 import type { KeyMapDef, Workspace } from "../../models/pipeline";
-import { emptyKeyMap, findApplyKeyMapIdForJoin, fromColumnsEff, outputColumnsEff, outputValuesEff, validateKeyMapEntries } from "../keyMap";
+import { emptyKeyMap, findApplyKeyMapIdForJoin, fromColumnsEff, fromPartsEff, outputColumnsEff, outputValuesEff, validateKeyMapEntries } from "../keyMap";
 import { confirmTupleMapping, type LensTupleMapping } from "../../lib/joinLensConfirm";
 import { tupleIdentity } from "../../lib/joinLensTuple";
 import type { KeyMapJoinCtx } from "./types";
@@ -62,7 +62,7 @@ export function planBatchTupleMapping(workspace: Workspace, ctx: KeyMapJoinCtx, 
   const ready = result!;
   const mapKeys = new Set<string>();
   for (const entry of ready.map.entries) {
-    const parts = entry.from_parts?.length ? entry.from_parts : [entry.from ?? ""];
+    const parts = fromPartsEff(entry);
     const key = tupleIdentity(parts);
     if (mapKeys.has(key)) return { error: `Mapping contains duplicate From tuple ${key}. Resolve duplicates in Mapping first.` };
     mapKeys.add(key);
@@ -93,10 +93,10 @@ export function planTupleMapping(workspace: Workspace, ctx: KeyMapJoinCtx, selec
   if ("error" in resolved) return resolved;
   const { map: existing, name, fromColumns, outputColumns } = resolved;
   const base = existing ?? { ...emptyKeyMap(name), from_columns: fromColumns,
-    from_column: fromColumns[0], output_columns: outputColumns, to_column: outputColumns[0] };
+    output_columns: outputColumns };
   const key = tupleIdentity(selection.fromParts);
   const entries = [...base.entries];
-  const matches = entries.flatMap((e, i) => tupleIdentity(e.from_parts?.length ? e.from_parts : [e.from ?? ""]) === key ? [i] : []);
+  const matches = entries.flatMap((e, i) => tupleIdentity(fromPartsEff(e)) === key ? [i] : []);
   if (matches.length > 1) return { error: "Mapping contains duplicate From tuples. Resolve duplicates in Mapping first." };
   if (matches.length) {
     const index = matches[0]!;
@@ -105,11 +105,11 @@ export function planTupleMapping(workspace: Workspace, ctx: KeyMapJoinCtx, selec
     if (outputs.some((value, i) => value !== "" && value !== selection.outputValues[i])) {
       return { error: "This From tuple already has different output values. Review the existing Mapping; no values were overwritten." };
     }
-    entries[index] = { ...old, from: selection.fromParts[0]!, from_parts: [...selection.fromParts],
-      to: selection.outputValues[0]!, output_values: [...selection.outputValues] };
+    entries[index] = { ...old, from_parts: [...selection.fromParts],
+      output_values: [...selection.outputValues] };
   } else {
-    entries.push({ from: selection.fromParts[0]!, from_parts: [...selection.fromParts],
-      to: selection.outputValues[0]!, output_values: [...selection.outputValues] });
+    entries.push({ from_parts: [...selection.fromParts],
+      output_values: [...selection.outputValues] });
   }
   return {
     map: { ...base, entries },

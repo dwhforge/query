@@ -58,9 +58,7 @@ pub fn load(cache: &Path) -> Result<Workspace, String> {
                     // Empty step entries: preview/compile resolve from workspace.key_maps
                     // (avoid duplicating 95k rows in the IPC workspace payload).
                     Step::ApplyKeyMap {
-                        column: "canonical_key".into(),
-                        columns: vec![],
-                        output_column: None,
+                        columns: vec!["canonical_key".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: MAP_ID.into(),

@@ -112,10 +112,7 @@ pub fn demo_recon_ship_sales(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "commercial_sku".into(),
-                        columns: vec![],
-                        output_column: None,
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -288,10 +285,7 @@ pub fn demo_name_region_match(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_invoices".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "vendor_label".into(),
-                        columns: vec!["vendor_label".into(), "region".into()],
-                        output_column: Some("vendor_id".into()),
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["vendor_label".into(), "region".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -394,10 +388,7 @@ pub fn demo_name_id_match(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "crm_products".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "crm_id".into(),
-                        columns: vec![],
-                        output_column: None,
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),

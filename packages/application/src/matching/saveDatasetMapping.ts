@@ -77,7 +77,7 @@ export async function loadApprovedPairs(intent: SaveMatchingIntent, ports: Pick<
 }
 
 function mapEntry(from: string[], to: string[], prior?: KeyMapEntry): KeyMapEntry {
-  return { ...prior, from: from[0]!, from_parts: [...from], to: to[0]!, output_values: [...to] };
+  return { ...prior, from_parts: [...from], output_values: [...to] };
 }
 function checkNotReplacing(from: string[], prior: KeyMapEntry | undefined, to: string[]): boolean {
   if (!prior) return false;
@@ -134,12 +134,12 @@ async function buildSourceDelta(map: KeyMapDef, pairs: Map<string, { from: strin
     const values = before ? outputValuesEff(before) : [];
     upserts.push(mapEntry(pair.from, pair.to, before));
     baselines.push({
-      fromParts: [...pair.from], existed: !!before, to: values[0] ?? "",
+      fromParts: [...pair.from], existed: !!before,
       outputs: Object.fromEntries(names.map((name, i) => [name, values[i] ?? ""])),
       ...(before?.attrs ? { attrs: Object.fromEntries(Object.entries(before.attrs).map(([k,v]) => [k,v])) } : {}),
     });
   }
-  return { upserts, deletedFroms: [], deletedFromParts: [], baselines };
+  return { upserts, deletedFromParts: [], baselines };
 }
 
 export async function saveDatasetMatching(intent: SaveMatchingIntent, ports: SaveMatchingPorts): Promise<SavedMatchingReceipt> {
@@ -156,8 +156,8 @@ export async function saveDatasetMatching(intent: SaveMatchingIntent, ports: Sav
       throw new Error("A Mapping with this name already exists. Select it or choose a different name.");
     }
     map = { ...emptyKeyMap(name),
-      from_column: intent.plan.mapKeyFields[0]!, from_columns: [...intent.plan.mapKeyFields],
-      to_column: intent.plan.outputs[0]!, output_columns: [...intent.plan.outputs] };
+      from_columns: [...intent.plan.mapKeyFields],
+      output_columns: [...intent.plan.outputs] };
   }
   ensureShape(map, intent);
   if ((map.storage?.kind ?? "seed") === "source") {

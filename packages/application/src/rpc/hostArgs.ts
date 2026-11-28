@@ -31,8 +31,9 @@ export function keyMapWhArgs(input: {
     connectionString: input.connectionString,
     expectedContentHash: input.expectedContentHash ?? undefined,
     delta: input.delta ?? undefined,
-    // Host refuses omitted registry on Source writes; empty = not import-governed.
-    importRegistry: input.importRegistry ?? { prefixes: [], relations: [] },
+    // Pass project.pg_import as-is. Never synthesize an empty registry —
+    // Host treats absence as missing authorization (Phase 1a trust boundary).
+    importRegistry: input.importRegistry ?? undefined,
     limit: input.limit,
     offset: input.offset,
     fromPrefix: input.fromPrefix,

@@ -37,8 +37,8 @@ const map: KeyMapDef = {
   id: "map_quality_products",
   name: "m",
   entries: [
-    { from: "a", to: "1" },
-    { from: "b", to: "2" },
+    { from_parts: ["a"], output_values: ["1"] },
+    { from_parts: ["b"], output_values: ["2"] },
   ],
 };
 
@@ -46,15 +46,15 @@ const r1 = keyMapRevision(map);
 const r2 = keyMapRevision({
   ...map,
   entries: [
-    { from: "a", to: "9" },
-    { from: "b", to: "2" },
+    { from_parts: ["a"], output_values: ["9"] },
+    { from_parts: ["b"], output_values: ["2"] },
   ],
 });
 assert(r1 !== r2, "map revision changes when links change");
 
 const rAttrs = keyMapRevision({
   ...map,
-  entries: [{ from: "a", to: "1", attrs: { reason: "x" } }, { from: "b", to: "2" }],
+  entries: [{ from_parts: ["a"], output_values: ["1"], attrs: { reason: "x" } }, { from_parts: ["b"], output_values: ["2"] }],
 });
 assert(rAttrs !== r1, "map revision changes when attrs change");
 
@@ -121,7 +121,7 @@ const runB: CheckRun = {
   ...buildCheckRun({
     check,
     workspace: ws,
-    map: { ...map, entries: [{ from: "a", to: "9" }, { from: "b", to: "2" }] },
+    map: { ...map, entries: [{ from_parts: ["a"], output_values: ["9"] }, { from_parts: ["b"], output_values: ["2"] }] },
     cells: runA.cells,
     totalPositions: 10,
   }),
@@ -175,16 +175,16 @@ try {
   assert(String(e).includes("preview"), "stale remap refused");
 }
 const next = applyFrozenRemapToMap(map, freeze, ws, check);
-assert(next.entries.find((e) => e.from === "a")?.to === "9", "remap applied");
+assert(
+  next.entries.find((e) => e.from_parts?.[0] === "a")?.output_values?.[0] === "9",
+  "remap applied",
+);
 
 const scdMap: KeyMapDef = {
   ...map,
   time_mode: "range_scd",
   entries: [
-    {
-      from: "a",
-      to: "1",
-      attrs: { valid_from: "2024-01-01", valid_to: "2024-06-01" },
+    { from_parts: ["a"], output_values: ["1"], attrs: { valid_from: "2024-01-01", valid_to: "2024-06-01" },
     },
   ],
 };
@@ -252,15 +252,9 @@ assert(parsed[0]?.signal === "attribute_difference", "parser accepts attribute_d
 
 const scdOk = validateKeyMapEntries(
   [
-    {
-      from: "sku",
-      to: "item",
-      attrs: { valid_from: "2024-01-01", valid_to: "2024-06-01" },
+    { from_parts: ["sku"], output_values: ["item"], attrs: { valid_from: "2024-01-01", valid_to: "2024-06-01" },
     },
-    {
-      from: "sku",
-      to: "item2",
-      attrs: { valid_from: "2024-06-01", valid_to: "" },
+    { from_parts: ["sku"], output_values: ["item2"], attrs: { valid_from: "2024-06-01", valid_to: "" },
     },
   ],
   1,
@@ -270,10 +264,7 @@ assert(scdOk.ok, "non-overlapping SCD From duplicates allowed");
 
 const scdBad = validateKeyMapEntries(
   [
-    {
-      from: "sku",
-      to: "item",
-      attrs: { valid_from: "apple", valid_to: "banana" },
+    { from_parts: ["sku"], output_values: ["item"], attrs: { valid_from: "apple", valid_to: "banana" },
     },
   ],
   1,
@@ -340,9 +331,9 @@ assert(
           {
             type: "ApplyKeyMap",
             payload: {
-              column: "sku_code",
+              columns: ["sku_code"],
               map_id: "map_pos",
-              entries: [{ from: "CC-1", to: "WH-BEV-1101" }],
+              entries: [{ from_parts: ["CC-1"], output_values: ["WH-BEV-1101"] }],
             },
           },
           {
@@ -392,7 +383,9 @@ assert(
   assert(apply?.type === "ApplyKeyMap", "inspect keeps ApplyKeyMap");
   if (apply?.type === "ApplyKeyMap") {
     assert(
-      (apply.payload.entries ?? []).some((e) => e.to === "WH-BEV-1101"),
+      (apply.payload.entries ?? []).some(
+        (e) => e.output_values?.[0] === "WH-BEV-1101",
+      ),
       "inspect must not wipe host KeyMap entries",
     );
   }

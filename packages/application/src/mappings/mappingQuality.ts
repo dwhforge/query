@@ -1,4 +1,10 @@
 import type { PreviewResult, QueryDef, Workspace } from "../models/pipeline";
+import {
+  fromColumnsEff,
+  fromPartsEff,
+  outputColumnsEff,
+  outputValuesEff,
+} from "./keyMap";
 
 export const QUALITY_JOIN = "quality_joined";
 export const QUALITY_SUMMARY = "quality_summary";
@@ -116,9 +122,8 @@ export function qualityProjectionCacheKey(
         return {
           type: step.type,
           payload: {
-            column: step.payload.column,
             columns: step.payload.columns,
-            output_column: step.payload.output_column,
+            output_bindings: step.payload.output_bindings,
             as_of_column: step.payload.as_of_column,
             map_id: step.payload.map_id,
             entryCount: step.payload.entries?.length ?? 0,
@@ -136,14 +141,12 @@ export function qualityProjectionCacheKey(
     if (n <= 64) {
       rows = [...map.entries]
         .map((e) => {
-          const from = (
-            e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")
-          ).trim();
+          const from = fromPartsEff(e).join("\0").trim();
           const attrs = Object.entries(e.attrs ?? {})
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, v]) => `${k}=${v}`)
             .join(";");
-          return `${from}\t${e.to}\t${attrs}`;
+          return `${from}\t${outputValuesEff(e).join("\0")}\t${attrs}`;
         })
         .sort()
         .join("\n");
@@ -153,15 +156,15 @@ export function qualityProjectionCacheKey(
       const tail = map.entries[n - 1];
       const label = (e: (typeof map.entries)[0] | undefined) =>
         e
-          ? `${(e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim()}\t${e.to}`
+          ? `${fromPartsEff(e).join("\0").trim()}\t${outputValuesEff(e).join("\0")}`
           : "";
       rows = `n=${n}|${label(head)}|${label(mid)}|${label(tail)}`;
     }
     return {
       id: map.id,
       time_mode: map.time_mode ?? "none",
-      from_columns: map.from_columns ?? map.from_column ?? null,
-      to_column: map.to_column ?? "to",
+      from_columns: fromColumnsEff(map),
+      output_columns: outputColumnsEff(map),
       editable_columns: map.editable_columns ?? [],
       valid_from_column: map.valid_from_column ?? null,
       valid_to_column: map.valid_to_column ?? null,

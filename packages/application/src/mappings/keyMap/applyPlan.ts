@@ -6,7 +6,9 @@ import {
   applyKeymapOutputBindings,
   applyReviewBindingsForSide,
   fromColumnsEff,
+  fromPartsEff,
   outputColumnsEff,
+  outputValuesEff,
   type ApplyKeyMapOutputBinding,
   type ApplySide,
 } from "../keyMap";
@@ -102,16 +104,8 @@ export function keyMapRevisionFingerprint(
   const rows = [...(map.entries ?? [])]
     .map((e) =>
       JSON.stringify({
-        from_parts: e.from_parts?.length
-          ? e.from_parts
-          : e.from != null && e.from !== ""
-            ? [e.from]
-            : [],
-        output_values: e.output_values?.length
-          ? e.output_values
-          : e.to != null && e.to !== ""
-            ? [e.to]
-            : [],
+        from_parts: fromPartsEff(e),
+        output_values: outputValuesEff(e),
         attrs: Object.fromEntries(
           Object.entries(e.attrs ?? {}).sort(([a], [b]) =>
             a.localeCompare(b),
@@ -296,8 +290,7 @@ export function resolveApplyPlan(
             destination_column: i === 0 ? outputColumnLeft : map_column,
           }))
         : applyKeymapOutputBindings({
-            output_column: outputColumnLeft,
-            factCols: leftCols,
+            factCols: [outputColumnLeft],
             mapColumnHint: outs[0] ?? "to",
           });
     const defaultRight =
@@ -307,8 +300,7 @@ export function resolveApplyPlan(
             destination_column: i === 0 ? outputColumnRight : map_column,
           }))
         : applyKeymapOutputBindings({
-            output_column: outputColumnRight,
-            factCols: rightCols,
+            factCols: [outputColumnRight],
             mapColumnHint: outs[0] ?? "to",
           });
     if (side === "left" || side === "both") bindingsLeft = defaultLeft;

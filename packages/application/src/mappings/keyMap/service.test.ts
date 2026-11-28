@@ -36,7 +36,7 @@ const joinCtx: KeyMapJoinCtx = {
 const map = {
   id: "map_1",
   name: "M",
-  entries: [{ from: "a", to: "1" }],
+  entries: [{ from_parts: ["a"], output_values: ["1"] }],
   storage: { kind: "seed" as const },
 };
 
@@ -89,7 +89,6 @@ assert(applied.result.status === "ok", "apply ok");
   const dualMap = {
     ...map,
     output_columns: ["product_id", "variant_code"],
-    to_column: "product_id",
   };
   const dualWs = {
     queries: [
@@ -180,7 +179,6 @@ assert(applied.result.status === "ok", "apply ok");
   const rightMap = {
     ...map,
     output_columns: ["product_id", "variant_code"],
-    to_column: "product_id",
   };
   const rightWs = {
     queries: [
@@ -266,7 +264,7 @@ assert(applied.result.status === "ok", "apply ok");
 const sourceMap = {
   ...map,
   storage: { kind: "source" as const, connection_id: "c", schema: "s", table: "t" },
-  entries: [{ from: "x", to: "y" }],
+  entries: [{ from_parts: ["x"], output_values: ["y"] }],
 };
 assert(mapForProjectAst(sourceMap as never).entries.length === 0, "strip source");
 
@@ -275,15 +273,14 @@ const norm = normalizeKeyMapForEditor({
   name: "n",
   entries: [],
 } as never);
-assert(norm.from_column === "from" && norm.to_column === "to", "defaults");
+assert(norm.from_columns[0] === "from" && norm.output_columns[0] === "to", "defaults");
 
 {
   const m: KeyMapDef = {
     id: "m",
     name: "m",
-    entries: [{ from: "k", from_parts: ["k"], to: "x", output_values: ["x", ""] }],
+    entries: [{ from_parts: ["k"], output_values: ["x", ""] }],
     output_columns: ["a", "b"],
-    to_column: "a",
   };
   const r = mergeLensOutputCells(m.entries[0]!, ["a", "b"], [
     { column: "b", value: "y" },
@@ -305,7 +302,7 @@ const merged = mergeFromValuesIntoMap({
   toValues: ["2"],
   joinCtx,
 });
-assert(merged.entries.some((e) => e.from === "b" && e.to === "2"), "merge from");
+assert(merged.entries.some((e) => e.from_parts?.[0] === "b" && e.output_values?.[0] === "2"), "merge from");
 
 const renamed = { ...map, name: "Renamed" };
 const up = upsertKeyMapIntoProject(project, renamed as never);
@@ -316,7 +313,7 @@ assert(
 
 assert(!dirtyDeltaHasChanges(null), "empty delta");
 assert(
-  dirtyDeltaHasChanges({ upserts: [{ from: "a", to: "1" }], deletedFroms: [] }),
+  dirtyDeltaHasChanges({ upserts: [{ from_parts: ["a"], output_values: ["1"] }], deletedFromParts: [] }),
   "has upsert",
 );
 
@@ -330,12 +327,12 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       name: "M",
       from_columns: ["sys", "code"],
       entries: [
-        { from: "ERP", from_parts: ["ERP", "100"], to: "A" },
-        { from: "ERP", from_parts: ["ERP", "200"], to: "B" },
+        { from_parts: ["ERP", "100"], output_values: ["A"] },
+        { from_parts: ["ERP", "200"], output_values: ["B"] },
       ],
     },
     contentHash: "hash-1",
-    dirtyDelta: { upserts: [], deletedFroms: [] },
+    dirtyDelta: { upserts: [], deletedFromParts: [] },
     saveInFlight: true,
     dirtyResetSeq: 3,
     totalCount: 9,
@@ -350,18 +347,18 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     id: "m",
     name: "M",
     from_columns: ["sys", "code"],
-    entries: [{ from: "ERP", from_parts: ["ERP", "100"], to: "A2" }],
+    entries: [{ from_parts: ["ERP", "100"], output_values: ["A2"] }],
   };
   const merged = mergeKeyMapTabSession(prev, incoming as never);
   assert(merged.map.entries.length === 2, "composite rows not collapsed");
   assert(
     merged.map.entries.some(
-      (e) => e.from_parts?.[1] === "100" && e.to === "A2",
+      (e) => e.from_parts?.[1] === "100" && e.output_values?.[0] === "A2",
     ),
     "updated tuple",
   );
   assert(
-    merged.map.entries.some((e) => e.from_parts?.[1] === "200" && e.to === "B"),
+    merged.map.entries.some((e) => e.from_parts?.[1] === "200" && e.output_values?.[0] === "B"),
     "sibling tuple kept",
   );
   assert(merged.contentHash === "hash-1", "lifecycle contentHash");
@@ -376,13 +373,13 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     map: {
       id: "m",
       name: "M",
-      entries: [{ from: "A", to: "1", attrs: { reason: "old" } }],
+      entries: [{ from_parts: ["A"], output_values: ["1"], attrs: { reason: "old"  } }],
     },
   };
   const merged = mergeKeyMapTabSession(prev, {
     id: "m",
     name: "M",
-    entries: [{ from: "A", to: "1", attrs: { reason: "new" } }],
+    entries: [{ from_parts: ["A"], output_values: ["1"], attrs: { reason: "new"  } }],
   } as never);
   assert(
     merged.map.entries[0]?.attrs?.reason === "new",
@@ -395,17 +392,17 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     map: {
       id: "m",
       name: "M",
-      entries: [{ from: "A", to: "1", attrs: { reason: "local" } }],
+      entries: [{ from_parts: ["A"], output_values: ["1"], attrs: { reason: "local"  } }],
     },
     dirtyDelta: {
-      upserts: [{ from: "A", to: "1", attrs: { reason: "local" } }],
-      deletedFroms: [],
+      upserts: [{ from_parts: ["A"], output_values: ["1"], attrs: { reason: "local"  } }],
+      deletedFromParts: [],
     },
   };
   const merged = mergeKeyMapTabSession(prev, {
     id: "m",
     name: "M",
-    entries: [{ from: "A", to: "1", attrs: { reason: "remote" } }],
+    entries: [{ from_parts: ["A"], output_values: ["1"], attrs: { reason: "remote"  } }],
   } as never);
   assert(
     merged.map.entries[0]?.attrs?.reason === "local",
@@ -420,10 +417,8 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       name: "M",
       time_mode: "range_scd",
       entries: [
-        {
-          from: "A",
-          to: "1",
-          attrs: { valid_from: "2026-01-01", valid_to: "" },
+        { from_parts: ["A"], output_values: ["1"],
+          attrs: { valid_from: "2026-01-01", valid_to: ""  },
         },
       ],
     },
@@ -433,10 +428,8 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     name: "M",
     time_mode: "range_scd",
     entries: [
-      {
-        from: "A",
-        to: "1",
-        attrs: { valid_from: "2026-01-01", valid_to: "2026-06-01" },
+      { from_parts: ["A"], output_values: ["1"],
+        attrs: { valid_from: "2026-01-01", valid_to: "2026-06-01"  },
       },
     ],
   } as never);
@@ -459,12 +452,12 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
         connection_id: "c1",
       },
       entries: [
-        { from: "A_ONLY", to: "1" },
-        { from: "SHARED", to: "old" },
+        { from_parts: ["A_ONLY"], output_values: ["1"] },
+        { from_parts: ["SHARED"], output_values: ["old"] },
       ],
     },
     contentHash: "hash-A",
-    dirtyDelta: { upserts: [{ from: "A_ONLY", to: "1" }], deletedFroms: [] },
+    dirtyDelta: { upserts: [{ from_parts: ["A_ONLY"], output_values: ["1"] }], deletedFromParts: [] },
     saveApi: {
       captureSave: () => null,
       confirmSave: () => {},
@@ -482,19 +475,19 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       connection_id: "c1",
     },
     entries: [
-      { from: "B_ONLY", to: "9" },
-      { from: "SHARED", to: "new" },
+      { from_parts: ["B_ONLY"], output_values: ["9"] },
+      { from_parts: ["SHARED"], output_values: ["new"] },
     ],
   } as never);
   assert(rebound.contentHash === undefined, "rebind clears hash");
   assert(rebound.dirtyDelta === null, "rebind clears dirty");
   assert(rebound.saveApi === undefined, "rebind invalidates saveApi");
   assert(
-    !rebound.map.entries.some((e) => e.from === "A_ONLY"),
+    !rebound.map.entries.some((e) => e.from_parts?.[0] === "A_ONLY"),
     "source A rows must not follow binding B",
   );
   assert(
-    rebound.map.entries.some((e) => e.from === "B_ONLY" && e.to === "9"),
+    rebound.map.entries.some((e) => e.from_parts?.[0] === "B_ONLY" && e.output_values?.[0] === "9"),
     "source B rows present",
   );
   assert(rebound.map.entries.length === 2, "only B relation rows");
@@ -506,7 +499,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       storage: { kind: "seed" },
-      entries: [{ from: "A", to: "1" }],
+      entries: [{ from_parts: ["A"], output_values: ["1"] }],
     },
     saveInFlight: true,
   };
@@ -529,21 +522,21 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     map: {
       id: "m",
       name: "M",
-      entries: [{ from: "gone", to: "1" }],
+      entries: [{ from_parts: ["gone"], output_values: ["1"] }],
     },
     dirtyDelta: {
       upserts: [],
-      deletedFroms: ["gone"],
+      deletedFromParts: [["gone"]],
     },
   };
   const merged = mergeKeyMapTabSession(prev, {
     id: "m",
     name: "M",
-    entries: [{ from: "gone", to: "1" }],
+    entries: [{ from_parts: ["gone"], output_values: ["1"] }],
   } as never);
   assert(
-    !merged.map.entries.some((e) => e.from === "gone"),
-    "deletedFroms not resurrected",
+    !merged.map.entries.some((e) => e.from_parts?.[0] === "gone"),
+    "deletedFromParts not resurrected",
   );
 }
 
@@ -553,11 +546,10 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       from_columns: ["sys", "code"],
-      entries: [{ from: "ERP", from_parts: ["ERP", "100"], to: "1" }],
+      entries: [{ from_parts: ["ERP", "100"], output_values: ["1"] }],
     },
     dirtyDelta: {
       upserts: [],
-      deletedFroms: [],
       deletedFromParts: [["ERP", "100"]],
     },
   };
@@ -565,7 +557,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     id: "m",
     name: "M",
     from_columns: ["sys", "code"],
-    entries: [{ from: "ERP", from_parts: ["ERP", "100"], to: "1" }],
+    entries: [{ from_parts: ["ERP", "100"], output_values: ["1"] }],
   } as never);
   assert(merged.map.entries.length === 0, "deletedFromParts not resurrected");
 }
@@ -576,21 +568,21 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       storage: { kind: "seed" },
-      entries: [{ from: "A", to: "local", attrs: { reason: "draft" } }],
+      entries: [{ from_parts: ["A"], output_values: ["local"], attrs: { reason: "draft"  } }],
     },
     dirtyDelta: {
-      upserts: [{ from: "A", to: "local", attrs: { reason: "draft" } }],
-      deletedFroms: [],
+      upserts: [{ from_parts: ["A"], output_values: ["local"], attrs: { reason: "draft"  } }],
+      deletedFromParts: [],
     },
   };
   const merged = mergeKeyMapTabSession(prev, {
     id: "m",
     name: "M",
     storage: { kind: "seed" },
-    entries: [{ from: "A", to: "remote", attrs: { reason: "file" } }],
+    entries: [{ from_parts: ["A"], output_values: ["remote"], attrs: { reason: "file"  } }],
   } as never);
   assert(
-    merged.map.entries[0]?.to === "local" &&
+    merged.map.entries[0]?.output_values?.[0] === "local" &&
       merged.map.entries[0]?.attrs?.reason === "draft",
     "seed dirty draft survives refresh",
   );
@@ -603,7 +595,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       storage: { kind: "seed" },
-      entries: [{ from: "A", to: "local" }],
+      entries: [{ from_parts: ["A"], output_values: ["local"] }],
     },
     localDraft: true,
   };
@@ -611,9 +603,9 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     id: "m",
     name: "M",
     storage: { kind: "seed" },
-    entries: [{ from: "A", to: "from-file" }],
+    entries: [{ from_parts: ["A"], output_values: ["from-file"] }],
   } as never);
-  assert(merged.map.entries[0]?.to === "local", "seed localDraft without delta");
+  assert(merged.map.entries[0]?.output_values?.[0] === "local", "seed localDraft without delta");
 }
 
 {
@@ -623,16 +615,16 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       storage: { kind: "ref", model: "map_x" },
-      entries: [{ from: "A", to: "1" }],
+      entries: [{ from_parts: ["A"], output_values: ["1"] }],
     },
   };
   const merged = mergeKeyMapTabSession(prev, {
     id: "m",
     name: "M",
     storage: { kind: "ref", model: "map_x" },
-    entries: [{ from: "A", to: "2" }],
+    entries: [{ from_parts: ["A"], output_values: ["2"] }],
   } as never);
-  assert(merged.map.entries[0]?.to === "2", "clean ref accepts refresh To");
+  assert(merged.map.entries[0]?.output_values?.[0] === "2", "clean ref accepts refresh To");
 }
 
 {
@@ -642,7 +634,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       id: "m",
       name: "M",
       storage: { kind: "seed" },
-      entries: [{ from: "A", to: "1" }],
+      entries: [{ from_parts: ["A"], output_values: ["1"] }],
     },
     localDraft: true,
     dirtyDelta: null,
@@ -652,12 +644,12 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     name: "M",
     storage: { kind: "seed" },
     entries: [
-      { from: "A", to: "1" },
-      { from: "B", to: "2" },
+      { from_parts: ["A"], output_values: ["1"] },
+      { from_parts: ["B"], output_values: ["2"] },
     ],
   } as never);
   assert(
-    !merged.map.entries.some((e) => e.from === "B"),
+    !merged.map.entries.some((e) => e.from_parts?.[0] === "B"),
     "seed local delete not resurrected",
   );
   assert(merged.map.entries.length === 1, "only A remains");
@@ -669,24 +661,24 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     id: "m",
     name: "M",
     storage: { kind: "seed" as const },
-    entries: [{ from: "A", to: "1" }],
+    entries: [{ from_parts: ["A"], output_values: ["1"] }],
   };
   const savedFp = keyMapEntriesFingerprint(r1 as never);
   const duringSave: KeyMapTabSession = {
     map: {
       ...r1,
-      entries: [{ from: "A", to: "2" }],
+      entries: [{ from_parts: ["A"], output_values: ["2"] }],
     },
     localDraft: true,
   };
   const settled = settleSeedDraftAfterSave(duringSave, savedFp);
   assert(settled.localDraft === true, "R2 stays dirty after R1 save");
-  assert(settled.map.entries[0]?.to === "2", "R2 entries kept");
+  assert(settled.map.entries[0]?.output_values?.[0] === "2", "R2 entries kept");
 
   const sameAsR1: KeyMapTabSession = {
     map: r1 as never,
     localDraft: true,
-    dirtyDelta: { upserts: [{ from: "A", to: "1" }], deletedFroms: [] },
+    dirtyDelta: { upserts: [{ from_parts: ["A"], output_values: ["1"] }], deletedFromParts: [] },
   };
   const cleared = settleSeedDraftAfterSave(sameAsR1, savedFp);
   assert(cleared.localDraft === false, "R1 save clears draft");
@@ -725,7 +717,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     });
     assert(snap.entries.length === 2, "left unmatched adds From rows");
     assert(
-      snap.entries.every((e) => e.to === "") && snap.emptyToCount === 2,
+      snap.entries.every((e) => e.output_values?.[0] === "") && snap.emptyToCount === 2,
       "left unmatched leaves To empty",
     );
     assert(
@@ -750,8 +742,8 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     });
     assert(
       snap.entries.length === 1 &&
-        snap.entries[0]!.from === "CANON_X" &&
-        snap.entries[0]!.to === "",
+        snap.entries[0]!.from_parts?.[0] === "CANON_X" &&
+        snap.entries[0]!.output_values?.[0] === "",
       "right unmatched fills From (Apply on right), not To",
     );
     assert(snap.probeSide === "right", "editor sees right probe");
@@ -773,7 +765,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
       toValues: planned.toValues,
     });
     assert(
-      snap.entries.some((e) => e.from === "DIRTY_A" && e.to === "CANON_1"),
+      snap.entries.some((e) => e.from_parts?.[0] === "DIRTY_A" && e.output_values?.[0] === "CANON_1"),
       "pair fills From→To",
     );
     assert(snap.filledToCount === 1 && snap.emptyToCount === 0, "pair To filled");
@@ -811,7 +803,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     );
     assert(
       snap.entries[0]?.from_parts?.join("|") === "ERP|100" &&
-        snap.entries[0]?.to === "A",
+        snap.entries[0]?.output_values?.[0] === "A",
       "composite entry parts + To",
     );
     // Incomplete composite (empty part) must not create a row.
@@ -829,10 +821,8 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     const withAttrs = {
       ...map,
       entries: [
-        {
-          from: "DIRTY_A",
-          to: "",
-          attrs: { note: "keep-me" },
+        { from_parts: ["DIRTY_A"], output_values: [""],
+          attrs: { note: "keep-me"  },
         },
       ],
     };
@@ -850,7 +840,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
     });
     assert(merged.entries.length === 1, "no duplicate From");
     assert(
-      merged.entries[0]!.to === "CANON_1" &&
+      merged.entries[0]!.output_values?.[0] === "CANON_1" &&
         merged.entries[0]!.attrs?.note === "keep-me",
       "fill To preserves attrs",
     );
@@ -868,7 +858,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
               type: "ApplyKeyMap" as const,
               payload: {
                 map_id: "map_sku",
-                column: "sku",
+                columns: ["sku"],
                 entries: [],
               },
             },
@@ -876,7 +866,7 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
               type: "ApplyKeyMap" as const,
               payload: {
                 map_id: "map_channel",
-                column: "channel",
+                columns: ["channel"],
                 entries: [],
               },
             },

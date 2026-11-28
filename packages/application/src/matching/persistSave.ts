@@ -56,8 +56,7 @@ function mergeRows(map: KeyMapDef, upserts: ReturnType<typeof snapshot>): KeyMap
   for (const row of upserts) {
     const token = mapKeyToken(row.fromParts);
     rows.set(token, {
-      ...rows.get(token), from: row.fromParts[0] ?? "", from_parts: row.fromParts,
-      to: row.outputValues[0] ?? "", output_values: row.outputValues,
+      ...rows.get(token), from_parts: row.fromParts, output_values: row.outputValues,
     });
   }
   return { ...map, entries: [...rows.values()] };
@@ -68,13 +67,12 @@ function sourceDelta(map: KeyMapDef, prior: KeyMapEntry[], next: KeyMapDef,
   const before = new Map(prior.map((e) => [mapKeyToken(fromPartsEff(e)), e]));
   const after = new Map(next.entries.map((e) => [mapKeyToken(fromPartsEff(e)), e]));
   return {
-    deletedFroms: [],
+    deletedFromParts: [],
     upserts: upserts.map((r) => after.get(mapKeyToken(r.fromParts))!),
     baselines: upserts.map((r) => {
       const entry = before.get(mapKeyToken(r.fromParts));
       return {
         fromParts: r.fromParts, existed: !!entry,
-        to: entry ? outputValuesEff(entry)[0] ?? "" : "",
         outputs: Object.fromEntries(outputColumnsEff(map).map((c, i) =>
           [c, entry ? outputValuesEff(entry)[i] ?? "" : ""])),
         attrs: entry?.attrs ?? {},

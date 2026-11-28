@@ -312,10 +312,9 @@ export function KeyMapEditor({
     onChange({
       ...map,
       output_columns: next,
-      to_column: next[0],
       entries: (isSource ? [] : map.entries).map((e) => {
         const outputs = pad(outputValuesEff(e));
-        return { ...e, to: outputs[0] ?? "", output_values: outputs };
+        return { ...e, output_values: outputs };
       }),
     });
   }
@@ -377,9 +376,7 @@ export function KeyMapEditor({
             String(r[fromN + o] ?? ""),
           );
           return {
-            from: parts[0] ?? "",
             from_parts: parts,
-            to: outputs[0] ?? "",
             output_values: outputs,
           } satisfies KeyMapEntry;
         });
@@ -404,8 +401,6 @@ export function KeyMapEditor({
     rowsReadOnly,
     map.storage?.kind === "query" ? map.storage.query_id : "",
     (map.from_columns ?? []).join(","),
-    map.from_column,
-    map.to_column,
     (map.output_columns ?? []).join(","),
     queryReloadNonce,
   ]);
@@ -551,9 +546,7 @@ export function KeyMapEditor({
       activeConnectionId,
       source,
       table,
-      map.from_column ?? "from",
       (map.from_columns ?? []).join(","),
-      map.to_column ?? "to",
       outCols.join(","),
       (map.editable_columns ?? []).join(","),
       pageOffset,
@@ -619,9 +612,7 @@ export function KeyMapEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load when binding/page/filter changes
   }, [
     map.storage,
-    map.from_column,
     map.from_columns,
-    map.to_column,
     map.output_columns,
     map.editable_columns,
     activeConnectionId,
@@ -705,7 +696,7 @@ export function KeyMapEditor({
     if (!prev) return;
     const outs = padOutputs(outputValuesEff(prev));
     outs[oi] = value;
-    updateRow(index, { to: outs[0] ?? "", output_values: outs });
+    updateRow(index, { output_values: outs });
   }
 
   function updateRow(index: number, patch: Partial<KeyMapEntry>) {
@@ -799,9 +790,7 @@ export function KeyMapEditor({
       return;
     }
     const entry: KeyMapEntry = {
-      from: parts[0] ?? "",
       from_parts: parts,
-      to,
       output_values: padOutputs([to]),
     };
     if (editableCols.length) {
@@ -860,9 +849,7 @@ export function KeyMapEditor({
       return;
     }
     const extra = proposals.map((p) => ({
-      from: p.fromParts[0]!,
       from_parts: p.fromParts,
-      to: "",
       output_values: padOutputs([]),
     }));
     setEntries([...map.entries, ...extra]);
@@ -1101,8 +1088,6 @@ export function KeyMapEditor({
                   ...map,
                   storage: { kind: "query", query_id: e.target.value },
                   from_columns: [],
-                  from_column: "from",
-                  to_column: "to",
                   output_columns: ["to"],
                   entries: [],
                 })
@@ -1326,13 +1311,11 @@ export function KeyMapEditor({
               onChange({
                 ...map,
                 from_columns: next,
-                from_column: next[0],
                 entries: map.entries.map((e) => {
                   const parts = fromPartsEff(e);
                   while (parts.length < next.length) parts.push("");
                   return {
                     ...e,
-                    from: parts[0] ?? "",
                     from_parts: parts,
                   };
                 }),
@@ -1367,7 +1350,6 @@ export function KeyMapEditor({
                   onChange({
                     ...map,
                     from_columns: next,
-                    from_column: next[0],
                   });
                 }}
                 className={`${fieldClass} mt-0 font-mono`}
@@ -1380,12 +1362,10 @@ export function KeyMapEditor({
                     onChange({
                       ...map,
                       from_columns: next,
-                      from_column: next[0],
                       entries: map.entries.map((e) => {
                         const parts = fromPartsEff(e).filter((_, j) => j !== i);
                         return {
                           ...e,
-                          from: parts[0] ?? "",
                           from_parts: parts,
                         };
                       }),
@@ -1806,7 +1786,6 @@ export function KeyMapEditor({
                         while (nextParts.length < arity) nextParts.push("");
                         nextParts[fi] = ev.target.value;
                         updateRow(i, {
-                          from: nextParts[0] ?? "",
                           from_parts: nextParts,
                         });
                       }}
@@ -2029,9 +2008,7 @@ export function KeyMapEditor({
                   const base: KeyMapEntry = i !== undefined
                     ? merged[i]!
                     : {
-                        from: parts[0]!,
                         from_parts: parts,
-                        to: "",
                         output_values: padOutputs([]),
                       };
                   const m = mergeLensOutputCells(base, outCols, [
@@ -2538,9 +2515,8 @@ export function KeyMapEditor({
           initial={{
             storage:
               map.storage?.kind === "source" ? map.storage : undefined,
-            from_column: map.from_column,
             from_columns: fromCols,
-            to_column: map.to_column,
+            to_column: outCols[0],
             editable_columns: map.editable_columns,
           }}
           onCancel={() => setRebindOpen(false)}

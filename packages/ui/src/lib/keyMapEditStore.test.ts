@@ -11,7 +11,7 @@ function assert(cond: unknown, msg: string): asserts cond {
 function loadA(store: KeyMapEditStore): PageSlot {
   store.setSchema({ arity: 1, editable: ["note"] });
   const page = store.adoptPage(
-    [{ from: "A", from_parts: ["A"], to: "X", attrs: { note: "n1" } }],
+    [{ from_parts: ["A"], output_values: ["X"], attrs: { note: "n1" } }],
     [],
   );
   assert(page.length === 1, "page has A");
@@ -22,11 +22,11 @@ function summarize(store: KeyMapEditStore) {
   const d = store.toDelta();
   if (!d) return { upserts: [], deletes: [] as string[], baselines: [] as string[] };
   return {
-    upserts: d.upserts.map((e) => `${e.from}→${e.to}`).sort(),
+    upserts: d.upserts.map((e) => `${e.from_parts?.[0] ?? ""}→${e.output_values?.[0] ?? ""}`).sort(),
     deletes: (d.deletedFromParts ?? []).map((p) => p.join("|")).sort(),
     baselines: (d.baselines ?? []).map(
       (b) =>
-        `${b.existed ? "WH" : "NEW"}:${b.fromParts.join("|")}:to=${b.to}:note=${String(b.attrs?.note)}`,
+        `${b.existed ? "WH" : "NEW"}:${b.fromParts.join("|")}:to=${b.outputs?.to ?? Object.values(b.outputs ?? {})[0] ?? ""}:note=${String(b.attrs?.note)}`,
     ),
   };
 }
@@ -109,16 +109,16 @@ function summarize(store: KeyMapEditStore) {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [] });
   const page1 = store.adoptPage(
-    [{ from: "A", from_parts: ["A"], to: "X" }],
+    [{ from_parts: ["A"] }],
     [],
   );
   store.updateDraft(page1[0]!.id, { to: "Y" }, page1[0]!.loaded);
   const page2 = store.adoptPage(
-    [{ from: "Z", from_parts: ["Z"], to: "W" }],
+    [{ from_parts: ["Z"] }],
     page1,
   );
   const view = store.viewEntries(page2, []);
-  assert(view.length === 1 && view[0]!.from === "Z", "page2 shows Z");
+  assert(view.length === 1 && view[0]!.from_parts?.[0] === "Z", "page2 shows Z");
   assert(summarize(store).upserts.join() === "A→Y", "A dirty survives page change");
 }
 
@@ -128,7 +128,7 @@ function summarize(store: KeyMapEditStore) {
   const slot = loadA(store);
   store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
   const cap = store.captureSave()!;
-  assert(cap.delta?.upserts[0]?.to === "Y", "captured Y");
+  assert(cap.delta?.upserts[0]?.output_values?.[0] === "Y", "captured Y");
   store.updateDraft(slot.id, { to: "Z" }, slot.loaded); // during save
   store.confirmSave(cap.token);
   const s = summarize(store);
@@ -143,7 +143,7 @@ function summarize(store: KeyMapEditStore) {
   const slot = loadA(store); // A→X
   store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
   const cap = store.captureSave()!;
-  assert(cap.delta?.upserts[0]?.to === "Y", "sent Y");
+  assert(cap.delta?.upserts[0]?.output_values?.[0] === "Y", "sent Y");
   store.updateDraft(slot.id, { to: "X" }, slot.loaded); // revert while in flight
   assert(!!store.get(slot.id), "pinned — not pruned against old X baseline");
   store.confirmSave(cap.token);
@@ -174,7 +174,7 @@ function summarize(store: KeyMapEditStore) {
   store.setSchema({ arity: 1, editable: [] });
   const id = store.addRow({ fromParts: ["N"], to: "Y" });
   const cap = store.captureSave()!;
-  assert(cap.delta?.upserts[0]?.from === "N", "insert N sent");
+  assert(cap.delta?.upserts[0]?.from_parts?.[0] === "N", "insert N sent");
   store.deleteRow(id); // removes from store (was insert)
   store.confirmSave(cap.token);
   const s = summarize(store);
@@ -236,7 +236,6 @@ function summarize(store: KeyMapEditStore) {
     Array.from({ length: 200 }, (_, i) => ({
       from: `p${i}`,
       from_parts: [`p${i}`],
-      to: "",
     })),
     [],
   );
@@ -262,7 +261,7 @@ function summarize(store: KeyMapEditStore) {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [], outputColumns: ["a", "b"] });
   const page = store.adoptPage(
-    [{ from: "K", from_parts: ["K"], to: "1", output_values: ["1", "2"] }],
+    [{ from_parts: ["K"], output_values: ["1", "2"] }],
     [],
   );
   const slot = page[0]!;

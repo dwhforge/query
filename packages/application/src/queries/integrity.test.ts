@@ -20,7 +20,7 @@ const join = (id: string): TransformationStep =>
 const filter = (): TransformationStep => ({ type: "Filter", payload: { condition: "id > 0" } });
 const q = (id: string, steps: TransformationStep[] = [root()]): QueryDef => ({ id, name: id, steps });
 const seed: KeyMapDef = { id: "keep", name: "Keep", storage: { kind: "seed" },
-  from_columns: ["ext"], output_columns: ["id"], entries: [{ from: "K", from_parts: ["K"], output_values: ["1"] }],
+  from_columns: ["ext"], output_columns: ["id"], entries: [{ from_parts: ["K"], output_values: ["1"] }],
   authoring_context: { source_query_id: "a", source_columns: ["id"], target_query_id: "b",
     target_column: "id", target_columns: ["id"] } };
 function p(queries = [q("a"), q("b")], extra: Partial<Project> = {}): Project {

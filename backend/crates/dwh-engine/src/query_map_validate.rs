@@ -57,8 +57,8 @@ fn validate_one_query_map(
     let cols = describe_compiled_cte(db, &compiled, last)?;
     validate_query_map_binding(map, workspace, &cols)?;
 
-    let from_cols = map.from_columns_eff();
-    let out_cols = map.output_columns_eff();
+    let from_cols = map.from_columns.clone();
+    let out_cols = map.output_columns.clone();
     let check_body = query_map_full_set_check_sql(last, &from_cols, &out_cols)?;
     let sql = compiled.wrap_select(&check_body);
 
@@ -146,10 +146,7 @@ mod tests {
                         TransformationStep::SqlModel {
                             raw_sql: fact_sql.into(),
                         },
-                        TransformationStep::ApplyKeyMap {
-                            column: "alias".into(),
-                            columns: vec!["alias".into()],
-                            output_column: None,
+                        TransformationStep::ApplyKeyMap {                             columns: vec!["alias".into()],
                             output_bindings: vec![
                                 dwh_pipeline::ApplyKeyMapOutputBinding {
                                     map_column: "product_id".into(),
@@ -252,10 +249,7 @@ mod tests {
                         TransformationStep::SqlModel {
                             raw_sql: "select 'A' as \"customer's_code\"".into(),
                         },
-                        TransformationStep::ApplyKeyMap {
-                            column: "customer's_code".into(),
-                            columns: vec!["customer's_code".into()],
-                            output_column: None,
+                        TransformationStep::ApplyKeyMap {                             columns: vec!["customer's_code".into()],
                             output_bindings: vec![dwh_pipeline::ApplyKeyMapOutputBinding {
                                 map_column: "item's_id".into(),
                                 destination_column: "item's_id".into(),

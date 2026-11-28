@@ -5,6 +5,7 @@
  * - Heavy = large needed seed map only (no lab query-id allowlist).
  * - Auto-preview always samples; full is on demand + session-cached.
  */
+import { fromPartsEff, primaryTo } from "../mappings/keyMap";
 import { directUpstreamQueryIds } from "../mappings/mappingCreate/service";
 import type {
   KeyMapDef,
@@ -100,7 +101,7 @@ function mapLiteFingerprint(map: KeyMapDef): string {
   if (n === 0) return `${map.id}:0`;
   const label = (e: KeyMapDef["entries"][0] | undefined) =>
     e
-      ? `${(e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim()}→${e.to}`
+      ? `${fromPartsEff(e).join("\0").trim()}→${primaryTo(e)}`
       : "";
   if (n <= 8) {
     return `${map.id}:${n}:${map.entries.map((e) => label(e)).join("|")}`;
@@ -133,7 +134,7 @@ export function heavyPreviewCacheKey(
     ? q.steps
         .map((s) => {
           if (s.type === "ApplyKeyMap") {
-            return `ApplyKeyMap:${s.payload.map_id}:${s.payload.column ?? ""}:${(s.payload.columns ?? []).join(",")}`;
+            return `ApplyKeyMap:${s.payload.map_id}:${(s.payload.columns ?? []).join(",")}`;
           }
           return `${s.type}:${JSON.stringify(s.payload).length}`;
         })

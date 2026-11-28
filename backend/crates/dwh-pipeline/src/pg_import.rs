@@ -655,18 +655,45 @@ pub fn import_write_refusal(registry: Option<&PgImportRegistry>, map_id: &str) -
     None
 }
 
-/// Source-storage warehouse write gate: registry is required on the wire so
-/// omitting it cannot authorize an import-bound map (Phase 1a / F3).
-/// Empty registry (`relations: []`) means no import-governed maps — writes allowed.
+/// Source-storage warehouse write gate (Phase 1a trust boundary).
+///
+/// **Trust model (request-scoped Host):** the open project document is the SoT
+/// for import provenance. Callers must pass `project.pg_import` as-is —
+/// **never** synthesize an empty registry to mean “authorized”.
+///
+/// Source KeyMaps are always import-governed: a matching relation with
+/// `write_back: true` is required. Absence, empty `relations`, or no row for
+/// `map_id` are all refusals — missing information is not authorization.
+///
+/// | Wire registry | Effect |
+/// |---|---|
+/// | `None` (absent) | Refuse |
+/// | `Some` with no relation for `map_id` (incl. empty) | Refuse |
+/// | `Some` with broken / non-write-back relation | Refuse |
+/// | `Some` with write_back confirmed | Allow (document claim; residual: forged client docs) |
 pub fn source_write_import_refusal(
     registry: Option<&PgImportRegistry>,
     map_id: &str,
 ) -> Option<String> {
     match registry {
         None => Some(
-            "import_registry is required for source KeyMap warehouse writes".into(),
+            "import_registry is required for source KeyMap warehouse writes \
+             (pass project.pg_import; do not invent an empty registry)"
+                .into(),
         ),
-        Some(reg) => import_write_refusal(Some(reg), map_id),
+        Some(reg) => {
+            let has_relation = reg
+                .relations
+                .iter()
+                .any(|r| r.keymap_id.as_deref() == Some(map_id));
+            if !has_relation {
+                return Some(format!(
+                    "source KeyMap '{map_id}' has no import registry relation — \
+                     empty or unmatched registry is not affirmative authorization"
+                ));
+            }
+            import_write_refusal(Some(reg), map_id)
+        }
     }
 }
 
@@ -899,7 +926,7 @@ fn validate_working(
     let mut dests = BTreeSet::new();
     let map = project.workspace.key_map(map_id);
     let outputs = if let Some(m) = map {
-        m.output_columns_eff()
+        m.output_columns.clone()
     } else {
         plan.relations
             .iter()
@@ -1118,8 +1145,8 @@ fn binding_would_change(project: &Project, rec: &ImportedRelation, rel: &Planned
     if !wants_map(rel) {
         return true;
     }
-    map.from_columns_eff() != binding.from_columns
-        || map.output_columns_eff() != binding.output_columns
+    map.from_columns.clone() != binding.from_columns
+        || map.output_columns.clone() != binding.output_columns
         || map.editable_columns != binding.editable_columns
         || rec.write_back != binding.write_back
         || (matches!(binding.time_mode, ImportTimeMode::RangeScd) != map.is_range_scd())
@@ -1549,9 +1576,7 @@ fn fill_source_map(
         db_schema: Some(rel.schema.clone()),
     };
     map.from_columns = from_columns.to_vec();
-    map.from_column.clear();
     map.output_columns = output_columns.to_vec();
-    map.to_column.clear();
     map.editable_columns = editable_columns.to_vec();
     match binding.time_mode {
         ImportTimeMode::Static => {
@@ -1604,10 +1629,7 @@ fn build_working_query(
         TransformationStep::FromQuery {
             query_id: ObjectTarget::Local(left),
         },
-        TransformationStep::ApplyKeyMap {
-            column: wq.input_columns.first().cloned().unwrap_or_default(),
-            columns: wq.input_columns.clone(),
-            output_column: None,
+        TransformationStep::ApplyKeyMap {             columns: wq.input_columns.clone(),
             output_bindings: wq.output_bindings.clone(),
             as_of_column: if map.is_range_scd() {
                 wq.as_of_column.clone()
@@ -1861,11 +1883,11 @@ mod tests {
         assert_eq!(out.project.workspace.key_maps.len(), 1);
         let map = &out.project.workspace.key_maps[0];
         assert_eq!(
-            map.from_columns_eff(),
+            map.from_columns.clone(),
             vec!["supplier_id".to_string(), "external_sku".to_string()]
         );
         assert_eq!(
-            map.output_columns_eff(),
+            map.output_columns.clone(),
             vec!["product_id".to_string(), "variant_code".to_string()]
         );
         assert!(map.entries.is_empty());
@@ -1874,8 +1896,8 @@ mod tests {
         let json = serde_json::to_string(&out.project).unwrap();
         let again = Project::from_json(&json).unwrap();
         let map = &again.workspace.key_maps[0];
-        assert_eq!(map.from_columns_eff()[0], "supplier_id");
-        assert_eq!(map.output_columns_eff().len(), 2);
+        assert_eq!(map.from_columns.clone()[0], "supplier_id");
+        assert_eq!(map.output_columns.clone().len(), 2);
         assert!(map.entries.is_empty());
         let dumped = serde_json::to_string(&again.pg_import).unwrap()
             + &serde_json::to_string(&again.sources).unwrap()
@@ -1939,7 +1961,7 @@ mod tests {
         plan.commit_token = "tok-dirty".into();
         let err = commit_pg_import(&live, &plan).unwrap_err();
         assert!(err.contains("discard"));
-        assert_eq!(live.workspace.key_maps[0].output_columns_eff(), vec!["product_id".to_string(), "variant_code".to_string()]);
+        assert_eq!(live.workspace.key_maps[0].output_columns.clone(), vec!["product_id".to_string(), "variant_code".to_string()]);
         plan.discard_confirmed = true;
         plan.save_in_flight_map_ids = plan.dirty_map_ids.clone();
         let err = commit_pg_import(&live, &plan).unwrap_err();
@@ -1968,7 +1990,7 @@ mod tests {
         plan.commit_token = "tok-break".into();
         let out = commit_pg_import(&first.project, &plan).unwrap();
         let map = &out.project.workspace.key_maps[0];
-        assert_eq!(map.output_columns_eff()[1], "variant_code");
+        assert_eq!(map.output_columns.clone()[1], "variant_code");
         let rec = &out.project.pg_import.as_ref().unwrap().relations[0];
         assert_eq!(rec.binding_status, BindingStatus::Broken);
         assert!(rec.binding_issues.iter().any(|i| i.contains("variant_code")));
@@ -2199,8 +2221,29 @@ mod tests {
         assert!(err.contains("privileges"), "{err}");
     }
 
+    fn test_registry(map_id: &str, write_back: bool, status: &str) -> PgImportRegistry {
+        serde_json::from_value(serde_json::json!({
+            "prefixes": [],
+            "relations": [{
+                "id": "imp1",
+                "connection_id": "c",
+                "schema": "public",
+                "name": "m",
+                "kind": "table",
+                "schema_fingerprint": "fp",
+                "source_id": "s",
+                "query_id": "q",
+                "keymap_id": map_id,
+                "mapping_decision": "force",
+                "binding_status": status,
+                "write_back": write_back
+            }]
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn source_write_refuses_omitted_registry() {
+    fn source_write_refuses_omitted_empty_and_unmatched_registry() {
         assert!(source_write_import_refusal(None, "km1")
             .unwrap()
             .contains("import_registry is required"));
@@ -2211,7 +2254,27 @@ mod tests {
             working_queries: vec![],
             applied_tokens: vec![],
         };
-        assert!(source_write_import_refusal(Some(&empty), "km1").is_none());
+        assert!(source_write_import_refusal(Some(&empty), "km1")
+            .unwrap()
+            .contains("not affirmative authorization"));
+        let unmatched = test_registry("other_km", true, "confirmed");
+        assert!(source_write_import_refusal(Some(&unmatched), "km1")
+            .unwrap()
+            .contains("not affirmative authorization"));
+    }
+
+    #[test]
+    fn source_write_allows_confirmed_write_back_relation() {
+        let reg = test_registry("km1", true, "confirmed");
+        assert!(source_write_import_refusal(Some(&reg), "km1").is_none());
+        let ro = test_registry("km1", false, "confirmed");
+        assert!(source_write_import_refusal(Some(&ro), "km1")
+            .unwrap()
+            .contains("write-back is not allowed"));
+        let broken = test_registry("km1", true, "broken");
+        assert!(source_write_import_refusal(Some(&broken), "km1")
+            .unwrap()
+            .contains("broken import binding"));
     }
 
     #[test]

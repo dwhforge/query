@@ -12,10 +12,6 @@ export type KeyMapDirtyBaseline = { fromParts: Array<string>,
  */
 existed?: boolean, 
 /**
- * Legacy single To. Prefer `outputs` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
- */
-to?: string, 
-/**
  * Frozen output column → value at first local edit (name-keyed).
  */
 outputs?: { [key in string]?: string }, 

@@ -602,11 +602,8 @@ fn demo_keymap(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "sales_daily".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "company".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: company_map.id.clone().into(),
                         entries: company_map.entries.clone(),
@@ -632,11 +629,8 @@ fn demo_keymap(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "res_consumption".into(),
                     },
-                    TransformationStep::ApplyKeyMap {
-                        column: "org_name".into(),
-                        columns: vec![],
-                        output_column: None,
-            output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                        output_bindings: vec![],
                         as_of_column: None,
                         map_id: company_map.id.clone().into(),
                         entries: company_map.entries.clone(),

@@ -20,11 +20,11 @@ const ws: Workspace = {
         { type: "LoadCsv", payload: { path: "x.csv" } },
         {
           type: "ApplyKeyMap",
-          payload: { column: "channel", map_id: "map_channel", entries: [] },
+          payload: { columns: ["channel"], map_id: "map_channel", entries: [] },
         },
         {
           type: "ApplyKeyMap",
-          payload: { column: "company_raw", map_id: "map_company", entries: [] },
+          payload: { columns: ["company_raw"], map_id: "map_company", entries: [] },
         },
         {
           type: "RenameColumn",
@@ -72,7 +72,7 @@ const noCompany: Workspace = {
         { type: "LoadCsv", payload: { path: "x.csv" } },
         {
           type: "ApplyKeyMap",
-          payload: { column: "channel", map_id: "map_channel", entries: [] },
+          payload: { columns: ["channel"], map_id: "map_channel", entries: [] },
         },
         {
           type: "Join",

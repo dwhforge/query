@@ -10,6 +10,7 @@ pub mod export_tree;
 pub mod file_path;
 pub mod graph;
 pub mod key_map_sync;
+pub mod keymap_migrate;
 pub mod keymap_query;
 pub mod mapping_check;
 pub mod model;

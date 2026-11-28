@@ -94,9 +94,7 @@ export function entryFromSnapshot(
   rowId: RowId,
 ): EditorKeyMapEntry {
   return {
-    from: snap.fromParts[0] ?? "",
     from_parts: [...snap.fromParts],
-    to: snap.outputs[0] ?? snap.to,
     output_values: [...snap.outputs],
     ...(Object.keys(snap.attrs).length ? { attrs: { ...snap.attrs } } : {}),
     __dwhRowId: rowId,
@@ -144,7 +142,6 @@ function baselineFromOriginal(
     return {
       fromParts: [...fromPartsForInsert],
       existed: false,
-      to: "",
       ...(outputColumns.length ? { outputs: outputsMap([]) } : {}),
       attrs: Object.fromEntries(editable.map((c) => [c, null])),
     };
@@ -152,7 +149,6 @@ function baselineFromOriginal(
   return {
     fromParts: [...original.fromParts],
     existed: true,
-    to: original.outputs[0] ?? original.to,
     ...(outputColumns.length ? { outputs: outputsMap(original.outputs) } : {}),
     attrs: Object.fromEntries(
       editable.map((c) => [c, original.attrs[c] ?? null]),
@@ -507,9 +503,7 @@ export class KeyMapEditStore {
       if (!validKey(draftParts) || !outputsFilled(edit.draft.outputs)) continue;
 
       const draftEntry: KeyMapEntry = {
-        from: draftParts[0]!,
         from_parts: draftParts,
-        to: edit.draft.outputs[0]!,
         output_values: [...edit.draft.outputs],
         ...(Object.keys(edit.draft.attrs).length
           ? { attrs: { ...edit.draft.attrs } }
@@ -547,9 +541,6 @@ export class KeyMapEditStore {
 
     return {
       upserts,
-      deletedFroms: deletedFromParts
-        .filter((p) => p.length === 1)
-        .map((p) => p[0]!),
       deletedFromParts,
       baselines,
     };

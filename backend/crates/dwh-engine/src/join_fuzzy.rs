@@ -956,8 +956,8 @@ fn summarize_lineage(steps: &[TransformationStep]) -> String {
             TransformationStep::NormalizeKey { columns, ops } => {
                 format!("NormalizeKey({} {:?})", columns.join(","), ops)
             }
-            TransformationStep::ApplyKeyMap { column, map_id, .. } => {
-                format!("ApplyKeyMap({column}←{map_id})")
+            TransformationStep::ApplyKeyMap { columns, map_id, .. } => {
+                format!("ApplyKeyMap({}←{map_id})", columns.join(","))
             }
         })
         .collect();
@@ -1107,16 +1107,16 @@ fn collect_alias_examples(workspace: &Workspace) -> Vec<FuzzyAliasExample> {
     let mut out = Vec::new();
     for map in &workspace.key_maps {
         for entry in &map.entries {
-            let from = entry.from.trim();
-            let to = entry.to.trim();
-            if from.is_empty() || to.is_empty() {
+            let from = entry.from_parts.join("\0");
+            let to = entry.primary_to();
+            if from.trim().is_empty() || to.trim().is_empty() {
                 continue;
             }
             out.push(FuzzyAliasExample {
                 map_id: map.id.clone().into(),
                 map_name: map.name.clone(),
-                from: truncate_chars(from, CONTEXT_VALUE_CHARS),
-                to: truncate_chars(to, CONTEXT_VALUE_CHARS),
+                from: truncate_chars(&from, CONTEXT_VALUE_CHARS),
+                to: truncate_chars(&to, CONTEXT_VALUE_CHARS),
             });
             if out.len() >= CONTEXT_MAP_ENTRIES {
                 return out;

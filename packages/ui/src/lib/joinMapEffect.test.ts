@@ -56,12 +56,12 @@ function baseWs(over: Partial<Workspace> = {}): Workspace {
         id: "map_co",
         name: "Companies",
         entries: [
-          { from: "Cocacola", to: "Danone" },
-          { from: "Pepsi", to: "PEP" },
+          { from_parts: ["Cocacola"], output_values: ["Danone"] },
+          { from_parts: ["Pepsi"], output_values: ["PEP"] },
         ],
         storage: { kind: "seed" },
-        from_column: "from",
-        to_column: "to",
+        from_columns: ["from"],
+        output_columns: ["to"],
       },
     ],
     ...over,
@@ -83,7 +83,7 @@ function baseWs(over: Partial<Workspace> = {}): Workspace {
     { type: "FromQuery", payload: { query_id: "sales_daily" } },
     {
       type: "ApplyKeyMap",
-      payload: { column: "company", map_id: "map_co", entries: [] },
+      payload: { columns: ["company"], map_id: "map_co", entries: [] },
     },
     {
       type: "Join",
@@ -118,7 +118,7 @@ function baseWs(over: Partial<Workspace> = {}): Workspace {
   );
   assert(keys.has("Cocacola") && keys.has("Pepsi"), "sample labels");
   assert(
-    mapEntryFromLabel({ from: "A", from_parts: ["A", "B"] }) === "A · B",
+    mapEntryFromLabel({ from_parts: ["A", "B"] }) === "A · B",
     "composite label",
   );
 }

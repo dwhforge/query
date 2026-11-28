@@ -3,26 +3,19 @@
 /**
  * One From→outputs alias row. Unique by trimmed From **tuple** within a [`KeyMapDef`].
  * Optional `attrs` hold whitelisted extra columns for Postgres source maps ([ADR-0022](../../../docs/adr/0022-keymap-postgres-live-bind.md)).
+ *
+ * Canonical tuple fields only. Historical `from`/`to` scalars live in
+ * [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
  */
 export type KeyMapEntry = { 
 /**
- * Legacy arity-1 From — **read-only for pre-v6 files** (ADR-0056 / format v6).
- * Never written after canonicalize; canonical SoT is `from_parts`.
+ * From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
  */
-from?: string, 
+from_parts: Array<string>, 
 /**
- * Canonical From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
+ * Output values aligned to [`KeyMapDef::output_columns`] ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
  */
-from_parts?: Array<string>, 
-/**
- * Legacy single To — **read-only for pre-v6 files**. Canonical SoT is `output_values`
- * ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
- */
-to?: string, 
-/**
- * Canonical output values aligned to [`KeyMapDef::output_columns`].
- */
-output_values?: Array<string>, 
+output_values: Array<string>, 
 /**
  * Extra editable column values (keys ⊆ `KeyMapDef.editable_columns`). Ignored by ApplyKeyMap join.
  */

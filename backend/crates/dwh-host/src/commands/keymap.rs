@@ -6,8 +6,8 @@ use dwh_engine::{
     write_key_map_with_delta as run_write_key_map_with_delta, DbSession, KeyMapDirtyDelta,
     KeyMapReadQuery, KeyMapReadResult, KeyMapWriteResult,
 };
-use dwh_pipeline::pg_import::import_write_refusal;
-use dwh_pipeline::KeyMapDef;
+use dwh_pipeline::pg_import::source_write_import_refusal;
+use dwh_pipeline::{KeyMapDef, KeyMapStorage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -56,8 +56,12 @@ fn map_keymap_engine_err(e: String) -> RpcError {
 }
 
 pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcError> {
-    if let Some(reason) = import_write_refusal(args.import_registry.as_ref(), &args.key_map.id) {
-        return Err(HostError::validation(reason).into());
+    if matches!(args.key_map.storage, KeyMapStorage::Source { .. }) {
+        if let Some(reason) =
+            source_write_import_refusal(args.import_registry.as_ref(), &args.key_map.id)
+        {
+            return Err(HostError::validation(reason).into());
+        }
     }
     let out: KeyMapWriteResult = run_write_key_map_with_delta(
         db,
@@ -161,6 +165,22 @@ mod tests {
         )
         .expect_err("broken");
         assert!(broken.message().contains("broken import binding"), "{}", broken.message());
+    }
+
+    #[test]
+    fn omitted_import_registry_refuses_source_write() {
+        let db = DbSession::new().expect("duckdb");
+        let mut a = args(
+            "postgresql://refused.invalid/db",
+            registry(true, "confirmed"),
+        );
+        a.import_registry = None;
+        let err = write_key_map(&db, a).expect_err("missing registry");
+        assert!(
+            err.message().contains("import_registry is required"),
+            "{}",
+            err.message()
+        );
     }
 
     #[test]

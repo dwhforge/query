@@ -1,6 +1,7 @@
 /**
  * ADR-0040 / ADR-0056 Z2 — PgImport wire types from generated contracts.
- * `importWriteRefusal` / `writeBackBlock` are messaging helpers (migration debt:
+ * `importWriteRefusal` / `writeBackBlock` are **messaging-only** helpers (migration debt:
+ * Host `source_write_import_refusal` is the write gate; UI text may differ).
  * Host must remain authoritative for write refusal — X-009).
  */
 import type {

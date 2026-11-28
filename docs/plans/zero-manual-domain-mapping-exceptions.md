@@ -195,6 +195,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Alternative | Rely on Host errors; delete sole-authority UI checks |
 | Recommendation | **MOVE DOMAIN OPERATION TO RUST** (+ demote UI) |
 | Acceptance | CLI/raw RPC cannot bypass; UI tests expect Host refusal |
+| Phase 1a status | **PARTIAL** — Host `source_write_import_refusal` requires registry on Source writes; `KeyMapDef::validate` + SCD live overlap under advisory lock on dirty-delta. UI `importWriteRefusal` / `validateKeyMapEntries` messaging/draft only. Residual: client still supplies registry (stateless Host); seed-name / SCD ms-vs-s draft parity (F5/F7) open |
 
 ### X-010 — Bridge preview without toWire
 
@@ -302,6 +303,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Semantic difference | Mirrors Rust soft-migrate / effective-column helpers |
 | Recommendation | **DOCUMENT** now; **ELIMINATE** after Host/document always returns normalized shapes (post–Phase 1a edge) |
 | Acceptance | No dual IR; helpers shrink as Rust load guarantees stabilize |
+| Phase 1a status | **PARTIAL** — format v6 canonicalize collapses dual fields on load; TS `*Eff` kept as thin legacy fallback + F6 `outputColumnsEff` parity; delete when all call sites use canonical fields only |
 
 ---
 

@@ -634,7 +634,12 @@ pub fn diagnosis_notes(
     notes
 }
 
-/// Warehouse write gate for an imported relation. `None` means this map is not import-governed.
+/// Warehouse write gate for an imported relation.
+///
+/// - `None` registry: caller must not use this for Source warehouse writes —
+///   use [`source_write_import_refusal`] so omission cannot bypass the gate.
+/// - Present registry with no matching relation: map is not import-governed.
+/// - Matching relation: refuse broken / non-write-back bindings.
 pub fn import_write_refusal(registry: Option<&PgImportRegistry>, map_id: &str) -> Option<String> {
     let reg = registry?;
     let rec = reg
@@ -648,6 +653,21 @@ pub fn import_write_refusal(registry: Option<&PgImportRegistry>, map_id: &str) -
         return Some("import write-back is not allowed for this relation".into());
     }
     None
+}
+
+/// Source-storage warehouse write gate: registry is required on the wire so
+/// omitting it cannot authorize an import-bound map (Phase 1a / F3).
+/// Empty registry (`relations: []`) means no import-governed maps — writes allowed.
+pub fn source_write_import_refusal(
+    registry: Option<&PgImportRegistry>,
+    map_id: &str,
+) -> Option<String> {
+    match registry {
+        None => Some(
+            "import_registry is required for source KeyMap warehouse writes".into(),
+        ),
+        Some(reg) => import_write_refusal(Some(reg), map_id),
+    }
 }
 
 fn canon_unique_sets(sets: &[Vec<String>]) -> Vec<Vec<String>> {
@@ -2177,6 +2197,21 @@ mod tests {
         fresh.update_ok = false;
         let err = metadata_matches(&plan, &[fresh]).unwrap_err();
         assert!(err.contains("privileges"), "{err}");
+    }
+
+    #[test]
+    fn source_write_refuses_omitted_registry() {
+        assert!(source_write_import_refusal(None, "km1")
+            .unwrap()
+            .contains("import_registry is required"));
+        let empty = PgImportRegistry {
+            prefixes: vec![],
+            rule_schemas: vec![],
+            relations: vec![],
+            working_queries: vec![],
+            applied_tokens: vec![],
+        };
+        assert!(source_write_import_refusal(Some(&empty), "km1").is_none());
     }
 
     #[test]

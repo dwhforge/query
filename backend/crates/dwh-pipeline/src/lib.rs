@@ -80,9 +80,9 @@ pub use export_manifest::{
 };
 pub use export_tree::{list_export_tree, ExportResult};
 pub use model::{
-    apply_keymap_columns, apply_keymap_output_bindings, ApplyKeyMapOutputBinding, JoinType,
-    KeyMapAuthoringContext, KeyMapDef, KeyMapEntry, KeyMapStorage, KeyMapTimeMode, NormalizeOp,
-    ObjectKind, ObjectTarget, QueryDef, TransformationStep, Workspace,
+    apply_keymap_columns, apply_keymap_output_bindings, parse_scd_bound, ApplyKeyMapOutputBinding,
+    JoinType, KeyMapAuthoringContext, KeyMapDef, KeyMapEntry, KeyMapStorage, KeyMapTimeMode,
+    NormalizeOp, ObjectKind, ObjectTarget, QueryDef, TransformationStep, Workspace,
 };
 pub use project::{ConnectionBinding, ProjectReference};
 pub use references::{
@@ -103,7 +103,8 @@ pub use mapping_check::{
 };
 pub use pg_import::{
     adopt_fresh_write_metadata, commit_pg_import, diagnosis_notes, import_fingerprint,
-    import_write_refusal, metadata_matches, assert_read_only_catalog_sql,
+    import_write_refusal, source_write_import_refusal, metadata_matches,
+    assert_read_only_catalog_sql,
     columns_catalog_sql, constraints_catalog_sql, diagnose_mapping_sql, foreign_keys_catalog_sql,
     relations_catalog_sql, viewdef_catalog_sql, ConfirmedBinding, FkSuggestion, ImportColumn,
     ImportTimeMode, JoinEquality, MappingDecision, MappingKeyDiagnosis, PgImportOutcome,

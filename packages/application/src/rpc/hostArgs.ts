@@ -31,7 +31,8 @@ export function keyMapWhArgs(input: {
     connectionString: input.connectionString,
     expectedContentHash: input.expectedContentHash ?? undefined,
     delta: input.delta ?? undefined,
-    importRegistry: input.importRegistry ?? undefined,
+    // Host refuses omitted registry on Source writes; empty = not import-governed.
+    importRegistry: input.importRegistry ?? { prefixes: [], relations: [] },
     limit: input.limit,
     offset: input.offset,
     fromPrefix: input.fromPrefix,

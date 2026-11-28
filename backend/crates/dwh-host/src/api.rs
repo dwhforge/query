@@ -2232,7 +2232,10 @@ impl HostState {
                     .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
                 let map = a.workspace.key_maps.iter().find(|m| m.id == a.key_map_id)
                     .ok_or("Source Mapping no longer exists in the project workspace")?;
-                if let Some(reason) = dwh_pipeline::pg_import::import_write_refusal(a.import_registry.as_ref(), &map.id) {
+                if let Some(reason) = dwh_pipeline::pg_import::source_write_import_refusal(
+                    a.import_registry.as_ref(),
+                    &map.id,
+                ) {
                     return Err(HostError::validation(reason).into());
                 }
                 serde_json::to_value(publish_confirmed_source(&db, &a.run_id, map,

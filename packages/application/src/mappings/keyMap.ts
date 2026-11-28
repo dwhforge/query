@@ -15,27 +15,45 @@ import { slugify, targetKey } from "../models/pipeline";
 export type ApplySide = "left" | "right" | "both";
 
 
-/** Effective From column names on the map relation (ADR-0024). */
+/**
+ * Effective From column names (ADR-0024).
+ * After format v6, documents are canonical (`from_columns`); legacy scalars remain
+ * only for IPC/tests that bypassed Project load. Not a write-authority surface —
+ * Host `KeyMapDef::from_columns_eff` / `validate` own mutation gates.
+ */
 export function fromColumnsEff(map: KeyMapDef): string[] {
   if (map.from_columns?.length) return map.from_columns;
   const one = (map.from_column ?? "from").trim() || "from";
   return [one];
 }
 
-/** Effective output column names on the map relation (ADR-0037). */
+/**
+ * Effective output column names (ADR-0037).
+ * Mirrors Rust `output_columns_eff` including the stale `["to"]` default vs
+ * `to_column` rule (Phase 1a F6). Draft/UI convenience only.
+ */
 export function outputColumnsEff(map: KeyMapDef): string[] {
-  if (map.output_columns?.length) return map.output_columns;
+  if (map.output_columns?.length) {
+    const onlyDefaultTo =
+      map.output_columns.length === 1 &&
+      map.output_columns[0]!.toLowerCase() === "to";
+    const to = (map.to_column ?? "").trim();
+    if (onlyDefaultTo && to && to.toLowerCase() !== "to") {
+      return [to];
+    }
+    return map.output_columns;
+  }
   const one = (map.to_column ?? "to").trim() || "to";
   return [one];
 }
 
-/** Effective From parts on an entry (ADR-0024). */
+/** Effective From parts (ADR-0024). Prefer `from_parts` after v6 canonicalize. */
 export function fromPartsEff(e: KeyMapEntry): string[] {
   if (e.from_parts?.length) return e.from_parts;
   return e.from?.trim() ? [e.from] : [];
 }
 
-/** Effective output values on an entry (ADR-0037). */
+/** Effective output values (ADR-0037). Prefer `output_values` after v6 canonicalize. */
 export function outputValuesEff(e: KeyMapEntry): string[] {
   if (e.output_values?.length) return e.output_values;
   if (e.to != null && e.to !== "") return [e.to];
@@ -410,7 +428,12 @@ export type ValidateKeyMapOpts = {
 export { parseScdBound, parseScdBoundDetailed } from "./scdBound";
 import { parseScdBound } from "./scdBound";
 
-/** Trim From parts; reject empty to / duplicate tuples (ADR-0024 / ADR-0028). */
+/**
+ * Draft-editor soft validation (trim / empty / duplicate / range-SCD overlap).
+ * Not authoritative for warehouse writes — Host `KeyMapDef::validate` + SCD
+ * overlap under advisory lock refuse invalid Source mutations. Keep for
+ * keystroke UX only; do not treat as a Save gate (Phase 1a).
+ */
 export function validateKeyMapEntries(
   entries: KeyMapEntry[],
   arity = 1,

@@ -3,7 +3,9 @@
 use crate::key_map_delta::{validate_mapping_delta, ValidatedMappingDelta};
 use crate::postgres_catalog::{ensure_pg_attached, ensure_pg_attached_rw};
 use crate::session::DbSession;
-use dwh_pipeline::{escape_sql_string, quote_ident, KeyMapDef, KeyMapEntry, KeyMapStorage};
+use dwh_pipeline::{
+    escape_sql_string, parse_scd_bound, quote_ident, KeyMapDef, KeyMapEntry, KeyMapStorage,
+};
 use duckdb::params;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -100,6 +102,208 @@ fn advisory_lock_key(schema: &str, table: &str) -> i64 {
     b".".hash(&mut h);
     table.hash(&mut h);
     h.finish() as i64
+}
+
+/// After deletes under advisory lock: refuse upserts whose SCD intervals overlap
+/// remaining warehouse rows for the same From tuple (affected-key query only).
+/// Range SCD allows multiple live versions per From — read all of them.
+fn refuse_scd_overlap_with_live_rows(
+    conn: &duckdb::Connection,
+    alias: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    valid_from_col: &str,
+    valid_to_col: &str,
+    upserts: &[KeyMapEntry],
+) -> Result<(), String> {
+    if upserts.is_empty() {
+        return Ok(());
+    }
+    let arity = from_columns.len();
+    let mut by_key: BTreeMap<String, Vec<(i64, Option<i64>)>> = BTreeMap::new();
+    let mut keys: Vec<Vec<String>> = Vec::new();
+    for e in upserts {
+        let parts = e.from_parts_eff();
+        if parts.len() != arity {
+            continue;
+        }
+        let vf_raw = e
+            .attrs
+            .get(valid_from_col)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                format!("refused: range SCD requires {valid_from_col} for from {parts:?}")
+            })?;
+        let vf = parse_scd_bound(&vf_raw).map_err(|err| {
+            format!("refused: invalid {valid_from_col} '{vf_raw}' for from {parts:?}: {err}")
+        })?;
+        let vt_raw = e
+            .attrs
+            .get(valid_to_col)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let vt = match &vt_raw {
+            None => None,
+            Some(end) => Some(parse_scd_bound(end).map_err(|err| {
+                format!("refused: invalid {valid_to_col} '{end}' for from {parts:?}: {err}")
+            })?),
+        };
+        if let Some(end) = vt {
+            if end <= vf {
+                return Err(format!(
+                    "refused: {valid_to_col} must be > {valid_from_col} for from {parts:?}"
+                ));
+            }
+        }
+        let key = baseline_tuple_key(&parts);
+        by_key.entry(key).or_default().push((vf, vt));
+        keys.push(parts);
+    }
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let live = read_scd_intervals_batch_on_conn(
+        conn,
+        alias,
+        schema,
+        table,
+        from_columns,
+        valid_from_col,
+        valid_to_col,
+        &keys,
+    )?;
+    for (key, mut proposed) in by_key {
+        if let Some(existing) = live.get(&key) {
+            proposed.extend(existing.iter().copied());
+        }
+        proposed.sort_by(|a, b| a.0.cmp(&b.0));
+        refuse_sorted_interval_overlap(&key, &proposed)?;
+    }
+    Ok(())
+}
+
+fn refuse_sorted_interval_overlap(
+    key: &str,
+    ivals: &[(i64, Option<i64>)],
+) -> Result<(), String> {
+    for w in ivals.windows(2) {
+        let (a_from, a_to) = w[0];
+        let (b_from, _) = w[1];
+        let a_end = a_to.unwrap_or(i64::MAX);
+        // Half-open [from,to): overlap if a_from < b_end && b_from < a_end
+        if a_from < i64::MAX && b_from < a_end {
+            return Err(format!(
+                "refused: overlapping SCD ranges for from key {key:?} (epochs {a_from}..{a_end} vs {b_from}..)"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// All SCD intervals for the given From keys (multi-version; not collapsed to one row).
+fn read_scd_intervals_batch_on_conn(
+    conn: &duckdb::Connection,
+    alias: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    valid_from_col: &str,
+    valid_to_col: &str,
+    tuples: &[Vec<String>],
+) -> Result<HashMap<String, Vec<(i64, Option<i64>)>>, String> {
+    let mut out: HashMap<String, Vec<(i64, Option<i64>)>> = HashMap::new();
+    if tuples.is_empty() {
+        return Ok(out);
+    }
+    let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
+    let rel = format!(
+        "{alias}.{}.{}",
+        quote_ident(schema),
+        quote_ident(table)
+    );
+    let n_from = from_columns.len();
+    let mut select_cols: Vec<String> = q_froms
+        .iter()
+        .map(|q| format!("CAST({q} AS VARCHAR)"))
+        .collect();
+    select_cols.push(format!("CAST({} AS VARCHAR)", quote_ident(valid_from_col)));
+    select_cols.push(format!("CAST({} AS VARCHAR)", quote_ident(valid_to_col)));
+    const CHUNK: usize = 2_000;
+    for chunk in tuples.chunks(CHUNK) {
+        let cast_tuple: String = q_froms
+            .iter()
+            .map(|q| format!("CAST({q} AS VARCHAR)"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pred = if n_from == 1 {
+            let list = chunk
+                .iter()
+                .map(|p| {
+                    format!(
+                        "'{}'",
+                        escape_sql_string(p.first().map(|s| s.as_str()).unwrap_or(""))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{cast_tuple} IN ({list})")
+        } else {
+            let values: String = chunk
+                .iter()
+                .map(|parts| {
+                    let cells: String = parts
+                        .iter()
+                        .map(|p| format!("'{}'", escape_sql_string(p)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("({cells})")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("({cast_tuple}) IN ({values})")
+        };
+        let sql = format!(
+            "SELECT {} FROM {rel} WHERE {pred}",
+            select_cols.join(", ")
+        );
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("SCD interval batch read {schema}.{table}: {e}"))?;
+        let mut rows = stmt.query(params![]).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let mut parts = Vec::with_capacity(n_from);
+            for i in 0..n_from {
+                parts.push(row.get::<_, String>(i).map_err(|e| e.to_string())?);
+            }
+            let vf_raw = row
+                .get::<_, String>(n_from)
+                .map_err(|e| e.to_string())?;
+            let vt_raw = row.get::<_, String>(n_from + 1).unwrap_or_default();
+            if vf_raw.trim().is_empty() {
+                continue;
+            }
+            let vf = parse_scd_bound(&vf_raw).map_err(|err| {
+                format!(
+                    "refused: live {valid_from_col} '{vf_raw}' for from {parts:?}: {err}"
+                )
+            })?;
+            let vt = if vt_raw.trim().is_empty() {
+                None
+            } else {
+                Some(parse_scd_bound(&vt_raw).map_err(|err| {
+                    format!(
+                        "refused: live {valid_to_col} '{vt_raw}' for from {parts:?}: {err}"
+                    )
+                })?)
+            };
+            out.entry(baseline_tuple_key(&parts))
+                .or_default()
+                .push((vf, vt));
+        }
+    }
+    Ok(out)
 }
 
 fn validate_entries(entries: &[KeyMapEntry], output_arity: usize) -> Result<(), String> {
@@ -666,6 +870,32 @@ pub fn write_key_map_delta_to_postgres(
     delta: &KeyMapDirtyDelta,
     expected_content_hash: Option<&str>,
 ) -> Result<KeyMapWriteResult, String> {
+    write_key_map_delta_to_postgres_ex(
+        db,
+        connection_string,
+        schema,
+        table,
+        from_columns,
+        output_columns,
+        editable,
+        delta,
+        expected_content_hash,
+        None,
+    )
+}
+
+fn write_key_map_delta_to_postgres_ex(
+    db: &DbSession,
+    connection_string: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+    delta: &KeyMapDirtyDelta,
+    expected_content_hash: Option<&str>,
+    range_scd: Option<(String, String)>,
+) -> Result<KeyMapWriteResult, String> {
     let schema = schema.trim();
     let table = table.trim();
     let from_columns: Vec<String> = from_columns
@@ -701,6 +931,7 @@ pub fn write_key_map_delta_to_postgres(
         editable,
         &validated,
         expected_content_hash,
+        range_scd,
     )
 }
 
@@ -714,6 +945,7 @@ fn apply_validated_delta_to_postgres(
     editable: &[String],
     delta: &ValidatedMappingDelta,
     expected_content_hash: Option<&str>,
+    range_scd: Option<(String, String)>,
 ) -> Result<KeyMapWriteResult, String> {
     db.ensure_postgres()?;
     let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
@@ -845,6 +1077,18 @@ fn apply_validated_delta_to_postgres(
             }
 
             if !delta.upserts().is_empty() {
+                if let Some((ref vf, ref vt)) = range_scd {
+                    refuse_scd_overlap_with_live_rows(
+                        conn,
+                        &alias,
+                        schema,
+                        table,
+                        from_columns,
+                        vf,
+                        vt,
+                        delta.upserts(),
+                    )?;
+                }
                 let vcols = values_alias_cols(arity, out_n, &editable);
                 let values = delta
                     .upserts()
@@ -1107,21 +1351,34 @@ pub fn write_key_map_with_delta(
     delta: Option<&KeyMapDirtyDelta>,
     expected_content_hash: Option<&str>,
 ) -> Result<KeyMapWriteResult, String> {
+    // Definition validation always (storage/columns/time_mode). Entry body:
+    // full write uses map.entries; dirty-delta validates upserts as the resulting
+    // submitted set (warehouse overlap checked under advisory lock below).
+    map.validate()?;
+    if let Some(d) = delta {
+        let mut probe = map.clone();
+        probe.entries = d.upserts.clone();
+        probe.validate()?;
+    }
     match &map.storage {
         KeyMapStorage::Source { source, table, .. } => {
             let from_cols = map.from_columns_eff();
             let out_cols = map.output_columns_eff();
+            let editable = map.stewardship_columns();
             if let Some(d) = delta {
-                write_key_map_delta_to_postgres(
+                write_key_map_delta_to_postgres_ex(
                     db,
                     connection_string,
                     source,
                     table,
                     &from_cols,
                     &out_cols,
-                    &map.editable_columns,
+                    &editable,
                     d,
                     expected_content_hash,
+                    map.is_range_scd().then(|| {
+                        (map.valid_from_col_eff(), map.valid_to_col_eff())
+                    }),
                 )
             } else {
                 write_key_map_to_postgres_ex(
@@ -1131,7 +1388,7 @@ pub fn write_key_map_with_delta(
                     table,
                     &from_cols,
                     &out_cols,
-                    &map.editable_columns,
+                    &editable,
                     &map.entries,
                     expected_content_hash,
                 )
@@ -1465,6 +1722,22 @@ mod tests {
             sql_cast_expr("v.to_val", "boolean"),
             "CAST(NULLIF(v.to_val, '') AS boolean)"
         );
+    }
+
+    #[test]
+    fn scd_adjacent_half_open_touching_ok_overlap_refused() {
+        // [2020,2021) then [2021,∞) — touching, no overlap
+        let ok = vec![
+            (parse_scd_bound("2020-01-01").unwrap(), Some(parse_scd_bound("2021-01-01").unwrap())),
+            (parse_scd_bound("2021-01-01").unwrap(), None),
+        ];
+        refuse_sorted_interval_overlap("s1", &ok).expect("touching");
+        let bad = vec![
+            (parse_scd_bound("2020-01-01").unwrap(), Some(parse_scd_bound("2021-06-01").unwrap())),
+            (parse_scd_bound("2021-01-01").unwrap(), None),
+        ];
+        let err = refuse_sorted_interval_overlap("s1", &bad).expect_err("overlap");
+        assert!(err.contains("overlapping SCD"), "{err}");
     }
 
     #[test]

@@ -54,14 +54,17 @@ pub enum MappingCheckProjection {
         /// Full row-axis columns (From/ON tuple when composite; includes date parts).
         #[serde(default)]
         #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
         left_attrs: Vec<String>,
         /// Full column-axis columns (usually one right-side label).
         #[serde(default)]
         #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
         right_attrs: Vec<String>,
         /// Inspect grain columns (typically aligns with left_attrs or Join left_on).
         #[serde(default)]
         #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
         sample_columns: Vec<String>,
     },
 }

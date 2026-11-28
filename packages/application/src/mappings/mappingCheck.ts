@@ -709,26 +709,38 @@ export const CHECK_ATTRS_GROUP_BUDGET = 40;
 export const CHECK_LEFT_QUERY_ID = "__check_left__";
 export const CHECK_SUMMARY_QUERY_ID = "__check_summary__";
 
+/** Attrs projection after singular↔array soft-migrate (arrays always present). */
+export type NormalizedMappingCheckAttrs = {
+  kind: "attrs";
+  host_query_id: string;
+  left_attr: string;
+  right_attr: string;
+  sample_column: string;
+  left_attrs: string[];
+  right_attrs: string[];
+  sample_columns: string[];
+};
+
 /** Soft-migrate singular left_attr ↔ left_attrs[] (ADR-0035). */
 export function normalizeAttrsProjection(
   projection: MappingCheckProjection,
-): MappingCheckProjection {
+): Extract<MappingCheckProjection, { kind: "lab_v1" }> | NormalizedMappingCheckAttrs {
   if (projection.kind !== "attrs") return projection;
   const left_attrs =
-    projection.left_attrs?.length > 0
-      ? projection.left_attrs
+    (projection.left_attrs?.length ?? 0) > 0
+      ? [...projection.left_attrs!]
       : projection.left_attr
         ? [projection.left_attr]
         : [];
   const right_attrs =
-    projection.right_attrs?.length > 0
-      ? projection.right_attrs
+    (projection.right_attrs?.length ?? 0) > 0
+      ? [...projection.right_attrs!]
       : projection.right_attr
         ? [projection.right_attr]
         : [];
   const sample_columns =
-    projection.sample_columns?.length > 0
-      ? projection.sample_columns
+    (projection.sample_columns?.length ?? 0) > 0
+      ? [...projection.sample_columns!]
       : projection.sample_column
         ? [projection.sample_column]
         : [...left_attrs];

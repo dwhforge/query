@@ -6,7 +6,7 @@
 
 use super::types::{
     MatchingCandidate, MatchingDecision, MatchingDecisionKind, MatchingPlan, MatchingProposal,
-    MatchingProposalState,
+    MatchingProposalState, MatchingProvenance,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -25,6 +25,8 @@ pub enum MatchingValidateError {
     OutputsNotFromSingleCandidate,
     DecisionRequiresCandidate,
     ProposalNotSelectable,
+    /// Demo / fixture provenance cannot materialize Mapping writes.
+    DemoEvidenceRefused,
     WritePolicyRefused(String),
 }
 
@@ -43,6 +45,7 @@ impl MatchingValidateError {
             Self::OutputsNotFromSingleCandidate => "outputs_not_from_single_candidate",
             Self::DecisionRequiresCandidate => "decision_requires_candidate",
             Self::ProposalNotSelectable => "proposal_not_selectable",
+            Self::DemoEvidenceRefused => "demo_evidence_refused",
             Self::WritePolicyRefused(_) => "write_policy_refused",
         }
     }
@@ -176,15 +179,18 @@ pub fn accept_draft_decision(
             if !allowed {
                 return Err(MatchingValidateError::TargetNotInAllowlist);
             }
-            if cand.evidence_revision != proposal.evidence_revision
-                && decision.kind == MatchingDecisionKind::ConfirmProposed
-            {
-                // Confirming proposed uses proposal evidence stamp.
-                if proposal.state == MatchingProposalState::Stale {
-                    return Err(MatchingValidateError::StaleEvidence);
-                }
+            // Demo / fixture evidence is observational only — refuse materialization
+            // regardless of caller writeAllowed (Host enforces, not UI refusal alone).
+            if matches!(proposal.provenance, MatchingProvenance::Fixture) {
+                return Err(MatchingValidateError::DemoEvidenceRefused);
             }
+            // Stale ledger state always refuses materialization.
             if proposal.state == MatchingProposalState::Stale {
+                return Err(MatchingValidateError::StaleEvidence);
+            }
+            // Proposed and alternative candidates share the proposal evidence stamp;
+            // a mismatched candidate evidence_revision means the run/evidence moved.
+            if cand.evidence_revision != proposal.evidence_revision {
                 return Err(MatchingValidateError::StaleEvidence);
             }
             if matches!(
@@ -455,5 +461,163 @@ mod forged_payload_tests {
             },
         );
         assert!(ok.is_ok());
+    }
+
+    fn proposal(
+        state: MatchingProposalState,
+        provenance: MatchingProvenance,
+        evidence: u64,
+        proposed: &str,
+        alts: Vec<&str>,
+    ) -> MatchingProposal {
+        MatchingProposal {
+            proposal_id: "p1".into(),
+            session_id: "s1".into(),
+            map_key: vec!["a1".into(), "Europe".into()],
+            affected_source_rows: 1,
+            proposed_candidate_id: Some(proposed.into()),
+            alternative_candidate_ids: alts.into_iter().map(str::to_string).collect(),
+            state,
+            provenance,
+            semantic_plan_revision: 3,
+            evidence_revision: evidence,
+            search_incomplete: false,
+        }
+    }
+
+    #[test]
+    fn refuses_fixture_provenance_even_when_write_would_be_allowed() {
+        let p = plan();
+        let reg = registry(vec![cand("s1", "c1", "1", "1")]);
+        let mut proposals = HashMap::new();
+        proposals.insert(
+            "p1".into(),
+            proposal(MatchingProposalState::Proposed, MatchingProvenance::Fixture, 1, "c1", vec![]),
+        );
+        let err = accept_draft_decision(
+            &p,
+            "s1",
+            &proposals,
+            &reg,
+            &MatchingDecision {
+                map_key: vec!["a1".into(), "Europe".into()],
+                kind: MatchingDecisionKind::ConfirmProposed,
+                candidate_id: Some("c1".into()),
+                proposal_id: "p1".into(),
+                expected_semantic_revision: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, MatchingValidateError::DemoEvidenceRefused);
+    }
+
+    #[test]
+    fn refuses_stale_proposal_state() {
+        let p = plan();
+        let reg = registry(vec![cand("s1", "c1", "1", "1")]);
+        let mut proposals = HashMap::new();
+        proposals.insert(
+            "p1".into(),
+            proposal(MatchingProposalState::Stale, MatchingProvenance::Fuzzy, 1, "c1", vec![]),
+        );
+        let err = accept_draft_decision(
+            &p,
+            "s1",
+            &proposals,
+            &reg,
+            &MatchingDecision {
+                map_key: vec!["a1".into(), "Europe".into()],
+                kind: MatchingDecisionKind::ConfirmProposed,
+                candidate_id: Some("c1".into()),
+                proposal_id: "p1".into(),
+                expected_semantic_revision: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, MatchingValidateError::StaleEvidence);
+    }
+
+    #[test]
+    fn refuses_evidence_revision_mismatch_on_confirm_proposed() {
+        let p = plan();
+        let mut c = cand("s1", "c1", "1", "1");
+        c.evidence_revision = 9;
+        let reg = registry(vec![c]);
+        let mut proposals = HashMap::new();
+        proposals.insert(
+            "p1".into(),
+            proposal(MatchingProposalState::Proposed, MatchingProvenance::Fuzzy, 1, "c1", vec![]),
+        );
+        let err = accept_draft_decision(
+            &p,
+            "s1",
+            &proposals,
+            &reg,
+            &MatchingDecision {
+                map_key: vec!["a1".into(), "Europe".into()],
+                kind: MatchingDecisionKind::ConfirmProposed,
+                candidate_id: Some("c1".into()),
+                proposal_id: "p1".into(),
+                expected_semantic_revision: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, MatchingValidateError::StaleEvidence);
+    }
+
+    #[test]
+    fn refuses_evidence_revision_mismatch_on_choose_alternative() {
+        let p = plan();
+        let mut c2 = cand("s1", "c2", "2", "2");
+        c2.evidence_revision = 7;
+        let reg = registry(vec![cand("s1", "c1", "1", "1"), c2]);
+        let mut proposals = HashMap::new();
+        proposals.insert(
+            "p1".into(),
+            proposal(
+                MatchingProposalState::Ambiguous,
+                MatchingProvenance::Llm,
+                1,
+                "c1",
+                vec!["c2"],
+            ),
+        );
+        let err = accept_draft_decision(
+            &p,
+            "s1",
+            &proposals,
+            &reg,
+            &MatchingDecision {
+                map_key: vec!["a1".into(), "Europe".into()],
+                kind: MatchingDecisionKind::ChooseAlternative,
+                candidate_id: Some("c2".into()),
+                proposal_id: "p1".into(),
+                expected_semantic_revision: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, MatchingValidateError::StaleEvidence);
+    }
+
+    #[test]
+    fn refuses_forged_unknown_proposal() {
+        let p = plan();
+        let reg = registry(vec![cand("s1", "c1", "1", "1")]);
+        let proposals = HashMap::new();
+        let err = accept_draft_decision(
+            &p,
+            "s1",
+            &proposals,
+            &reg,
+            &MatchingDecision {
+                map_key: vec!["a1".into(), "Europe".into()],
+                kind: MatchingDecisionKind::ConfirmProposed,
+                candidate_id: Some("c1".into()),
+                proposal_id: "forged".into(),
+                expected_semantic_revision: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, MatchingValidateError::UnknownProposal);
     }
 }

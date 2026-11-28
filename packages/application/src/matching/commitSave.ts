@@ -6,7 +6,6 @@ import type {
   MatchingPlanCommitArgs,
   MatchingPlanCommitResult,
   MatchingProposal,
-  MatchingProvenance,
 } from "./hostTypes";
 import {
   buildFinalDiff,
@@ -15,8 +14,10 @@ import {
 import {
   requireStringTuple,
   type MatchingCandidateView,
+  type MatchingDecisionView,
   type MatchingProposalView,
   type MatchingTabSession,
+  type MatchingTuple,
 } from "./types";
 
 export type MatchingCommitResult =
@@ -30,12 +31,21 @@ export type MatchingCommitResult =
     }
   | { ok: false; reason: string; session: MatchingTabSession };
 
-/** Fixture provenance is demo/test scaffolding only — not a Rust domain enum. */
-function wireProvenance(p: MatchingProposalView["provenance"]): MatchingProvenance {
-  return p === "fixture" ? "manual" : p;
+function tupleHasNull(parts: MatchingTuple): boolean {
+  return parts.some((p) => p === null);
 }
 
-function wireProposal(sessionId: string, p: MatchingProposalView): MatchingProposal {
+/**
+ * Wire only the proposal under decision — observational nulls on unrelated
+ * proposals must not block materialization of a valid selected decision.
+ */
+function wireProposalForDecision(
+  sessionId: string,
+  p: MatchingProposalView,
+): MatchingProposal | { error: string } {
+  if (tupleHasNull(p.mapKey)) {
+    return { error: "selected_proposal_has_null_map_key" };
+  }
   return {
     proposalId: p.proposalId,
     sessionId,
@@ -44,14 +54,21 @@ function wireProposal(sessionId: string, p: MatchingProposalView): MatchingPropo
     proposedCandidateId: p.proposedCandidateId ?? undefined,
     alternativeCandidateIds: p.alternativeCandidateIds,
     state: p.state,
-    provenance: wireProvenance(p.provenance),
+    // Preserve fixture provenance — Host refuses materialization (DemoEvidenceRefused).
+    provenance: p.provenance,
     semanticPlanRevision: p.semanticPlanRevision,
     evidenceRevision: p.evidenceRevision,
     searchIncomplete: p.searchIncomplete,
   };
 }
 
-function wireCandidate(sessionId: string, c: MatchingCandidateView): MatchingCandidate {
+function wireCandidateForDecision(
+  sessionId: string,
+  c: MatchingCandidateView,
+): MatchingCandidate | { error: string } {
+  if (tupleHasNull(c.outputValues)) {
+    return { error: "selected_candidate_has_null_outputs" };
+  }
   return {
     candidateId: c.candidateId,
     sessionId,
@@ -61,9 +78,23 @@ function wireCandidate(sessionId: string, c: MatchingCandidateView): MatchingCan
   };
 }
 
+function confirmingDecisions(session: MatchingTabSession): MatchingDecisionView[] {
+  return session.decisions.filter((d) => {
+    if (d.kind !== "confirm_proposed" && d.kind !== "choose_alternative") return false;
+    if (session.proposals.find((p) => p.proposalId === d.proposalId)?.state === "saved") {
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Re-validate each draft decision on the host, plan commit, refuse partial Save.
  * Returns upserts for the App to merge into the Mapping via existing Save.
+ *
+ * Registry sent to the Host is scoped to each decision's proposal + referenced
+ * candidates so unrelated nullable observational evidence cannot block a valid
+ * selected materialization. Authoritative eligibility remains Host-side.
  */
 export async function commitMatchingSession(
   session: MatchingTabSession,
@@ -76,24 +107,48 @@ export async function commitMatchingSession(
   if (!session.plan) {
     return { ok: false, reason: "plan_missing", session };
   }
+  // Demo session never authorizes Mapping writes — Host also refuses fixture provenance.
+  if (session.executionMode === "demo") {
+    return { ok: false, reason: "demo_evidence_refused", session };
+  }
   const plan = session.plan;
-  const proposals = session.proposals.map((p) => wireProposal(session.id, p));
-  const candidates = session.candidates.map((c) => wireCandidate(session.id, c));
-
-  // Host draft-accept each confirming decision (forged-payload gate).
   const materialized = [];
-  for (const d of session.decisions) {
-    // Previously acknowledged rows are checked against live storage by persistence;
-    // Saved proposals are deliberately not selectable at the host draft gate.
-    if (session.proposals.find((p) => p.proposalId === d.proposalId)?.state === "saved") continue;
-    if (d.kind !== "confirm_proposed" && d.kind !== "choose_alternative") {
-      continue;
+  for (const d of confirmingDecisions(session)) {
+    const proposalView = session.proposals.find((p) => p.proposalId === d.proposalId);
+    if (!proposalView) {
+      return { ok: false, reason: "unknown_proposal", session };
     }
+    const wiredProposal = wireProposalForDecision(session.id, proposalView);
+    if ("error" in wiredProposal) {
+      return { ok: false, reason: wiredProposal.error, session };
+    }
+    const candidateIds = new Set<string>();
+    if (d.candidateId) candidateIds.add(d.candidateId);
+    if (proposalView.proposedCandidateId) candidateIds.add(proposalView.proposedCandidateId);
+    for (const id of proposalView.alternativeCandidateIds) candidateIds.add(id);
+
+    const candidates: MatchingCandidate[] = [];
+    for (const id of candidateIds) {
+      const view = session.candidates.find((c) => c.candidateId === id);
+      if (!view) continue;
+      // Only the decided candidate must be writable; other shortlist rows may stay
+      // observational (nullable) and are omitted from the Host registry subset.
+      if (id !== d.candidateId && tupleHasNull(view.outputValues)) continue;
+      const wired = wireCandidateForDecision(session.id, view);
+      if ("error" in wired) {
+        return { ok: false, reason: wired.error, session };
+      }
+      candidates.push(wired);
+    }
+
     try {
+      if (tupleHasNull(d.mapKey)) {
+        return { ok: false, reason: "selected_decision_has_null_map_key", session };
+      }
       const res = await gates.acceptDraft({
         sessionId: session.id,
         plan,
-        proposals,
+        proposals: [wiredProposal],
         candidates,
         decision: {
           mapKey: requireStringTuple(d.mapKey),

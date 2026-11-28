@@ -16,12 +16,12 @@ sample_column: string,
 /**
  * Full row-axis columns (From/ON tuple when composite; includes date parts).
  */
-left_attrs: Array<string>, 
+left_attrs?: Array<string>, 
 /**
  * Full column-axis columns (usually one right-side label).
  */
-right_attrs: Array<string>, 
+right_attrs?: Array<string>, 
 /**
  * Inspect grain columns (typically aligns with left_attrs or Join left_on).
  */
-sample_columns: Array<string>, };
+sample_columns?: Array<string>, };

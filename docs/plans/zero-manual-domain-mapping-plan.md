@@ -70,17 +70,19 @@ Each slice: Rust `TS` + export bin + replace handwritten `hostTypes` / bridge in
 
 ## Phase Z4 — Annotation / directional DTO polish
 
-1. Fix MappingCheck optional attrs (X-015).  
-2. Directional DTOs only where Serde in ≠ out (e.g. root_path policy) if Wire-as-document is insufficient.  
-3. Document identity allocation decision (X-014).  
+1. Fix MappingCheck optional attrs (X-015) — **done** (`Option<Vec>` ts-as).  
+2. Document `root_path` skip_serializing asymmetry (X-022) — intentional; no mapper.  
+3. Document identity allocation decision (X-014) — client mint retained; no UUID RPC.  
+4. Document ObjectTarget pinned `#[ts(type=…)]` (X-021) — matches custom Serde; no parallel DTO.  
+5. Prefer natural Rust + max generation; do not preserve legacy shapes without concrete reason.
 
 ---
 
 ## Phase Z5 — Resume domain migration (ADR-0056 Phase 1)
 
-Only after Z1 (at least) accepted:
+Only after **Z4 + [Phase 1 handoff](rust-domain-authority-phase1-handoff.md) reviewed**:
 
-- 1a KeyMap authority, 1b matching batch, etc.  
+- 1a KeyMap authority; **1b Matching domain ownership + batched commit** (not RPC-only batch); 1c graph; 1d tuple Mapping.  
 - New domain RPCs **must** ship with generated TS types from day one.  
 - No new handwritten domain models or converters.
 

@@ -94,6 +94,8 @@ pub enum MatchingProvenance {
     Llm,
     Manual,
     CarriedOver,
+    /// Offline demo / Help Lab sample rows. Never authorizes Mapping materialization.
+    Fixture,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]

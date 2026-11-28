@@ -68,13 +68,21 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
   - [x] Z3e — Dataset matching + progress/publication + draft accept / plan commit / LLM intake
   - [x] Z3f — Join prepare/diagnostics DTOs (helpers retained in joinHost.ts)
   - [x] Z3g — explain/near-miss/blame (`JoinKeySide`, `JoinKeyTuple`, Explain/Blame/NearMiss)
-  - [x] Command registry decision: keep string Host dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry; no new `HostCommand` enum). Macro-generated dispatch+TS mapped type deferred — current match already centralizes auth/lanes; DTO export closes mapping risk without rewriting routing. Optional Z4+: typed `hostOperations` methods per command (still not a parallel registry). Residual session Views classified X-016–X-020 (not untyped RPC).
-- [ ] **Z4** Annotation polish + identity allocation decision
+  - [x] Command registry: **open infrastructure task** — keep string Host dispatch; typed Args/Result via `export_ts_host`; no parallel TS registry; no dispatcher rewrite merely for typing. Macro `HostCommand`↔Args↔Result optional later.
+- [x] **Z4** Annotation polish + identity allocation + ObjectTarget/`root_path` documentation (X-014/015/021/022); Matching provenance/revision/nullable commit corrections
+  - [x] X-015 MappingCheck optional attrs
+  - [x] X-014 identity allocation decision (client mint; no UUID RPC)
+  - [x] X-021 ObjectTarget pinned TS type retained (custom Serde)
+  - [x] X-022 `root_path` skip_serializing documented
+  - [x] Matching: Fixture provenance, revision semantics, scoped nullable registries (see Phase 1 handoff)
+  - [x] Phase 1 handoff plan written — [rust-domain-authority-phase1-handoff.md](../../../docs/plans/rust-domain-authority-phase1-handoff.md)
 
-## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)
+## 2. Phase 1 — reuse existing Rust (AFTER **Z4 + Phase 1 handoff review**)
 
-- [ ] **1a** KeyMap validate/SCD/dirty-delta authority — **SUSPENDED** until Z1 acceptance
-- [ ] **1b** Batched matching accept+plan (shared registries/indexes once; plan ≠ save)
+Do **not** begin until authorized. Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.md).
+
+- [ ] **1a** KeyMap validate/SCD/dirty-delta authority
+- [ ] **1b** Matching **domain authority** + batched commit (eligibility, state, completeness, coverage, revisions, fixture refusal, FinalDiff; not RPC batch alone)
 - [ ] **1c** Authoring graph-deps + caps
 - [ ] **1d** Tuple mapping plan authority
 - [ ] Close UI sole-authority gates for migrated rules

@@ -180,16 +180,27 @@ Approve ADR first. Ask implementation agent for Phase 0 and a concrete Phase 1 s
 
 ## Matching domain boundary — Z3 residual audit (2026-11-28)
 
-Companion: [zero-manual-domain-mapping-exceptions.md](zero-manual-domain-mapping-exceptions.md) X-005 (wire CLOSED), X-006 (CLOSED), X-016–X-020.
+Companion: [exceptions](zero-manual-domain-mapping-exceptions.md) X-005/006 CLOSED, X-016–X-022; [Phase 1 handoff](rust-domain-authority-phase1-handoff.md).
 
 ### Generated wire (Z3 complete for Host DTOs)
 
-Plan/retrieve/Advanced JOIN, Dataset matching + progress/publication, draft accept / plan commit / LLM intake, Explain/NearMiss/Blame, PreviewResult/ColumnMetadata — all via `export_ts_host` + Application/bridge re-exports. `MatchingProposalState` includes `below_threshold` (aligned with Dataset row classification). Public Matching RPC surfaces no longer use structured `Record<string, unknown>` / `Promise<unknown>`.
+Plan/retrieve/Advanced JOIN, Dataset matching + progress/publication, draft accept / plan commit / LLM intake, Explain/NearMiss/Blame, PreviewResult/ColumnMetadata — via `export_ts_host`. `MatchingProposalState` includes `below_threshold`. `MatchingProvenance` includes `fixture` (Host refuses materialization). Matching RPC surfaces no longer use structured `Record`/`unknown` contracts.
 
-### Session shell residuals (classified, not untyped RPC)
+### Post-Z3 Matching ownership corrections
 
-`MatchingTabSession` + `*View` types remain TS orchestration: nullable tuples, display fields, nested RunMetrics caps, FinalDiff ≠ merge outcomes, fixture provenance (demo), mapKeyToken dual algorithm. See X-016–X-020. `adaptAdvancedSnapshot` / `buildEnrichment` retained as projection; mere `planToWire` clones eliminated/deprecated. Per-decision accept loop → Phase **1b** (not Z3).
+1. **X-019 reclassified** — adapt/enrichment/runTrial mix UI install with eligibility, proposal state, search completeness, coverage metrics, run/revision binding → Phase **1b** MOVE (not orchestration-only).
+2. **Nullable observational evidence** — `commitMatchingSession` scopes Host registries to the selected decision; unrelated nullable peers must not block valid materialization.
+3. **Provenance** — no `fixture→manual` coerce; Rust `DemoEvidenceRefused`; demo session short-circuits.
+4. **Revision** — stale state + candidate↔proposal `evidence_revision` mismatch refuse ConfirmProposed and ChooseAlternative.
+
+### Session shell residuals
+
+Display/filter/paging remain TS. FinalDiff ≠ merge (X-016). mapKeyToken dual algorithm (X-018). Phase 1b owns domain projection.
 
 ### Typed RPC registry
 
-String Host dispatch retained. No parallel TS registry. Macro-generated command↔Args↔Result deferred; DTO export closes mapping risk without rewriting `api.rs` lanes.
+Open infrastructure task — string dispatch retained; no parallel TS registry; no dispatcher rewrite merely for typing.
+
+### Phase 1
+
+[rust-domain-authority-phase1-handoff.md](rust-domain-authority-phase1-handoff.md). **Do not start until Z4 + plan reviewed.**

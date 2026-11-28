@@ -8,6 +8,7 @@ import type {
   MatchingPlan,
   MatchingPlanComparison,
   MatchingProposalState,
+  MatchingProvenance,
   MatchingScopeKind,
 } from "@dwhforge/contracts";
 
@@ -38,14 +39,15 @@ export type MatchingBasicRun = {
 };
 
 /** Plan shape is the generated MatchingPlan (ADR-0056 Z3); draft alias for session shell. */
-export type { MatchingScopeKind, MatchingFieldRole, MatchingPlanComparison, MatchingProposalState, MatchingDecisionKind };
+export type {
+  MatchingScopeKind,
+  MatchingFieldRole,
+  MatchingPlanComparison,
+  MatchingProposalState,
+  MatchingDecisionKind,
+  MatchingProvenance,
+};
 export type MatchingPlanDraft = MatchingPlan;
-
-/**
- * Wire provenance plus demo/test `fixture` (never a Mapping write authority).
- * Host enum omits fixture — commit boundary maps fixture → manual after write refusal.
- */
-export type MatchingProvenance = "fuzzy" | "llm" | "manual" | "fixture" | "carried_over";
 
 /**
  * Session/review candidate — nullable tuples + display fields.

@@ -3,4 +3,4 @@
 /**
  * How a proposal was produced.
  */
-export type MatchingProvenance = "fuzzy" | "llm" | "manual" | "carried_over";
+export type MatchingProvenance = "fuzzy" | "llm" | "manual" | "carried_over" | "fixture";

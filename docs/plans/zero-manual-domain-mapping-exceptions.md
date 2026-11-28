@@ -115,10 +115,10 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 
 | Field | Content |
 |-------|---------|
-| Location | `fixtures.ts`, `executionPolicy`, `commitSave` `wireProvenance` |
-| Semantic difference | Demo uses `fixture`; Host enum is `fuzzy\|llm\|manual\|carried_over`; commit maps fixture→manual **after** write refusal |
-| Recommendation | **RETAIN WITH JUSTIFICATION** short-term (demo never writes); **MOVE** durable taxonomy if fixture proposals ever reach Host without refusal |
-| Acceptance | Demo/`fixture` cannot materialize; no silent coerce on live write path |
+| Location | `MatchingProvenance::Fixture` (Rust + contracts); `fixtures.ts`; `accept_draft_decision` → `DemoEvidenceRefused`; `commitMatchingSession` demo session gate |
+| Semantic difference | Fixture is explicit domain provenance; never coerced to `manual`. Materialization refused in Rust regardless of `writeAllowed` |
+| Recommendation | **GENERATE** (done — Fixture enum). Host remains sole durable write gate |
+| Acceptance | No silent `fixture→manual`; Host refuses fixture materialization; demo session cannot call plan commit successfully |
 
 ### X-018 — `mapKeyToken` dual algorithm
 
@@ -128,13 +128,20 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Recommendation | **RETAIN** client-local indexing only; never send TS tokens as Host keys |
 | Acceptance | Wire always sends `string[]`; Host re-tokens |
 
-### X-019 — Advanced/Basic projection transforms
+### X-019 — Advanced/Basic projection transforms (reclassified)
 
 | Field | Content |
 |-------|---------|
-| Location | `advanced.ts`, `runTrial.ts`, `commitSave.ts` |
-| Recommendation | **ELIMINATE** mere `planToWire` clones (done / deprecated identity). **RETAIN** `adaptAdvancedSnapshot` / `buildEnrichment` as orchestration. **MOVE** per-decision accept loop → Phase 1b batch |
-| Acceptance | Commit gates typed to contracts |
+| Location | `advanced.ts` (`adaptAdvancedSnapshot`, `buildEnrichment`), `runTrial.ts` (`installMatchingRetrieval`, proposal/candidate mapping) |
+| Classification | **Not exclusively orchestration.** Split: |
+| | **UI/session installation** — clear decisions, selectedProposalId, pageIndex, chatCollapsed, evidence note strings → **RETAIN** TS |
+| | **Candidate eligibility** — proposed-first alternative inclusion, allowlist composition from Host shortlist → evaluate **MOVE** to Rust (Phase 1b) |
+| | **Proposal state transitions** — searchIncomplete OR with acquisition.complete; suggestion vs ledger state → **MOVE** authoritative transitions to Rust |
+| | **Search completeness** — `!complete` / truncation flags → Host acquisition fields already exist; stop reinventing in adapt |
+| | **Coverage / evidence metrics** — competitorsScored/Unknown, shortlistOmitted rebuilt in TS → **MOVE** or expose from Host retrieve/acquisition |
+| | **Run / revision binding** — runId/evidenceRevision stamping, binding asserts → Host validates; TS may re-assert defensively until 1b |
+| Recommendation | **MOVE** domain slices above into Rust Phase **1b** (not mere RPC batching). **RETAIN** pure presentation. `planToWire` clones already eliminated |
+| Acceptance | Phase 1b plan lists each domain slice; adapt/enrichment shrink to UI install after Host returns review-ready projections |
 
 ### X-020 — JOIN tuple commit receipt (handwritten)
 
@@ -253,20 +260,38 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Semantic difference | Interface-local allocation vs durable domain identity semantics |
 | Domain ownership | **Rust owns** Project UID, Query, Mapping, Matching Run identity **semantics**. Client-proposed identifiers permitted where the domain contract explicitly supports them. |
 | Alternative | Keep client mint for supported ids; **no UUID-only RPC** |
-| Recommendation | **RETAIN WITH JUSTIFICATION** (client-proposed where contract allows); helpers temporary pending identity slice — not permanently TS-owned |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (client-proposed where contract allows) — Z4 decision: no UUID-only RPC |
 | Acceptance | ADR note; no separate UUID generation RPC |
+| Z4 status | **CLOSED** (decision documented; helpers remain client mint) |
 
 ### X-015 — MappingCheck projection optional attrs
 
 | Field | Content |
 |-------|---------|
-| Location | Rust `MappingCheckProjection` attrs vecs without full `#[ts(optional)]` |
-| Source | Generated TS marks some skip-able fields required |
-| Target | Wire may omit |
-| Generation limitation | serde-compat gap |
-| Alternative | Add Rust `#[ts(as=Option, optional)]` |
+| Location | Rust `MappingCheckProjection::Attrs` `left_attrs` / `right_attrs` / `sample_columns` |
+| Source | Wire may omit empty vecs (`skip_serializing_if`) |
+| Target | TS optional arrays |
 | Recommendation | **GENERATE** (annotation fix) |
 | Acceptance | Fixture omit attrs; TS optional |
+| Z4 status | **CLOSED** — `#[ts(as = "Option<Vec<String>>", optional)]` |
+
+### X-021 — ObjectTarget custom Serde vs ts-rs
+
+| Field | Content |
+|-------|---------|
+| Location | `dwh-pipeline` `ObjectTarget` + `#[ts(type = "string \| { scope: … }")]` |
+| Semantic difference | Custom Serde (bare string local / object external) ≠ default tagged enum; hand-pinned TS type matches wire |
+| Recommendation | **RETAIN WITH JUSTIFICATION** — natural Rust enum + custom Serde is the domain; pinned `#[ts(type=…)]` is required so generation matches wire. Do not add a parallel DTO |
+| Acceptance | No second ObjectTarget mapper; contracts pin equals Serde |
+
+### X-022 — Project `root_path` outbound skip
+
+| Field | Content |
+|-------|---------|
+| Location | `Project.root_path` `skip_serializing` + `#[ts(optional = nullable)]` |
+| Semantic difference | Runtime-only; never written; load ignores legacy |
+| Recommendation | **RETAIN WITH JUSTIFICATION** — directional asymmetry is intentional; not a mapper layer |
+| Acceptance | Save payloads omit `root_path`; TS treats as optional nullable |
 
 ---
 

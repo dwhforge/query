@@ -3,7 +3,7 @@
 /**
  * IPC args for `read_key_map` / `write_key_map` (ADR-0029 wire DTO).
  */
-export type KeyMapWhArgs = { keyMap: import("@dwhforge/application").KeyMapDef, connectionString: string, 
+export type KeyMapWhArgs = { keyMap: import("./opaqueWire").WireKeyMapDef, connectionString: string, 
 /**
  * Optimistic concurrency token from the prior read (checked under lock in TX).
  */
@@ -11,7 +11,7 @@ expectedContentHash?: string,
 /**
  * ADR-0022 dirty delta; when set, only these upserts/deletes are applied.
  */
-delta?: import("@dwhforge/application").KeyMapDirtyDelta, limit?: number, offset?: number, fromPrefix?: string, 
+delta?: import("./opaqueWire").WireKeyMapDirtyDelta, limit?: number, offset?: number, fromPrefix?: string, 
 /**
  * Exact From-tuple equality lookup (Confirm baselines). Not a prefix page.
  */
@@ -19,4 +19,4 @@ fromExact?: Array<Array<string>>,
 /**
  * Import registry from the current project. Write refuses when this map is read-only or broken.
  */
-importRegistry?: import("@dwhforge/application").PgImportRegistry, };
+importRegistry?: import("./opaqueWire").WirePgImportRegistry, };

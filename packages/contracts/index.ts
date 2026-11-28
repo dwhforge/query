@@ -19,3 +19,4 @@ export type { KeyMapWhArgs } from "./KeyMapWhArgs";
 export type { KeyMapWriteResultDto } from "./KeyMapWriteResultDto";
 export type { KeyMapReadResultDto } from "./KeyMapReadResultDto";
 export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
+export type { WireProject, WireKeyMapDef, WireKeyMapEntry, WireKeyMapDirtyDelta, WirePgImportRegistry } from "./opaqueWire";

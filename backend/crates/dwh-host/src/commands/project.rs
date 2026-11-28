@@ -12,7 +12,7 @@ use ts_rs::TS;
 pub struct SaveProjectArgs {
     pub path: String,
     /// Full project document — typed in Rust; TS uses pipeline `Project` until exported.
-    #[ts(type = "import(\"@dwhforge/application\").Project")]
+    #[ts(type = "import(\"./opaqueWire\").WireProject")]
     pub project: Project,
 }
 

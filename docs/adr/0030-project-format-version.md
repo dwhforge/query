@@ -2,7 +2,16 @@
 
 ## Status
 
-**Accepted** (2026-11-03). OpenSpec: [`openspec/changes/project-format-version/`](../../openspec/changes/project-format-version/).
+**Accepted** (2026-11-03). **Superseded in part by [ADR-0057](0057-canonical-domain-no-dual-representation.md) (2026-11-29): the migration chain is removed; CURRENT = 6; only CURRENT is loadable.** Decisions 2, 3, 5, 6 and the migration Consequences below are historical; read the correction first.
+
+### Correction (ADR-0057) — no automatic migration
+
+- `PROJECT_FORMAT_VERSION = 6` and the `format_version` field remain.
+- **Load:** the document is accepted only if `format_version` is present, an integer, and **exactly CURRENT**. Missing, older (`< 6`), newer (`> 6`), and wrong-type values are refused with a clear error. Older documents are **unsupported**; they are not migrated, stamped, or rewritten.
+- All `migrate_v*` functions, `migrate_v5_to_v6`, `keymap_migrate`, and `LegacyKeyMap*` types are deleted. The only load-time transforms left are ADR-0033 `strip_source_keymap_entries`, MappingCheck `normalize_attrs`, and secret handling.
+- `migrate_project_document` is replaced by `prepare_project_document` (version check + strip); `peek_format_version` remains for `.bak` / refuse-future-overwrite logic on save (no new backup policy).
+- Fixtures under `crates/dwh-pipeline/tests/fixtures/projects/` are current-format (`v6_*`) or explicit refuse cases (`refused_*`).
+ OpenSpec: [`openspec/changes/project-format-version/`](../../openspec/changes/project-format-version/).
 
 ## Context
 

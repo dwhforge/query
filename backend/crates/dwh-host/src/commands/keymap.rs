@@ -6,7 +6,7 @@ use dwh_engine::{
     write_key_map_with_delta as run_write_key_map_with_delta, DbSession, KeyMapDirtyDelta,
     KeyMapReadQuery, KeyMapReadResult, KeyMapWriteResult,
 };
-use dwh_pipeline::pg_import::source_write_import_refusal;
+use dwh_pipeline::pg_import::source_write_refusal;
 use dwh_pipeline::{KeyMapDef, KeyMapStorage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,9 +57,7 @@ fn map_keymap_engine_err(e: String) -> RpcError {
 
 pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcError> {
     if matches!(args.key_map.storage, KeyMapStorage::Source { .. }) {
-        if let Some(reason) =
-            source_write_import_refusal(args.import_registry.as_ref(), &args.key_map.id)
-        {
+        if let Some(reason) = source_write_refusal(args.import_registry.as_ref(), &args.key_map) {
             return Err(HostError::validation(reason).into());
         }
     }
@@ -168,16 +166,37 @@ mod tests {
     }
 
     #[test]
-    fn omitted_import_registry_refuses_source_write() {
+    fn omitted_import_registry_allows_manual_source_bind() {
+        // KeyMapBindWizard / non-import Source maps are not import-governed.
         let db = DbSession::new().expect("duckdb");
         let mut a = args(
             "postgresql://refused.invalid/db",
             registry(true, "confirmed"),
         );
+        a.key_map.id = "km_manual".into();
         a.import_registry = None;
-        let err = write_key_map(&db, a).expect_err("missing registry");
+        // Gate passes; warehouse connect fails on invalid DSN (policy is not the refusal).
+        let err = write_key_map(&db, a).expect_err("dsn");
         assert!(
-            err.message().contains("import_registry is required"),
+            !err.message().contains("import_registry is required"),
+            "manual bind must not require import registry: {}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn import_governed_identity_mismatch_refuses() {
+        let db = DbSession::new().expect("duckdb");
+        let mut a = args(
+            "postgresql://refused.invalid/db",
+            registry(true, "confirmed"),
+        );
+        if let KeyMapStorage::Source { table, .. } = &mut a.key_map.storage {
+            *table = "wrong_table".into();
+        }
+        let err = write_key_map(&db, a).expect_err("identity");
+        assert!(
+            err.message().contains("table mismatch"),
             "{}",
             err.message()
         );

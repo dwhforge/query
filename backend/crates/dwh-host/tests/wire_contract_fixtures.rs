@@ -58,7 +58,7 @@ fn transformation_step_uses_adjacent_type_payload_tag() {
 #[test]
 fn project_ignores_legacy_root_path_and_never_serializes_it() {
     let wire = json!({
-        "format_version": 5,
+        "format_version": 6,
         "id": "p1",
         "name": "Fixture",
         // Legacy: ignored (session path is Host ProjectContext).

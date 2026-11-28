@@ -298,8 +298,8 @@ pub enum TransformationStep {
         ops: Vec<NormalizeOp>,
     },
     /// Remap join-key values via a KeyMap (From tuple → outputs).
-    /// Legacy `column` / `output_column` exist only in JSON migration
-    /// ([`crate::keymap_migrate`] / `migrate_v5_to_v6`), not on this variant.
+    /// Canonical fields only (`columns` / `output_bindings`); legacy `column` / `output_column`
+    /// are not supported ([ADR-0057](../../../docs/adr/0057-canonical-domain-no-dual-representation.md)).
     ApplyKeyMap {
         /// Fact columns matching KeyMap `from_columns` (ordered).
         #[serde(default)]
@@ -338,8 +338,8 @@ pub enum KeyMapTimeMode {
 /// One From→outputs alias row. Unique by trimmed From **tuple** within a [`KeyMapDef`].
 /// Optional `attrs` hold whitelisted extra columns for Postgres source maps ([ADR-0022](../../../docs/adr/0022-keymap-postgres-live-bind.md)).
 ///
-/// Canonical tuple fields only. Historical `from`/`to` scalars live in
-/// [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
+/// Canonical tuple fields only. Historical `from`/`to` scalars are not supported
+/// ([ADR-0057](../../../docs/adr/0057-canonical-domain-no-dual-representation.md)).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct KeyMapEntry {
     /// From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
@@ -477,8 +477,8 @@ pub struct KeyMapAuthoringContext {
 
 /// Named join-key alias table (project resource).
 ///
-/// Canonical tuple fields only. Historical `from_column` / `to_column` live in
-/// [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
+/// Canonical tuple fields only. Historical `from_column` / `to_column` are not supported
+/// ([ADR-0057](../../../docs/adr/0057-canonical-domain-no-dual-representation.md)).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct KeyMapDef {
     pub id: String,

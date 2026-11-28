@@ -596,6 +596,7 @@ mod pg_schema_import_integration {
         let project = Project::from_json(
             &format!(
                 r#"{{
+                "format_version":6,
                 "id":"p","name":"p",
                 "connections":[{{"id":"conn_pg","name":"pg","kind":"postgres","postgres":{{"connection_string":{dsn}}}}}],
                 "sources":[],

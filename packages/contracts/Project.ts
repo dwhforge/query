@@ -17,7 +17,8 @@ import type { Workspace } from "./Workspace";
 export type Project = { 
 /**
  * Document schema version ([ADR-0030](../../../docs/adr/0030-project-format-version.md)).
- * Missing on disk → treated as 0 at load; always written as [`PROJECT_FORMAT_VERSION`] on save.
+ * Must equal [`PROJECT_FORMAT_VERSION`] on load (checked by [`prepare_project_document`]);
+ * missing, older, and newer documents are refused — no migration.
  */
 format_version: number, id: string, name: string, 
 /**

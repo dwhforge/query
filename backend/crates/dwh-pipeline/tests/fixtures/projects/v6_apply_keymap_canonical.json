@@ -1,7 +1,7 @@
 {
-  "format_version": 2,
-  "id": "fixture_v2_keymap",
-  "name": "v2 single-To KeyMap",
+  "format_version": 6,
+  "id": "fixture_v6_keymap",
+  "name": "v6 canonical KeyMap + Apply",
   "connections": [],
   "sources": [],
   "workspace": {
@@ -12,17 +12,18 @@
         "steps": [
           {
             "type": "LoadCsv",
-            "path": "sales.csv"
+            "payload": { "path": "sales.csv", "path_kind": "relative" }
           },
           {
             "type": "ApplyKeyMap",
             "payload": {
-              "column": "external_sku",
-              "columns": [],
-              "output_column": "external_sku",
+              "columns": ["external_sku"],
+              "output_bindings": [
+                { "map_column": "to", "destination_column": "external_sku" }
+              ],
               "map_id": "map_sku",
               "entries": [
-                { "from": "X-1", "to": "P1" }
+                { "from_parts": ["X-1"], "output_values": ["P1"] }
               ]
             }
           }
@@ -35,10 +36,10 @@
       {
         "id": "map_sku",
         "name": "external sku",
-        "from_column": "from",
-        "to_column": "to",
+        "from_columns": ["from"],
+        "output_columns": ["to"],
         "entries": [
-          { "from": "X-1", "to": "P1" }
+          { "from_parts": ["X-1"], "output_values": ["P1"] }
         ],
         "storage": { "kind": "seed" }
       }

@@ -24,7 +24,7 @@ ADR-0055 extracted reusable TypeScript packages and hosts, but many authoritativ
 
 ## Canonical models (ADR-0057)
 
-Phase 1a KeyMap: runtime and generated contracts are tuple-canonical only. Dual scalars and `*Eff` helpers are removed; JSON history folds via private migration types. Write-policy, SCD resulting-state, and concurrency gates remain in force.
+Phase 1a KeyMap: runtime and generated contracts are tuple-canonical only. Dual scalars and `*Eff` helpers are removed. **No automatic project document migration:** only CURRENT `format_version` (6) is loadable; missing, older, and newer documents are refused as unsupported (ADR-0057; ADR-0030 migration chain removed). `prepare_project_document` validates the version and applies ADR-0033 strip only. Write-policy: `PgImportRegistry` gates **imported** Source maps only (full binding identity); manual KeyMapBindWizard binds remain eligible. SCD resulting-state and concurrency gates remain in force.
 
 ## Related
 

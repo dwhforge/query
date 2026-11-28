@@ -1,5 +1,5 @@
 {
-  "format_version": 1,
+  "format_version": 6,
   "id": "proj_mapping_create_smoke",
   "name": "mapping-create-smoke",
   "project_uid": "00000000-0000-4000-8000-0000000000e2",
@@ -15,7 +15,7 @@
         "steps": [
           {
             "type": "LoadCsv",
-            "payload": { "path": "data/supplier.csv" }
+            "payload": { "path": "data/supplier.csv", "path_kind": "relative" }
           },
           {
             "type": "SelectColumns",
@@ -30,7 +30,7 @@
         "steps": [
           {
             "type": "LoadCsv",
-            "payload": { "path": "data/catalog.csv" }
+            "payload": { "path": "data/catalog.csv", "path_kind": "relative" }
           },
           {
             "type": "SelectColumns",
@@ -45,7 +45,7 @@
         "steps": [
           {
             "type": "LoadCsv",
-            "payload": { "path": "data/catalog.csv" }
+            "payload": { "path": "data/catalog.csv", "path_kind": "relative" }
           }
         ],
         "execution": "local"

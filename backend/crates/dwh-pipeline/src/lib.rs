@@ -10,7 +10,6 @@ pub mod export_tree;
 pub mod file_path;
 pub mod graph;
 pub mod key_map_sync;
-pub mod keymap_migrate;
 pub mod keymap_query;
 pub mod mapping_check;
 pub mod model;
@@ -104,7 +103,7 @@ pub use mapping_check::{
 };
 pub use pg_import::{
     adopt_fresh_write_metadata, commit_pg_import, diagnosis_notes, import_fingerprint,
-    import_write_refusal, source_write_import_refusal, metadata_matches,
+    import_write_refusal, source_write_refusal, metadata_matches,
     assert_read_only_catalog_sql,
     columns_catalog_sql, constraints_catalog_sql, diagnose_mapping_sql, foreign_keys_catalog_sql,
     relations_catalog_sql, viewdef_catalog_sql, ConfirmedBinding, FkSuggestion, ImportColumn,
@@ -116,7 +115,7 @@ pub use file_path::{
     resolve_for_engine, resolve_workspace_file_paths, try_relativize, FilePathKind,
 };
 pub use project::{
-    migrate_project_document, parquet_hive_partitioning, peek_format_version, CanvasLayout,
+    parquet_hive_partitioning, peek_format_version, prepare_project_document, CanvasLayout,
     CanvasPosition, Project, SourceDef, SourceKind, PROJECT_FORMAT_VERSION,
 };
 pub use secrets::{

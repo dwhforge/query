@@ -104,28 +104,20 @@ fn advisory_lock_key(schema: &str, table: &str) -> i64 {
     h.finish() as i64
 }
 
-/// After deletes under advisory lock: refuse upserts whose **resulting** SCD
-/// intervals overlap for the same From tuple (affected-key query only).
-///
-/// Row identity is From + `valid_from` ([ADR-0037](../../../../docs/adr/0037-keymap-multi-output.md)).
-/// An upsert that replaces an existing version (same From + same `valid_from`)
-/// does not conflict with the row it replaces — that live interval is excluded
-/// from the resulting-state set before proposed intervals are added.
-fn refuse_scd_overlap_with_live_rows(
-    conn: &duckdb::Connection,
-    alias: &str,
-    schema: &str,
-    table: &str,
-    from_columns: &[String],
+/// Parse upsert entries into proposed SCD intervals (production path).
+fn proposed_scd_intervals(
+    upserts: &[KeyMapEntry],
+    arity: usize,
     valid_from_col: &str,
     valid_to_col: &str,
-    upserts: &[KeyMapEntry],
-) -> Result<(), String> {
-    if upserts.is_empty() {
-        return Ok(());
-    }
-    let arity = from_columns.len();
-    // Proposed intervals per From key, plus valid_from epochs this delta replaces.
+) -> Result<
+    (
+        BTreeMap<String, Vec<(i64, Option<i64>)>>,
+        BTreeMap<String, Vec<i64>>,
+        Vec<Vec<String>>,
+    ),
+    String,
+> {
     let mut proposed: BTreeMap<String, Vec<(i64, Option<i64>)>> = BTreeMap::new();
     let mut replace_vf: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let mut keys: Vec<Vec<String>> = Vec::new();
@@ -168,19 +160,17 @@ fn refuse_scd_overlap_with_live_rows(
         replace_vf.entry(key).or_default().push(vf);
         keys.push(parts);
     }
-    if keys.is_empty() {
-        return Ok(());
-    }
-    let live = read_scd_intervals_batch_on_conn(
-        conn,
-        alias,
-        schema,
-        table,
-        from_columns,
-        valid_from_col,
-        valid_to_col,
-        &keys,
-    )?;
+    Ok((proposed, replace_vf, keys))
+}
+
+/// Production resulting-state gate: merge live intervals with proposed upserts,
+/// excluding live rows replaced by the same From + `valid_from`, then refuse
+/// half-open overlaps.
+pub(crate) fn refuse_scd_resulting_state(
+    live: &HashMap<String, Vec<(i64, Option<i64>)>>,
+    proposed: BTreeMap<String, Vec<(i64, Option<i64>)>>,
+    replace_vf: &BTreeMap<String, Vec<i64>>,
+) -> Result<(), String> {
     for (key, mut next) in proposed {
         let replaced: std::collections::HashSet<i64> = replace_vf
             .get(&key)
@@ -201,6 +191,45 @@ fn refuse_scd_overlap_with_live_rows(
         refuse_sorted_interval_overlap(&key, &next)?;
     }
     Ok(())
+}
+
+/// After deletes under advisory lock: refuse upserts whose **resulting** SCD
+/// intervals overlap for the same From tuple (affected-key query only).
+///
+/// Row identity is From + `valid_from` ([ADR-0037](../../../../docs/adr/0037-keymap-multi-output.md)).
+/// An upsert that replaces an existing version (same From + same `valid_from`)
+/// does not conflict with the row it replaces — that live interval is excluded
+/// from the resulting-state set before proposed intervals are added.
+fn refuse_scd_overlap_with_live_rows(
+    conn: &duckdb::Connection,
+    alias: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    valid_from_col: &str,
+    valid_to_col: &str,
+    upserts: &[KeyMapEntry],
+) -> Result<(), String> {
+    if upserts.is_empty() {
+        return Ok(());
+    }
+    let arity = from_columns.len();
+    let (proposed, replace_vf, keys) =
+        proposed_scd_intervals(upserts, arity, valid_from_col, valid_to_col)?;
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let live = read_scd_intervals_batch_on_conn(
+        conn,
+        alias,
+        schema,
+        table,
+        from_columns,
+        valid_from_col,
+        valid_to_col,
+        &keys,
+    )?;
+    refuse_scd_resulting_state(&live, proposed, &replace_vf)
 }
 
 fn refuse_sorted_interval_overlap(
@@ -1256,12 +1285,36 @@ pub fn write_key_map_to_postgres_ex(
     entries: &[KeyMapEntry],
     expected_content_hash: Option<&str>,
 ) -> Result<KeyMapWriteResult, String> {
-    validate_entries(entries, output_columns.len())?;
-    let keep: std::collections::HashSet<String> = entries
-        .iter()
-        .map(|e| e.from_parts.clone().join("\0"))
-        .collect();
+    write_key_map_to_postgres_ex_scd(
+        db,
+        connection_string,
+        schema,
+        table,
+        from_columns,
+        output_columns,
+        editable,
+        entries,
+        expected_content_hash,
+        None,
+    )
+}
 
+/// Full-set Source write. When `range_scd` is set, every From key that appears in
+/// the live table or the submitted set is wiped then rebuilt from `entries` so
+/// removed versions cannot orphan; SCD resulting-state runs under the advisory lock.
+pub fn write_key_map_to_postgres_ex_scd(
+    db: &DbSession,
+    connection_string: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+    entries: &[KeyMapEntry],
+    expected_content_hash: Option<&str>,
+    range_scd: Option<(String, String)>,
+) -> Result<KeyMapWriteResult, String> {
+    validate_entries(entries, output_columns.len())?;
     let current = read_key_map_from_postgres_ex(
         db,
         connection_string,
@@ -1272,19 +1325,39 @@ pub fn write_key_map_to_postgres_ex(
         editable,
         &KeyMapReadQuery::default(),
     )?;
-    let deleted_from_parts: Vec<Vec<String>> = current
-        .entries
-        .iter()
-        .map(|e| e.from_parts.clone())
-        .filter(|p| !keep.contains(&p.join("\0")))
-        .collect();
+
+    let deleted_from_parts: Vec<Vec<String>> = if range_scd.is_some() {
+        // Range SCD: From-wide rebuild for every touched business key so dropping
+        // a version cannot leave an overlapping live interval behind.
+        let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut by_key: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for e in current.entries.iter().chain(entries.iter()) {
+            let k = e.from_parts.join("\0");
+            if touched.insert(k.clone()) {
+                by_key.insert(k, e.from_parts.clone());
+            }
+        }
+        by_key.into_values().collect()
+    } else {
+        let keep: std::collections::HashSet<String> = entries
+            .iter()
+            .map(|e| e.from_parts.clone().join("\0"))
+            .collect();
+        current
+            .entries
+            .iter()
+            .map(|e| e.from_parts.clone())
+            .filter(|p| !keep.contains(&p.join("\0")))
+            .collect()
+    };
 
     let delta = KeyMapDirtyDelta {
         upserts: entries.to_vec(),
         deleted_from_parts,
         baselines: vec![],
     };
-    write_key_map_delta_to_postgres(
+    write_key_map_delta_to_postgres_ex(
         db,
         connection_string,
         schema,
@@ -1294,6 +1367,7 @@ pub fn write_key_map_to_postgres_ex(
         editable,
         &delta,
         expected_content_hash,
+        range_scd,
     )
 }
 
@@ -1412,7 +1486,7 @@ pub fn write_key_map_with_delta(
                     }),
                 )
             } else {
-                write_key_map_to_postgres_ex(
+                write_key_map_to_postgres_ex_scd(
                     db,
                     connection_string,
                     source,
@@ -1422,6 +1496,9 @@ pub fn write_key_map_with_delta(
                     &editable,
                     &map.entries,
                     expected_content_hash,
+                    map.is_range_scd().then(|| {
+                        (map.valid_from_col_eff(), map.valid_to_col_eff())
+                    }),
                 )
             }
         }
@@ -1763,129 +1840,107 @@ mod tests {
         assert!(err.contains("overlapping SCD"), "{err}");
     }
 
-    /// Resulting-state helper: drop live intervals whose valid_from is replaced.
-    fn resulting_after_replace(
-        live: Vec<(i64, Option<i64>)>,
-        replace_vfs: &[i64],
-        proposed: Vec<(i64, Option<i64>)>,
-    ) -> Vec<(i64, Option<i64>)> {
-        let replaced: std::collections::HashSet<i64> = replace_vfs.iter().copied().collect();
-        let mut next: Vec<(i64, Option<i64>)> = live
-            .into_iter()
-            .filter(|(vf, _)| !replaced.contains(vf))
-            .collect();
-        next.extend(proposed);
-        next.sort_by(|a, b| a.0.cmp(&b.0));
-        next
+    fn scd_entry(from: &str, vf: &str, vt: Option<&str>) -> KeyMapEntry {
+        let mut e = KeyMapEntry::pair(from, "out");
+        e.attrs.insert("valid_from".into(), vf.into());
+        if let Some(end) = vt {
+            e.attrs.insert("valid_to".into(), end.into());
+        }
+        e
+    }
+
+    fn live_map(ivals: Vec<(i64, Option<i64>)>) -> HashMap<String, Vec<(i64, Option<i64>)>> {
+        let mut m = HashMap::new();
+        m.insert(baseline_tuple_key(&["s1".into()]), ivals);
+        m
+    }
+
+    fn propose(upserts: &[KeyMapEntry]) -> (BTreeMap<String, Vec<(i64, Option<i64>)>>, BTreeMap<String, Vec<i64>>) {
+        let (proposed, replace_vf, _) =
+            proposed_scd_intervals(upserts, 1, "valid_from", "valid_to").unwrap();
+        (proposed, replace_vf)
     }
 
     #[test]
     fn scd_resulting_state_excludes_replaced_valid_from_identity() {
-        // Live [2020,2021) + [2021,∞). Upsert replaces 2020 version with same valid_from
-        // but different end — must not conflict with the replaced row.
-        let live = vec![
+        let live = live_map(vec![
             (parse_scd_bound("2020-01-01").unwrap(), Some(parse_scd_bound("2021-01-01").unwrap())),
             (parse_scd_bound("2021-01-01").unwrap(), None),
-        ];
-        let replace_vf = parse_scd_bound("2020-01-01").unwrap();
-        let next = resulting_after_replace(
-            live,
-            &[replace_vf],
-            vec![(replace_vf, Some(parse_scd_bound("2020-06-01").unwrap()))],
-        );
-        refuse_sorted_interval_overlap("s1", &next).expect("replace same valid_from");
+        ]);
+        let (proposed, replace_vf) = propose(&[scd_entry(
+            "s1",
+            "2020-01-01",
+            Some("2020-06-01"),
+        )]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf).expect("replace same valid_from");
     }
 
     #[test]
     fn scd_resulting_state_update_outputs_only_ok() {
-        // Same From+valid_from, same interval, different outputs → replace, no overlap.
         let vf = parse_scd_bound("2020-01-01").unwrap();
         let vt = Some(parse_scd_bound("2021-01-01").unwrap());
-        let next = resulting_after_replace(vec![(vf, vt)], &[vf], vec![(vf, vt)]);
-        refuse_sorted_interval_overlap("s1", &next).expect("output-only replace");
+        let live = live_map(vec![(vf, vt)]);
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2020-01-01", Some("2021-01-01"))]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf).expect("output-only replace");
     }
 
     #[test]
     fn scd_resulting_state_update_interval_boundaries_ok() {
         let vf = parse_scd_bound("2020-01-01").unwrap();
-        let live = vec![(vf, Some(parse_scd_bound("2021-01-01").unwrap()))];
-        let next = resulting_after_replace(
-            live,
-            &[vf],
-            vec![(vf, Some(parse_scd_bound("2022-01-01").unwrap()))],
-        );
-        refuse_sorted_interval_overlap("s1", &next).expect("boundary replace");
+        let live = live_map(vec![(vf, Some(parse_scd_bound("2021-01-01").unwrap()))]);
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2020-01-01", Some("2022-01-01"))]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf).expect("boundary replace");
     }
 
     #[test]
     fn scd_resulting_state_insert_non_overlapping_ok() {
-        let live = vec![(
+        let live = live_map(vec![(
             parse_scd_bound("2020-01-01").unwrap(),
             Some(parse_scd_bound("2021-01-01").unwrap()),
-        )];
-        let next = resulting_after_replace(
-            live,
-            &[],
-            vec![(parse_scd_bound("2021-01-01").unwrap(), None)],
-        );
-        refuse_sorted_interval_overlap("s1", &next).expect("adjacent insert");
+        )]);
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2021-01-01", None)]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf).expect("adjacent insert");
     }
 
     #[test]
     fn scd_resulting_state_genuine_overlap_refused() {
-        let live = vec![(
+        let live = live_map(vec![(
             parse_scd_bound("2020-01-01").unwrap(),
             Some(parse_scd_bound("2021-01-01").unwrap()),
-        )];
-        let next = resulting_after_replace(
-            live,
-            &[],
-            vec![(
-                parse_scd_bound("2020-06-01").unwrap(),
-                Some(parse_scd_bound("2022-01-01").unwrap()),
-            )],
-        );
-        let err = refuse_sorted_interval_overlap("s1", &next).expect_err("overlap");
+        )]);
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2020-06-01", Some("2022-01-01"))]);
+        let err = refuse_scd_resulting_state(&live, proposed, &replace_vf).expect_err("overlap");
         assert!(err.contains("overlapping SCD"), "{err}");
     }
 
     #[test]
     fn scd_resulting_state_delete_and_replace_in_one_delta() {
-        // Delete old [2020,2021) via replace_vf, insert new non-overlapping [2022,∞).
-        let old_vf = parse_scd_bound("2020-01-01").unwrap();
-        let live = vec![
-            (old_vf, Some(parse_scd_bound("2021-01-01").unwrap())),
-            (parse_scd_bound("2021-01-01").unwrap(), None),
-        ];
-        // Replace deletes 2020 version; also delete open 2021 by replacing it away then insert 2022.
-        let vf_2021 = parse_scd_bound("2021-01-01").unwrap();
-        let next = resulting_after_replace(
-            live,
-            &[old_vf, vf_2021],
-            vec![(parse_scd_bound("2022-01-01").unwrap(), None)],
-        );
-        refuse_sorted_interval_overlap("s1", &next).expect("delete+replace");
+        // After From-wide delete under lock, live for this key is empty; only proposed remains.
+        let live = HashMap::new();
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2022-01-01", None)]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf).expect("delete+replace");
     }
 
     #[test]
     fn scd_resulting_state_multiple_versions_same_business_key() {
-        // Three live versions; replace middle only — keep outer two + new middle.
         let v0 = parse_scd_bound("2019-01-01").unwrap();
         let v1 = parse_scd_bound("2020-01-01").unwrap();
         let v2 = parse_scd_bound("2021-01-01").unwrap();
-        let live = vec![
-            (v0, Some(v1)),
-            (v1, Some(v2)),
-            (v2, None),
-        ];
-        let next = resulting_after_replace(
-            live,
-            &[v1],
-            vec![(v1, Some(parse_scd_bound("2020-06-01").unwrap()))],
-        );
-        // [2019,2020) + [2020,2020-06) + [2021,∞) — no overlap
-        refuse_sorted_interval_overlap("s1", &next).expect("multi-version middle replace");
-        assert_eq!(next.len(), 3);
+        let live = live_map(vec![(v0, Some(v1)), (v1, Some(v2)), (v2, None)]);
+        let (proposed, replace_vf) = propose(&[scd_entry("s1", "2020-01-01", Some("2020-06-01"))]);
+        refuse_scd_resulting_state(&live, proposed, &replace_vf)
+            .expect("multi-version middle replace");
+    }
+
+    #[test]
+    fn scd_full_set_proposed_self_overlap_refused() {
+        let live = HashMap::new();
+        let (proposed, replace_vf) = propose(&[
+            scd_entry("s1", "2020-01-01", Some("2021-06-01")),
+            scd_entry("s1", "2021-01-01", None),
+        ]);
+        let err = refuse_scd_resulting_state(&live, proposed, &replace_vf).expect_err("self");
+        assert!(err.contains("overlapping SCD"), "{err}");
     }
 
     #[test]

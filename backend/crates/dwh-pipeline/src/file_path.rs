@@ -24,7 +24,7 @@ impl FilePathKind {
     }
 }
 
-/// Cross-platform “looks absolute” for migration / tooling only — not for runtime trust.
+/// Cross-platform “looks absolute” for tooling only — not for runtime trust.
 /// Must not rely on host [`Path::is_absolute`] alone (Windows paths on Linux, etc.).
 pub fn looks_absolute_cross_platform(path: &str) -> bool {
     let p = path.trim();
@@ -104,14 +104,6 @@ pub fn try_relativize(project_file: &Path, absolute: &str) -> Option<String> {
         None
     } else {
         Some(s)
-    }
-}
-
-fn stamp_kind(path: &str) -> FilePathKind {
-    if looks_absolute_cross_platform(path) {
-        FilePathKind::Absolute
-    } else {
-        FilePathKind::Relative
     }
 }
 
@@ -260,70 +252,6 @@ fn resolve_source(project_file: Option<&Path>, source: &mut SourceDef) -> Result
     source.path = Some(resolved);
     source.path_kind = FilePathKind::Absolute;
     Ok(())
-}
-
-/// JSON migrate helper: stamp `path_kind` on Load payloads and sources.
-pub fn stamp_path_kind_in_json(obj: &mut serde_json::Map<String, serde_json::Value>) {
-    use serde_json::{json, Value};
-    if let Some(sources) = obj.get_mut("sources").and_then(|s| s.as_array_mut()) {
-        for s in sources {
-            let Some(o) = s.as_object_mut() else { continue };
-            let kind = o.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-            if !matches!(kind, "csv" | "parquet" | "duckdb") {
-                continue;
-            }
-            if o.get("path_kind").is_some() {
-                continue;
-            }
-            let path = o.get("path").and_then(|p| p.as_str()).unwrap_or("");
-            if path.is_empty() {
-                continue;
-            }
-            o.insert(
-                "path_kind".into(),
-                Value::String(stamp_kind(path).as_str().into()),
-            );
-        }
-    }
-    let Some(ws) = obj.get_mut("workspace").and_then(|w| w.as_object_mut()) else {
-        return;
-    };
-    let Some(queries) = ws.get_mut("queries").and_then(|q| q.as_array_mut()) else {
-        return;
-    };
-    for query in queries {
-        let Some(steps) = query
-            .as_object_mut()
-            .and_then(|q| q.get_mut("steps"))
-            .and_then(|s| s.as_array_mut())
-        else {
-            continue;
-        };
-        for step in steps {
-            let Some(s) = step.as_object_mut() else { continue };
-            let ty = s.get("type").and_then(|t| t.as_str()).unwrap_or("");
-            if !matches!(ty, "LoadCsv" | "LoadParquet" | "LoadDuckdb") {
-                continue;
-            }
-            // tagged: { type, payload: { path, ... } } or flat
-            let payload = if let Some(p) = s.get_mut("payload").and_then(|p| p.as_object_mut()) {
-                p
-            } else {
-                s
-            };
-            if payload.get("path_kind").is_some() {
-                continue;
-            }
-            let path = payload.get("path").and_then(|p| p.as_str()).unwrap_or("");
-            if path.is_empty() {
-                continue;
-            }
-            payload.insert(
-                "path_kind".into(),
-                json!(stamp_kind(path).as_str()),
-            );
-        }
-    }
 }
 
 #[cfg(test)]

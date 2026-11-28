@@ -173,7 +173,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Location | `pipeline.ts` migrate/empty; mirrored in `toWireProject` |
 | Source | TypeScript |
 | Target | Document readiness for Host |
-| Semantic difference | Overlaps Rust `migrate_project_document` / serde defaults |
+| Semantic difference | Overlaps Rust `prepare_project_document` (version gate only; no migration) / serde defaults |
 | Generation limitation | N/A |
 | Domain ownership | Format migration + durable defaults → **Rust** |
 | Alternative | Load/save always via Host migration; TS only constructs UI empty shells calling Host or using Wire + minimal ids |

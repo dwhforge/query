@@ -2226,9 +2226,9 @@ impl HostState {
                     .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
                 let map = a.workspace.key_maps.iter().find(|m| m.id == a.key_map_id)
                     .ok_or("Source Mapping no longer exists in the project workspace")?;
-                if let Some(reason) = dwh_pipeline::pg_import::source_write_import_refusal(
+                if let Some(reason) = dwh_pipeline::pg_import::source_write_refusal(
                     a.import_registry.as_ref(),
-                    &map.id,
+                    map,
                 ) {
                     return Err(HostError::validation(reason).into());
                 }

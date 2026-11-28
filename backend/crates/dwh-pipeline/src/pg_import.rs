@@ -634,18 +634,23 @@ pub fn diagnosis_notes(
     notes
 }
 
-/// Warehouse write gate for an imported relation.
+/// Soft UI gate for an **imported** relation (keymap_id lookup only).
 ///
-/// - `None` registry: caller must not use this for Source warehouse writes —
-///   use [`source_write_import_refusal`] so omission cannot bypass the gate.
-/// - Present registry with no matching relation: map is not import-governed.
+/// - `None` / no matching relation → not import-governed (`None` = allow).
 /// - Matching relation: refuse broken / non-write-back bindings.
+///
+/// Host Source writes must use [`source_write_refusal`], which also checks
+/// binding identity (connection / schema / table) against the KeyMap storage.
 pub fn import_write_refusal(registry: Option<&PgImportRegistry>, map_id: &str) -> Option<String> {
     let reg = registry?;
     let rec = reg
         .relations
         .iter()
         .find(|r| r.keymap_id.as_deref() == Some(map_id))?;
+    import_relation_write_refusal(rec)
+}
+
+fn import_relation_write_refusal(rec: &ImportedRelation) -> Option<String> {
     if rec.binding_status == BindingStatus::Broken {
         return Some("broken import binding — warehouse write refused".into());
     }
@@ -655,46 +660,93 @@ pub fn import_write_refusal(registry: Option<&PgImportRegistry>, map_id: &str) -
     None
 }
 
+/// Compare import registry row to live Source KeyMap storage (full binding identity).
+fn import_binding_identity_refusal(
+    rec: &ImportedRelation,
+    map: &crate::model::KeyMapDef,
+) -> Option<String> {
+    let KeyMapStorage::Source {
+        source,
+        table,
+        connection_id,
+        db_schema,
+    } = &map.storage
+    else {
+        return Some("import-governed KeyMap must use source storage".into());
+    };
+    let schema = db_schema
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(source.as_str());
+    if !schema.eq_ignore_ascii_case(rec.schema.trim()) {
+        return Some(format!(
+            "import binding schema mismatch: KeyMap has '{schema}', registry has '{}'",
+            rec.schema
+        ));
+    }
+    if !table.trim().eq_ignore_ascii_case(rec.name.trim()) {
+        return Some(format!(
+            "import binding table mismatch: KeyMap has '{}', registry has '{}'",
+            table.trim(),
+            rec.name
+        ));
+    }
+    match connection_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(cid) if cid != rec.connection_id.trim() => {
+            return Some(format!(
+                "import binding connection mismatch: KeyMap has '{cid}', registry has '{}'",
+                rec.connection_id
+            ));
+        }
+        None => {
+            return Some(
+                "import-governed KeyMap requires connection_id matching the import registry"
+                    .into(),
+            );
+        }
+        Some(_) => {}
+    }
+    None
+}
+
 /// Source-storage warehouse write gate (Phase 1a trust boundary).
 ///
-/// **Trust model (request-scoped Host):** the open project document is the SoT
-/// for import provenance. Callers must pass `project.pg_import` as-is —
-/// **never** synthesize an empty registry to mean “authorized”.
+/// **PgImportRegistry is not a universal authorization registry.** It governs
+/// **imported** relations only. Manually bound Source maps (KeyMapBindWizard /
+/// other non-import paths) have no registry row and are eligible without one.
 ///
-/// Source KeyMaps are always import-governed: a matching relation with
-/// `write_back: true` is required. Absence, empty `relations`, or no row for
-/// `map_id` are all refusals — missing information is not authorization.
+/// **Trust model (local Desktop / single-user project):** the open project
+/// document is the SoT. Host is request-scoped; it does not hold an independent
+/// project session. Callers must pass `project.pg_import` as-is when present —
+/// never synthesize an empty registry. Forging omission of a registry row for an
+/// imported map, or forging `write_back: true`, is a residual of the local
+/// trusted-project boundary (multi-user / Host-held session is out of Phase 1a).
 ///
-/// | Wire registry | Effect |
+/// | Registry vs map | Effect |
 /// |---|---|
-/// | `None` (absent) | Refuse |
-/// | `Some` with no relation for `map_id` (incl. empty) | Refuse |
-/// | `Some` with broken / non-write-back relation | Refuse |
-/// | `Some` with write_back confirmed | Allow (document claim; residual: forged client docs) |
-pub fn source_write_import_refusal(
+/// | No relation for `map.id` (absent / empty / unmatched) | Not import-governed → allow |
+/// | Relation present + identity mismatch | Refuse |
+/// | Relation present + broken / non-write-back | Refuse |
+/// | Relation present + identity match + write_back | Allow |
+pub fn source_write_refusal(
     registry: Option<&PgImportRegistry>,
-    map_id: &str,
+    map: &crate::model::KeyMapDef,
 ) -> Option<String> {
-    match registry {
-        None => Some(
-            "import_registry is required for source KeyMap warehouse writes \
-             (pass project.pg_import; do not invent an empty registry)"
-                .into(),
-        ),
-        Some(reg) => {
-            let has_relation = reg
-                .relations
-                .iter()
-                .any(|r| r.keymap_id.as_deref() == Some(map_id));
-            if !has_relation {
-                return Some(format!(
-                    "source KeyMap '{map_id}' has no import registry relation — \
-                     empty or unmatched registry is not affirmative authorization"
-                ));
-            }
-            import_write_refusal(Some(reg), map_id)
-        }
+    let Some(reg) = registry else {
+        return None;
+    };
+    let Some(rec) = reg
+        .relations
+        .iter()
+        .find(|r| r.keymap_id.as_deref() == Some(map.id.as_str()))
+    else {
+        return None;
+    };
+    if let Some(reason) = import_binding_identity_refusal(rec, map) {
+        return Some(reason);
     }
+    import_relation_write_refusal(rec)
 }
 
 fn canon_unique_sets(sets: &[Vec<String>]) -> Vec<Vec<String>> {
@@ -1709,6 +1761,7 @@ mod tests {
     fn project() -> Project {
         Project::from_json(
             r#"{
+            "format_version":6,
             "id":"p","name":"p",
             "connections":[{"id":"conn_pg","name":"pg","kind":"postgres","postgres":{"connection_string":"postgresql://user:s3cret@localhost/db"}}],
             "sources":[],
@@ -2242,11 +2295,23 @@ mod tests {
         .unwrap()
     }
 
+    fn source_map(id: &str) -> KeyMapDef {
+        let mut map = KeyMapDef::new(id, id);
+        map.storage = KeyMapStorage::Source {
+            source: "public".into(),
+            table: "m".into(),
+            connection_id: Some("c".into()),
+            db_schema: Some("public".into()),
+        };
+        map.from_columns = vec!["from".into()];
+        map.output_columns = vec!["to".into()];
+        map
+    }
+
     #[test]
-    fn source_write_refuses_omitted_empty_and_unmatched_registry() {
-        assert!(source_write_import_refusal(None, "km1")
-            .unwrap()
-            .contains("import_registry is required"));
+    fn source_write_allows_manual_bind_without_import_registry() {
+        let map = source_map("km_manual");
+        assert!(source_write_refusal(None, &map).is_none());
         let empty = PgImportRegistry {
             prefixes: vec![],
             rule_schemas: vec![],
@@ -2254,27 +2319,38 @@ mod tests {
             working_queries: vec![],
             applied_tokens: vec![],
         };
-        assert!(source_write_import_refusal(Some(&empty), "km1")
-            .unwrap()
-            .contains("not affirmative authorization"));
+        assert!(source_write_refusal(Some(&empty), &map).is_none());
         let unmatched = test_registry("other_km", true, "confirmed");
-        assert!(source_write_import_refusal(Some(&unmatched), "km1")
-            .unwrap()
-            .contains("not affirmative authorization"));
+        assert!(source_write_refusal(Some(&unmatched), &map).is_none());
     }
 
     #[test]
-    fn source_write_allows_confirmed_write_back_relation() {
+    fn source_write_import_governed_checks_identity_and_write_back() {
+        let map = source_map("km1");
         let reg = test_registry("km1", true, "confirmed");
-        assert!(source_write_import_refusal(Some(&reg), "km1").is_none());
+        assert!(source_write_refusal(Some(&reg), &map).is_none());
         let ro = test_registry("km1", false, "confirmed");
-        assert!(source_write_import_refusal(Some(&ro), "km1")
+        assert!(source_write_refusal(Some(&ro), &map)
             .unwrap()
             .contains("write-back is not allowed"));
         let broken = test_registry("km1", true, "broken");
-        assert!(source_write_import_refusal(Some(&broken), "km1")
+        assert!(source_write_refusal(Some(&broken), &map)
             .unwrap()
             .contains("broken import binding"));
+        let mut wrong_table = map.clone();
+        if let KeyMapStorage::Source { table, .. } = &mut wrong_table.storage {
+            *table = "other".into();
+        }
+        assert!(source_write_refusal(Some(&reg), &wrong_table)
+            .unwrap()
+            .contains("table mismatch"));
+        let mut wrong_conn = map;
+        if let KeyMapStorage::Source { connection_id, .. } = &mut wrong_conn.storage {
+            *connection_id = Some("other".into());
+        }
+        assert!(source_write_refusal(Some(&reg), &wrong_conn)
+            .unwrap()
+            .contains("connection mismatch"));
     }
 
     #[test]
@@ -2301,11 +2377,10 @@ mod tests {
     }
 
     #[test]
-    fn v3_project_stamps_v4() {
+    fn v3_project_is_refused_not_migrated() {
         let raw = r#"{"format_version":3,"id":"p","name":"p","connections":[],"sources":[],"workspace":{"queries":[],"focus_query_id":"","key_maps":[]},"dbt_target":"v1"}"#;
-        let p = Project::from_json(raw).unwrap();
-        assert_eq!(p.format_version, crate::project::PROJECT_FORMAT_VERSION);
-        assert!(p.pg_import.is_none());
+        let err = Project::from_json(raw).unwrap_err();
+        assert!(err.contains("Unsupported project format_version 3"), "{err}");
     }
 
     #[test]

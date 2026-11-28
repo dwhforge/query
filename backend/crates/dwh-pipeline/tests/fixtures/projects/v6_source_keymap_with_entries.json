@@ -1,7 +1,7 @@
 {
-  "format_version": 1,
-  "id": "proj_source_legacy_rows",
-  "name": "source keymap with legacy entries",
+  "format_version": 6,
+  "id": "proj_source_rows_stripped",
+  "name": "source keymap with row bodies (stripped on load, ADR-0033)",
   "connections": [],
   "sources": [],
   "workspace": {
@@ -11,10 +11,10 @@
       {
         "id": "map_wh",
         "name": "WH aliases",
-        "from_column": "from",
-        "to_column": "to",
+        "from_columns": ["from"],
+        "output_columns": ["to"],
         "entries": [
-          { "from": "legacy", "to": "should_clear" }
+          { "from_parts": ["stale"], "output_values": ["should_clear"] }
         ],
         "storage": {
           "kind": "source",

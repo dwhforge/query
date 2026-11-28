@@ -193,9 +193,12 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sample.dwhproj.json");
-        let v0 = include_str!("../../dwh-pipeline/tests/fixtures/projects/v0_legacy_duckdb.json");
+        let v0 = include_str!(
+            "../../dwh-pipeline/tests/fixtures/projects/refused_v0_missing_format_version.json"
+        );
         fs::write(&path, v0).unwrap();
         assert_eq!(dwh_pipeline::peek_format_version(v0), 0);
+        assert!(Project::from_json(v0).is_err(), "legacy document must not load");
 
         backup_if_format_upgrade(path.to_str().unwrap()).unwrap();
         let bak = PathBuf::from(format!("{}.bak", path.display()));
@@ -203,9 +206,11 @@ mod tests {
         assert_eq!(fs::read_to_string(&bak).unwrap(), v0);
 
         // Current version: no further bak overwrite required for equal version.
-        let mut upgraded = Project::from_json(v0).unwrap();
-        upgraded.format_version = PROJECT_FORMAT_VERSION;
-        fs::write(&path, upgraded.to_json_pretty().unwrap()).unwrap();
+        let current = Project::from_json(include_str!(
+            "../../dwh-pipeline/tests/fixtures/projects/v6_minimal_duckdb.json"
+        ))
+        .unwrap();
+        fs::write(&path, current.to_json_pretty().unwrap()).unwrap();
         let bak_before = fs::read_to_string(&bak).unwrap();
         backup_if_format_upgrade(path.to_str().unwrap()).unwrap();
         assert_eq!(fs::read_to_string(&bak).unwrap(), bak_before);
@@ -254,10 +259,16 @@ mod tests {
         let proj_dir = home.join("proj");
         fs::create_dir_all(&proj_dir).unwrap();
         let path = proj_dir.join("p.dwhproj.json");
-        let v0 = include_str!("../../dwh-pipeline/tests/fixtures/projects/v0_legacy_duckdb.json");
+        // On-disk legacy file (cannot be loaded); in-memory project is current-format.
+        let v0 = include_str!(
+            "../../dwh-pipeline/tests/fixtures/projects/refused_v0_missing_format_version.json"
+        );
         fs::write(&path, v0).unwrap();
 
-        let project = Project::from_json(v0).unwrap();
+        let project = Project::from_json(include_str!(
+            "../../dwh-pipeline/tests/fixtures/projects/v6_minimal_duckdb.json"
+        ))
+        .unwrap();
         let saved = save_project_with_secrets(path.to_str().unwrap(), &project).unwrap();
         assert_eq!(saved.format_version, PROJECT_FORMAT_VERSION);
         let on_disk = fs::read_to_string(&path).unwrap();
@@ -267,7 +278,7 @@ mod tests {
             "saved file must carry the current format version"
         );
         let bak = PathBuf::from(format!("{}.bak", path.display()));
-        assert!(bak.is_file(), "v0 upgrade must leave .bak");
+        assert!(bak.is_file(), "replacing a pre-CURRENT file must leave .bak");
         assert_eq!(fs::read_to_string(&bak).unwrap(), v0);
         let reloaded = load_project_with_secrets(path.to_str().unwrap()).unwrap();
         assert_eq!(reloaded.format_version, PROJECT_FORMAT_VERSION);

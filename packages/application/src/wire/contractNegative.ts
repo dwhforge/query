@@ -13,7 +13,7 @@ import type {
 
 // Missing required Project.workspace
 export const badProjectMissingWorkspace: Project = {
-  format_version: 5,
+  format_version: 6,
   id: "p",
   name: "x",
   connections: [],

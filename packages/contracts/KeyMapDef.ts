@@ -7,8 +7,8 @@ import type { KeyMapTimeMode } from "./KeyMapTimeMode";
 /**
  * Named join-key alias table (project resource).
  *
- * Canonical tuple fields only. Historical `from_column` / `to_column` live in
- * [`crate::keymap_migrate`] (JSON migration), not on this type or generated contracts.
+ * Canonical tuple fields only. Historical `from_column` / `to_column` are not supported
+ * ([ADR-0057](../../../docs/adr/0057-canonical-domain-no-dual-representation.md)).
  */
 export type KeyMapDef = { id: string, name: string, 
 /**

@@ -1,5 +1,5 @@
 {
-  "format_version": 5,
+  "format_version": 6,
   "id": "p1",
   "name": "Fixture",
   "root_path": "/tmp/fixture/project.json",

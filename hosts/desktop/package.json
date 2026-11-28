@@ -7,7 +7,7 @@
   "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && node ../scripts/vite-build-electron.mjs",
+    "build": "tsc -p tsconfig.json --noEmit && node ../../frontend/scripts/vite-build-electron.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

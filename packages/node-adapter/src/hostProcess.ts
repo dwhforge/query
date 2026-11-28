@@ -182,7 +182,11 @@ export class HostProcess {
     this.socket?.destroy();
     this.socket = null;
     this.rejectAll(new Error("Host closed"));
-    this.child?.kill();
+    try {
+      this.child?.kill();
+    } catch {
+      /* restricted environments may deny kill; process still exits with parent */
+    }
     this.child = null;
   }
 }

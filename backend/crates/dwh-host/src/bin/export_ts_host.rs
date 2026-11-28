@@ -3,6 +3,9 @@
 use std::path::PathBuf;
 
 use dwh_host::commands::keymap::{KeyMapReadResultDto, KeyMapWhArgs, KeyMapWriteResultDto};
+use dwh_host::commands::pg_import::{
+    PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
+};
 use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
 use dwh_host::error::HostError;
 use dwh_engine::{KeyMapDirtyBaseline, KeyMapDirtyDelta};
@@ -22,6 +25,12 @@ fn main() {
     // ADR-0056 Phase 0: roots that may not be reachable from Save/KeyMap DTOs alone.
     KeyMapDirtyDelta::export_all_to(&out).expect("export KeyMapDirtyDelta");
     KeyMapDirtyBaseline::export_all_to(&out).expect("export KeyMapDirtyBaseline");
+
+    // ADR-0056 Z2: PgImport Host DTOs.
+    PgImportScanArgs::export_all_to(&out).expect("export PgImportScanArgs");
+    PgImportCommitArgs::export_all_to(&out).expect("export PgImportCommitArgs");
+    PgImportDiagnoseArgs::export_all_to(&out).expect("export PgImportDiagnoseArgs");
+    PgImportScanHit::export_all_to(&out).expect("export PgImportScanHit");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

@@ -105,9 +105,9 @@ pub use pg_import::{
     adopt_fresh_write_metadata, commit_pg_import, diagnosis_notes, import_fingerprint,
     import_write_refusal, metadata_matches, assert_read_only_catalog_sql,
     columns_catalog_sql, constraints_catalog_sql, diagnose_mapping_sql, foreign_keys_catalog_sql,
-    relations_catalog_sql, viewdef_catalog_sql, ConfirmedBinding, ImportColumn, MappingDecision,
-    MappingKeyDiagnosis,
-    PgImportOutcome, PgImportPlan, PgImportRegistry, PgRelationSnapshot, PlannedRelation,
+    relations_catalog_sql, viewdef_catalog_sql, ConfirmedBinding, FkSuggestion, ImportColumn,
+    ImportTimeMode, JoinEquality, MappingDecision, MappingKeyDiagnosis, PgImportOutcome,
+    PgImportPlan, PgImportRegistry, PgRelationSnapshot, PlannedRelation, PlannedWorkingQuery,
 };
 pub use file_path::{
     looks_absolute_cross_platform, portable_relative, relativize_project_file_paths,

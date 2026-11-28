@@ -72,7 +72,7 @@ pub fn is_mapping_candidate(decision: MappingDecision, rule: bool) -> bool {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportTimeMode {
     Static,
@@ -88,7 +88,7 @@ pub enum BindingStatus {
     Broken,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct ImportColumn {
     pub name: String,
     pub data_type: String,
@@ -98,7 +98,7 @@ pub struct ImportColumn {
     pub is_primary_key: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct FkSuggestion {
     pub from_schema: String,
     pub from_name: String,
@@ -108,7 +108,7 @@ pub struct FkSuggestion {
     pub to_columns: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct PgRelationSnapshot {
     pub schema: String,
     pub name: String,
@@ -148,7 +148,7 @@ pub fn schema_fingerprint(cols: &[ImportColumn]) -> String {
     sha256_hex(&lines)
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct BindingSuggestion {
     pub from_columns: Vec<String>,
     pub output_columns: Vec<String>,
@@ -174,7 +174,7 @@ pub fn suggest_binding(cols: &[ImportColumn]) -> BindingSuggestion {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct ConfirmedBinding {
     pub from_columns: Vec<String>,
     pub output_columns: Vec<String>,
@@ -185,7 +185,7 @@ pub struct ConfirmedBinding {
     pub write_back: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct PlannedRelation {
     pub schema: String,
     pub name: String,
@@ -217,13 +217,13 @@ pub struct PlannedRelation {
     pub quality_notes: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct JoinEquality {
     pub left: String,
     pub right: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct PlannedWorkingQuery {
     pub token: String,
     pub name: String,
@@ -250,7 +250,7 @@ pub struct PlannedWorkingQuery {
     pub extra_equalities: Vec<JoinEquality>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct PgImportPlan {
     pub commit_token: String,
     pub expected_fingerprint: String,
@@ -324,7 +324,7 @@ pub struct PgImportRegistry {
     pub applied_tokens: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct PgImportOutcome {
     pub project: Project,
     pub already_applied: bool,
@@ -332,7 +332,11 @@ pub struct PgImportOutcome {
     pub reused_query_ids: Vec<String>,
     pub created_map_ids: Vec<String>,
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub focus_query_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
     pub focus_step_index: Option<u32>,
     pub open_join_lens: bool,
     pub touched_map_ids: Vec<String>,
@@ -582,12 +586,18 @@ AND b.{vf}::timestamp < COALESCE(a.{vt}::timestamp, 'infinity'::timestamp) \
     Ok(head)
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct MappingKeyDiagnosis {
+    #[ts(type = "number")]
     pub null_from: i64,
+    #[ts(type = "number")]
     pub duplicate_from_groups: i64,
+    #[ts(type = "number")]
     pub null_outputs: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
     pub overlapping_pairs: Option<i64>,
+    #[serde(default)]
     pub notes: Vec<String>,
 }
 

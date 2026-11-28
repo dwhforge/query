@@ -9,10 +9,11 @@
 use std::path::PathBuf;
 
 use dwh_pipeline::{
-    ApplyKeyMapOutputBinding, CheckDeltaAttribution, CheckRun, Destination, DbtTarget,
-    DeriveMode, ExecutionEngine, FilePathKind, KeyMapAuthoringContext, KeyMapDef, KeyMapEntry,
-    KeyMapStorage, MappingCheck, Materialization, ObjectTarget, PgImportRegistry, Project,
-    QueryExecution, S3Params, TransformationStep, PROJECT_FORMAT_VERSION,
+    ApplyKeyMapOutputBinding, CheckDeltaAttribution, CheckRun, ConfirmedBinding, Destination,
+    DbtTarget, DeriveMode, ExecutionEngine, FilePathKind, ImportColumn, KeyMapAuthoringContext,
+    KeyMapDef, KeyMapEntry, KeyMapStorage, MappingCheck, MappingKeyDiagnosis, Materialization,
+    ObjectKind, ObjectTarget, PgImportOutcome, PgImportPlan, PgImportRegistry, PgRelationSnapshot,
+    PlannedRelation, Project, QueryExecution, S3Params, TransformationStep, PROJECT_FORMAT_VERSION,
 };
 use ts_rs::TS;
 
@@ -91,6 +92,15 @@ fn main() {
     KeyMapDef::export_all_to(&out).expect("export KeyMapDef");
     KeyMapEntry::export_all_to(&out).expect("export KeyMapEntry");
     PgImportRegistry::export_all_to(&out).expect("export PgImportRegistry");
+    // ADR-0056 Z2: PgImport plan / diagnose / outcome roots (pulls ImportColumn, ConfirmedBinding, …).
+    PgImportPlan::export_all_to(&out).expect("export PgImportPlan");
+    PlannedRelation::export_all_to(&out).expect("export PlannedRelation");
+    ConfirmedBinding::export_all_to(&out).expect("export ConfirmedBinding");
+    ImportColumn::export_all_to(&out).expect("export ImportColumn");
+    PgRelationSnapshot::export_all_to(&out).expect("export PgRelationSnapshot");
+    MappingKeyDiagnosis::export_all_to(&out).expect("export MappingKeyDiagnosis");
+    PgImportOutcome::export_all_to(&out).expect("export PgImportOutcome");
+    ObjectKind::export_all_to(&out).expect("export ObjectKind");
     ObjectTarget::export_all_to(&out).expect("export ObjectTarget");
     TransformationStep::export_all_to(&out).expect("export TransformationStep");
 

@@ -37,7 +37,7 @@ interface Props {
   saveInFlightMapIds: string[];
   onClose: () => void;
   onRequestNewConnection: () => void;
-  onCommitted: (outcome: PgImportOutcome<Project>, submitted: Project) => void;
+  onCommitted: (outcome: PgImportOutcome, submitted: Project) => void;
 }
 
 function splitList(raw: string): string[] {
@@ -371,6 +371,8 @@ export function PgImportWizard({
           insert_ok: false,
           update_ok: false,
           delete_ok: false,
+          view_definition: null,
+          view_definition_available: null,
           schema_fingerprint: "",
           mapping_decision: draft.decision,
           confirmed: null,
@@ -451,6 +453,7 @@ export function PgImportWizard({
     return {
       token: workingToken,
       name: "Анализ связей",
+      left_query_id: null,
       left_relation: workLeft ? splitKey(workLeft) : null,
       map_relation: [schema, name],
       input_columns: splitList(workInputs),
@@ -458,6 +461,8 @@ export function PgImportWizard({
         map_column: col,
         destination_column: outputs[i] || col,
       })),
+      as_of_column: null,
+      right_query_id: null,
       right_relation: workRight ? splitKey(workRight) : null,
       join_type: workJoin,
       left_on: splitList(workLeftOn),

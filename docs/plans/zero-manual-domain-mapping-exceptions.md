@@ -62,15 +62,16 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Field | Content |
 |-------|---------|
 | Location | `packages/application/src/models/pgImport.ts`; `packages/ui/src/lib/pgImport.ts` |
-| Source | Handwritten TS |
-| Target | Partial contracts (`PgImportRegistry`, …) + unexported Host plan/scan |
-| Semantic difference | Registry optionality; plan/scan/diagnose not in contracts; UI adds refuse helpers |
-| Generation limitation | Plan/scan structs exist in Rust without `TS` / export |
+| Source | Was handwritten TS; **Z2 CLOSED** for plan/scan/commit/diagnose types |
+| Target | Generated contracts (`PgImportPlan`, `PgImportScan*`, `PgImportCommitArgs`, `PgImportOutcome`, …) |
+| Semantic difference | None for wire shapes — Application/UI re-export contracts |
+| Generation limitation | Closed (TS derive + export_ts / export_ts_host) |
 | Domain ownership | Registry + write-back refusal → **Rust**. UI messaging only |
 | Alternative | **GENERATE** plan/scan/commit DTOs; **ELIMINATE** TS duplicates; **MOVE** refusal to Host |
-| Runtime cost | Duplicate maintenance; bridge may send untyped Project |
+| Runtime cost | Duplicate maintenance eliminated for wire types |
 | Recommendation | **GENERATE** + **ELIMINATE** duplicates + **MOVE** refusal |
 | Acceptance | Single generated types; Host refuses illegal writes without UI |
+| Z2 status | **CLOSED** for GENERATE/ELIMINATE wire duplicates. Residual: `importWriteRefusal` / `writeBackBlock` messaging (see X-009) |
 
 ### X-005 — Matching / fuzzy / dataset Host types
 

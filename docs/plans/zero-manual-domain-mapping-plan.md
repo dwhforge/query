@@ -17,25 +17,32 @@
 
 - [x] Audit + exception register + plan  
 - [x] ADR-0056 / AGENTS.md / OpenSpec update  
-- [ ] Owner review  
+- [x] Owner review (approved @ `433c5d3` with plan corrections)
 
 ---
 
-## Phase Z1 — Wire-as-document for Project IR (eliminate toWire)
+## Phase Z1 — Wire-as-document for Project IR (eliminate toWire) — **AUTHORIZED**
 
 **Goal:** Delete `packages/application/src/wire/toWire.ts`.
 
-1. Switch Application public IR types to `@dwhforge/contracts` (`Project`, `Workspace`, `QueryDef`, `TransformationStep`, `KeyMapDef`, `KeyMapEntry`, `ObjectTarget`, connections/sources, …).
-2. Replace draft-only needs with:
-   - form-local `Partial` / omit types in UI editors, **or**
-   - generated Rust draft DTOs only if Host must accept incomplete documents.
-3. Move authoritative migration/defaulting to Rust load/save (shrink/delete TS `migrateProject` dual logic).
-4. Unify Desktop bridge + Application `hostOperations` + CLI on the same contract-typed args (no dual preview path).
-5. Retarget UI `types/pipeline` re-exports to contracts.
-6. Negative compile tests: incomplete **wire** payloads still fail; incomplete **form** types remain local.
-7. Regression: save/load, legacy projects, references, mapping/matching smoke, Desktop + CLI.
+**Corrections (mandatory):**
 
-**Exit:** Zero recursive domain converters; `toWire.ts` removed.
+1. Do **not** scatter Rust defaults across TS constructors. Prefer generated inbound optionality (`#[ts(optional)]` matching `#[serde(default)]`), exported Rust constants/default fixtures via existing `export-ts` bins, and/or directional inbound DTOs. No extra UUID/default RPCs.
+2. **Eliminate** `migrateProject()` as domain migration — do not keep it as “soft normalize.” Exception-register any caller that cannot use Rust load/save migration.
+3. Retained helpers are temporary pending ADR-0056 slices — not permanently TS-owned by purity (`targetKey`, `syncSourcesFromQueries`, identity helpers, publish rules, construction).
+4. Export `PROJECT_FORMAT_VERSION` (and practical defaults) from Rust — do not hand-mirror `= 5`.
+5. Reuse shared Application `hostOperations` for save/load/preview/describe touched by Z1; preserve Electron/CLI policies.
+6. **No real customer projects yet** — legacy wire shapes are not sacred. Prefer natural Rust/Serde + max ts-rs; change internal RPC/TS contracts when updating all consumers together. Prefer versioned Rust migration into a canonical form over permanent dual representations. Document breaking changes before implementing; avoid purely stylistic breaks.
+
+**Steps:**
+
+1. Annotate serde-defaulted Rust fields for inbound TS optionality; export constants/defaults; regenerate contracts.
+2. Application re-exports domain IR from `@dwhforge/contracts`; drop parallel interfaces / `source_id`.
+3. Remove `migrateProject` domain path; delete `toWire.ts`; identity Host args.
+4. Bridge delegates preview/describe/save to Application host ops where practical.
+5. Fix Electron e2e harness cwd; verify Desktop + CLI paths.
+
+**Exit:** Zero parallel equivalent IR; zero equivalent mappers; zero new handwritten Rust-default duplication; `toWire.ts` gone; residual exceptions explicit.
 
 ---
 

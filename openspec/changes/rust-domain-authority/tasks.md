@@ -57,15 +57,15 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [x] Exception register (ELIMINATE / GENERATE / MOVE / RETAIN)
 - [x] Ordered plan (Z1 Wire-as-document → delete toWire; Z2–Z4 generate/move; Z5 resume Phase 1)
 - [x] ADR-0056 + AGENTS.md + OpenSpec updated with zero-mapping principle
-- [ ] Owner review of audit / exceptions / plan
-- [ ] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**
+- [x] Owner review of audit / exceptions / plan (approved @ `433c5d3` + Z1 plan corrections)
+- [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter — [report](../../../docs/plans/rust-domain-authority-z1-report.md)
 - [ ] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs
-- [ ] **Z3** Generate Matching / Join / Preview Host DTOs
+- [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins
 - [ ] **Z4** Annotation polish + identity allocation decision
 
-## 2. Phase 1 — reuse existing Rust (AFTER zero-mapping audit acceptance + preferably Z1)
+## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)
 
-- [ ] **1a** KeyMap validate/SCD/dirty-delta authority — **SUSPENDED** pending audit review
+- [ ] **1a** KeyMap validate/SCD/dirty-delta authority — **SUSPENDED** until Z1 acceptance
 - [ ] **1b** Batched matching accept+plan (shared registries/indexes once; plan ≠ save)
 - [ ] **1c** Authoring graph-deps + caps
 - [ ] **1d** Tuple mapping plan authority

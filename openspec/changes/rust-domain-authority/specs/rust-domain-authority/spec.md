@@ -70,7 +70,7 @@ Wherever TypeScript and Rust represent the same semantic domain object, TypeScri
 
 - **WHEN** CI runs contract checks
 - **THEN** generated TypeScript SHALL match Rust exports
-- **AND** representative Rust↔TS Serde round-trip fixtures SHALL pass, including custom ObjectTarget and skipped/default/nullable fields required for legacy project compatibility
+- **AND** representative Rust↔TS Serde round-trip fixtures SHALL pass for the canonical wire representation (prefer natural Serde/ts-rs; do not retain historical shapes solely for legacy compatibility)
 
 #### Scenario: New domain command types
 

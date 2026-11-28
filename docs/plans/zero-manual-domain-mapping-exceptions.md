@@ -23,6 +23,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Today: recursive `toWire*` copy on save/preview. After: identity or leaf defaults |
 | Recommendation | **ELIMINATE** parallel interfaces |
 | Acceptance | Application compiles on contracts; no field dual-maintenance; fixtures green |
+| Z1 status | **CLOSED** — `pipeline.ts` re-exports `@dwhforge/contracts` |
 
 ### X-002 — `toWire.ts` conversion module
 
@@ -38,6 +39,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Full-tree allocation/copy per save/preview today |
 | Recommendation | **ELIMINATE** (do not assume retention) |
 | Acceptance | Module deleted; callers pass contract-typed values; behavior parity tests |
+| Z1 status | **CLOSED** — module deleted |
 
 ### X-003 — `dirtyDelta.ts` parallel types
 
@@ -53,6 +55,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Trivial today (`toWireKeyMapDirtyDelta`) |
 | Recommendation | **ELIMINATE** |
 | Acceptance | Single type; KeyMap WH args typecheck |
+| Z1 status | **CLOSED** — re-export contracts |
 
 ### X-004 — Application + UI `pgImport` type copies
 
@@ -126,6 +129,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Dual migration drift |
 | Recommendation | **MOVE DOMAIN OPERATION TO RUST** (authoritative); thin TS factory OK for empty ids if non-authoritative |
 | Acceptance | Legacy load tests only on Rust path; TS migrate shrinks or deletes |
+| Z1 status | **CLOSED** — `migrateProject` removed from Application/UI |
 
 ### X-009 — UI KeyMap / PG write gates
 
@@ -154,20 +158,21 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Alternative | Single Application Host façade with contract types |
 | Recommendation | **ELIMINATE** dual path |
 | Acceptance | Desktop and CLI same typed construction |
+| Z1 status | **CLOSED** — bridge uses Application `createHostOperations` for preview/describe/save |
 
 ### X-011 — MatchingTabSession / KeyMap editor session
 
 | Field | Content |
 |-------|---------|
 | Location | `matching/types.ts`, `mappings/keyMap/types.ts` |
-| Source | Application workflow |
-| Target | N/A (session) |
-| Semantic difference | Session ledger ≠ Project document; embeds KeyMapDef/tuples |
+| Source | Application workflow **container** |
+| Target | N/A (session shell) |
+| Semantic difference | Session ledger ≠ Project document; embeds domain plans/decisions/candidates/revisions/outcomes/receipts |
 | Generation limitation | N/A |
-| Domain ownership | Workflow → TS; embedded maps → **contracts** |
-| Alternative | Compose `KeyMapDef` from contracts inside session |
-| Recommendation | **RETAIN WITH JUSTIFICATION** (workflow); embed generated types |
-| Acceptance | No parallel KeyMapDef fields |
+| Domain ownership | **Container/orchestration/presentation → TS.** Embedded domain plans, decisions, candidate identities, semantic revisions, outcomes, persistence receipts → **Rust-generated contracts**. Do not classify the whole session as TS-owned merely because it is a session. |
+| Alternative | Session shell + compose generated contracts for domain embeds |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (session container only); domain embeds → contracts (GENERATE remaining Matching DTOs in Z3) |
+| Acceptance | No parallel domain IR inside session fields |
 
 ### X-012 — Workbench / cancellation / layout / CLI publicProject
 
@@ -199,13 +204,13 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Field | Content |
 |-------|---------|
 | Location | `pipeline.ts` `newId` / `emptyProject` crypto.randomUUID |
-| Source | TS |
-| Target | Document ids |
-| Semantic difference | Convenience vs authoritative identity policy |
-| Domain ownership | If identity rules are domain → Rust; if client-generated UUIDs are accepted by design → TS OK |
-| Alternative | Document as interface allocation **or** Host allocate |
-| Recommendation | **RETAIN WITH JUSTIFICATION** pending product rule; escalate to **MOVE** if Rust must own uniqueness |
-| Acceptance | Explicit ADR/OpenSpec note |
+| Source | Client-proposed ids at interface |
+| Target | Document / Query / Mapping ids |
+| Semantic difference | Interface-local allocation vs durable domain identity semantics |
+| Domain ownership | **Rust owns** Project UID, Query, Mapping, Matching Run identity **semantics**. Client-proposed identifiers permitted where the domain contract explicitly supports them. |
+| Alternative | Keep client mint for supported ids; **no UUID-only RPC** |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (client-proposed where contract allows); helpers temporary pending identity slice — not permanently TS-owned |
+| Acceptance | ADR note; no separate UUID generation RPC |
 
 ### X-015 — MappingCheck projection optional attrs
 

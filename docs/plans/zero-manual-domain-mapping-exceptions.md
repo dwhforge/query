@@ -87,7 +87,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Drift risk; dual edit on field add |
 | Recommendation | **GENERATE** |
 | Acceptance | Contracts freshness; TS imports generated types; no hostTypes duplicate |
-| Z3 status | **PARTIAL** — Z3a caps + KeyMapRead; Z3b `MatchingPlan` + `MatchingRetrieveResult` (+ nested enums/candidates/proposals/metrics) generated and consumed. Remaining: fuzzy/join-tuple/acquire/verify/dataset (see tasks Z3) |
+| Z3 status | **PARTIAL** — Z3a–c: caps, plan/retrieve, fuzzy/JoinTuple/Suggest generated and consumed via `hostTypes` re-exports. Remaining: acquire/verify/lookup structify, dataset matching (see tasks Z3) |
 
 ### X-006 — Join diagnostics / prepare / explain
 
@@ -116,6 +116,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Alternative | **GENERATE** `PreviewResultDto` |
 | Recommendation | **GENERATE** |
 | Acceptance | Contracts; Desktop/CLI typechecked |
+| Z3 status | **CLOSED** — `PreviewResult` + `ColumnMetadata` generated; `pipeline.ts` re-exports |
 
 ### X-008 — `migrateProject` / `emptyProject` defaults
 

@@ -5,11 +5,12 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use ts_rs::TS;
 
 const MAX_TOKEN_FREQUENCY: usize = 32;
 const MAX_TOKEN_CANDIDATES: usize = 16;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct FuzzyPair {
     pub from_key: String,
     pub to_key: String,
@@ -17,16 +18,21 @@ pub struct FuzzyPair {
     pub edits: u32,
     pub ambiguous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub alt_to_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub alt_score: Option<f64>,
     /// Comparison label when fuzzy scored a sibling name column (id Join).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub from_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub to_label: Option<String>,
     /// Composite From tuple ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)). Empty → `[from_key]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub from_parts: Vec<String>,
 }
 

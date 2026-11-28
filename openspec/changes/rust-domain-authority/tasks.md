@@ -63,11 +63,11 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
   - [x] Z3a — `MatchingCapsDto` + `MATCHING_CAPS` constants; `KeyMapReadResult` → generated DTO; no parallel TS caps
   - [x] Z3b — MatchingPlan + MatchingRetrieveResult (+ nested wire types); DatasetMatchingPlan aliases MatchingPlan
-  - [ ] Z3c — Fuzzy + JoinTuple + Suggest
+  - [x] Z3c — Fuzzy + JoinTuple + Suggest (+ PreviewResult/ColumnMetadata)
   - [ ] Z3d — Advanced acquire/verify/lookup (structify residual `json!`)
   - [ ] Z3e — Dataset matching
-  - [ ] Z3f–h — Join prepare/diagnostics, explain/near-miss, PreviewResult
-  - [ ] Command registry: keep string dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry)
+  - [ ] Z3f–g — Join prepare/diagnostics, explain/near-miss
+  - [x] Command registry decision: keep string Host dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry; no new HostCommand enum this slice)
 - [ ] **Z4** Annotation polish + identity allocation decision
 
 ## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)

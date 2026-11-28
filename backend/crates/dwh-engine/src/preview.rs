@@ -7,17 +7,19 @@ use dwh_pipeline::{ConnectionDef, SourceDef, TransformationStep, Workspace};
 use duckdb::arrow::record_batch::RecordBatch;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
+use ts_rs::TS;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct ColumnMetadata {
     pub name: String,
     #[serde(rename = "type")]
     pub col_type: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct PreviewResult {
     pub columns: Vec<ColumnMetadata>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub rows: Vec<Vec<JsonValue>>,
     pub sql: String,
 }

@@ -69,5 +69,7 @@
 
 - **Z3a:** `MatchingCapsDto`, `MATCHING_CAPS` constants, `KeyMapReadResult` → `KeyMapReadResultDto`.
 - **Z3b:** `MatchingPlan` + `MatchingRetrieveResult` (+ nested) exported; `DatasetMatchingPlan` aliases `MatchingPlan`.
+- **Z3c:** Fuzzy / JoinTuple / `JoinKeyFuzzySuggest` + `PreviewResult`/`ColumnMetadata` generated; `hostTypes` and `pipeline.ts` re-export.
 - Command registry: keep string Host dispatch; typed Args/Result via `export_ts_host` (no parallel TS registry).
+- Remaining Z3: Advanced acquire/verify/lookup structify, Dataset matching, Join prepare/diagnostics/explain.
 - Do not begin Phase 1.

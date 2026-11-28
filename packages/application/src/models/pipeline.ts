@@ -75,23 +75,13 @@ export { PROJECT_FORMAT_VERSION } from "@dwhforge/contracts";
 
 export type { PgImportRegistry } from "./pgImport";
 
-/** Preview column metadata — Host DTO GENERATE deferred (Z3). */
+/** Preview column metadata / result — generated Host DTOs (ADR-0056 Z3). */
 export type ColumnType = "INTEGER" | "VARCHAR" | "FLOAT" | "TIMESTAMP" | "BOOLEAN";
-
-export interface ColumnMetadata {
-  name: string;
-  type: ColumnType | string;
-}
+export type { ColumnMetadata, PreviewResult } from "@dwhforge/contracts";
+import type { ColumnMetadata } from "@dwhforge/contracts";
 
 export interface TableSchema {
   columns: ColumnMetadata[];
-}
-
-/** Preview result — Host DTO GENERATE deferred (Z3). */
-export interface PreviewResult {
-  columns: ColumnMetadata[];
-  rows: unknown[][];
-  sql: string;
 }
 
 /** Temporary graph/picker helpers — migration debt pending xref/graph slice (ADR-0056). */

@@ -22,6 +22,7 @@ use dwh_pipeline::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::collections::HashSet;
+use ts_rs::TS;
 
 const SCORE_CUTOFF: f64 = 0.88;
 const KEY_SCAN_CAP: usize = 200;
@@ -32,19 +33,19 @@ const CONTEXT_SIDE_COLS: usize = 6;
 const CONTEXT_MAP_ENTRIES: usize = 40;
 const CONTEXT_VALUE_CHARS: usize = 80;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct FuzzyFieldSample {
     pub name: String,
     pub value: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct FuzzyKeySample {
     pub key: String,
     pub fields: Vec<FuzzyFieldSample>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct FuzzyAliasExample {
     pub map_id: String,
     pub map_name: String,
@@ -53,7 +54,7 @@ pub struct FuzzyAliasExample {
 }
 
 /// Domain context packed for the leftover LLM chat (not used by fuzzy scoring).
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct FuzzyChatContext {
     pub left_query_id: String,
     pub left_query_name: String,
@@ -78,8 +79,10 @@ pub struct FuzzyChatContext {
     /// Sibling name/label per Join key (same maps used for fuzzy-by-name).
     /// Lets LLM-queued pairs keep `from_name` / `to_name` attrs on Write (ADR-0028/0042).
     #[serde(default)]
+    #[ts(type = "Record<string, string>")]
     pub left_key_labels: std::collections::BTreeMap<String, String>,
     #[serde(default)]
+    #[ts(type = "Record<string, string>")]
     pub right_key_labels: std::collections::BTreeMap<String, String>,
 }
 
@@ -107,32 +110,36 @@ impl Default for FuzzyChatContext {
 
 /// Presence on the existing Suggest command opts into read-only full-tuple
 /// retrieval, not legacy Auto's per-column/composite-slot remapping policy.
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, TS)]
 #[serde(deny_unknown_fields)]
 pub struct JoinTupleRequest {
     /// Exact left tuple in Join ON order. None searches bounded unmatched left
     /// tuples; Some (including NULL parts) restricts SQL before sampling.
     #[serde(default)]
+    #[ts(optional)]
     pub source_parts: Option<Vec<Option<String>>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct JoinTupleValue {
     pub parts: Vec<Option<String>>,
+    #[ts(type = "number")]
     pub occurrences: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct JoinTupleCandidate {
     /// Index into tuple_report.right_universe, never a display-string identity.
+    #[ts(type = "number")]
     pub right_index: usize,
     /// Equal-weight mean of ALL aligned fields. None means at least one field
     /// exceeds the shared matcher's length bound; candidate is still pickable.
+    #[ts(type = "number | null")]
     pub score: Option<f64>,
     pub field_scores: Vec<Option<f64>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct JoinTupleSource {
     pub source: JoinTupleValue,
     /// Every bounded right candidate, score-descending, then tuple-ascending.
@@ -140,7 +147,7 @@ pub struct JoinTupleSource {
     pub candidates: Vec<JoinTupleCandidate>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct JoinTupleReport {
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
@@ -149,18 +156,24 @@ pub struct JoinTupleReport {
     /// Parts are never joined/split; NULL, empty, and literal ∅ stay distinct.
     pub right_universe: Vec<JoinTupleValue>,
     /// Left totals are scoped to source_parts when supplied, unmatched otherwise.
+    #[ts(type = "number")]
     pub left_distinct_total: u64,
+    #[ts(type = "number")]
     pub left_occurrences_total: u64,
+    #[ts(type = "number")]
     pub right_distinct_total: u64,
+    #[ts(type = "number")]
     pub right_occurrences_total: u64,
     pub left_truncated: bool,
     pub right_truncated: bool,
+    #[ts(type = "number")]
     pub tuple_cap: usize,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinKeyFuzzySuggest {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
@@ -171,19 +184,25 @@ pub struct JoinKeyFuzzySuggest {
     /// Unmatched left keys with no accepted suggestion (chat input).
     pub leftover_left: Vec<String>,
     pub leftover_right: Vec<String>,
+    #[ts(type = "number")]
     pub scanned_left: u64,
+    #[ts(type = "number")]
     pub scanned_right: u64,
+    #[ts(type = "number")]
     pub unmatched_left_total: u64,
+    #[ts(type = "number")]
     pub unmatched_right_total: u64,
     /// Distinct unmatched keys exceeded the scan cap.
     pub truncated: bool,
     /// When set, Auto did not score (e.g. composite join keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub disabled_reason: Option<String>,
     pub chat_context: FuzzyChatContext,
     /// Authoritative retrieval result in tuple mode. Legacy scalar suggestion /
     /// leftover/count fields are not populated in this mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub tuple_report: Option<JoinTupleReport>,
 }
 

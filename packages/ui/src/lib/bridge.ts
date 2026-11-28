@@ -85,11 +85,11 @@ export function setBridgeHostClient(client: HostClient | null): void {
 }
 
 /**
- * HostClient that always returns decoded payloads (ADR-0056).
+ * Decoded HostClient without E2E holds (ADR-0056).
  * Explicit clients are assumed decoded; Electron platform still resolves
  * ADR-0029 envelopes — unwrap once here before Application/bridge callers.
  */
-function activeHostClient(): HostClient {
+function decodedHostClient(): HostClient {
   if (bridgeHostClient) return bridgeHostClient;
   const platform = getHostPlatform();
   return {
@@ -99,6 +99,48 @@ function activeHostClient(): HostClient {
         (args ?? {}) as Record<string, unknown>,
       );
       return unpackInvokeReply<T>(reply as InvokeReply<T> | T);
+    },
+  };
+}
+
+/**
+ * HostClient adapter boundary: E2E holds apply here so shared Application
+ * hostOperations (preview/describe/save) and bridge `invoke` share one path.
+ * Do not restore duplicate RPC implementations for interception.
+ */
+function activeHostClient(): HostClient {
+  const inner = decodedHostClient();
+  return {
+    async invoke<T>(command: string, args?: object): Promise<T> {
+      const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
+      let e2eBridge: typeof import("./e2eBridge") | null = null;
+      let previewHold: ReturnType<
+        typeof import("./e2eBridge").e2eClaimPreviewHold
+      > = null;
+      let joinHold: ReturnType<
+        typeof import("./e2eBridge").e2eClaimJoinHold
+      > = null;
+      if (e2e) {
+        e2eBridge = await import("./e2eBridge");
+        await e2eBridge.e2eMaybeHoldDescribe(command);
+        previewHold = e2eBridge.e2eClaimPreviewHold(command);
+        joinHold = e2eBridge.e2eClaimJoinHold(command);
+        await previewHold?.pending;
+      }
+      try {
+        const decoded = await inner.invoke<T>(command, args);
+        if (joinHold) {
+          joinHold.start();
+          await joinHold.pending;
+          if (joinHold.error) throw new Error(joinHold.error);
+          if ("result" in joinHold) return joinHold.result as T;
+        }
+        return decoded;
+      } finally {
+        e2eBridge?.e2eNotifyDescribeSettled(command);
+        previewHold?.settle();
+        joinHold?.settle();
+      }
     },
   };
 }
@@ -242,38 +284,15 @@ function bridge() {
   return getHostPlatform();
 }
 
-/** IPC → dwh-host via decoded HostClient (ADR-0056); e2e holds stay UI-only. */
+/** IPC → dwh-host via HostClient adapter (E2E holds live on that boundary). */
 async function invoke<T>(
   cmd: string,
   args?: object,
 ): Promise<T> {
-  const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
-  let e2eBridge: typeof import("./e2eBridge") | null = null;
-  let previewHold: ReturnType<typeof import("./e2eBridge").e2eClaimPreviewHold> = null;
-  let joinHold: ReturnType<typeof import("./e2eBridge").e2eClaimJoinHold> = null;
-  if (e2e) {
-    e2eBridge = await import("./e2eBridge");
-    await e2eBridge.e2eMaybeHoldDescribe(cmd);
-    previewHold = e2eBridge.e2eClaimPreviewHold(cmd);
-    joinHold = e2eBridge.e2eClaimJoinHold(cmd);
-    await previewHold?.pending;
-  }
   try {
-    const decoded = await activeHostClient().invoke<T>(cmd, args);
-    if (joinHold) {
-      // Hold a real host response, not the host lane itself.
-      joinHold.start();
-      await joinHold.pending;
-      if (joinHold.error) throw new Error(joinHold.error);
-      if ("result" in joinHold) return joinHold.result as T;
-    }
-    return decoded;
+    return await activeHostClient().invoke<T>(cmd, args);
   } catch (e: unknown) {
     throw normalizeHostReject(e);
-  } finally {
-    e2eBridge?.e2eNotifyDescribeSettled(cmd);
-    previewHold?.settle();
-    joinHold?.settle();
   }
 }
 
@@ -970,7 +989,7 @@ export function commitPgImport(args: {
   project: Project;
   plan: import("./pgImport").PgImportPlan;
   connectionString: string;
-}): Promise<import("./pgImport").PgImportOutcome<Project>> {
+}): Promise<import("./pgImport").PgImportOutcome> {
   return invoke("commit_pg_import", args);
 }
 

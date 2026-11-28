@@ -12,8 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
-const frontendRoot = path.resolve(scriptsDir, "..");
-const repoRoot = path.resolve(frontendRoot, "..");
+const repoRoot = path.resolve(scriptsDir, "..", "..");
 const appRoot = path.join(repoRoot, "packages/ui");
 const componentsDir = path.join(appRoot, "src/components");
 
@@ -37,7 +36,9 @@ function run(cfg) {
     "npx",
     ["playwright", "test", "-c", cfg],
     {
-      cwd: frontendRoot,
+      // Repo root: Playwright resolves workspace @playwright/test once.
+      // `frontend/` as cwd can load a second copy and reject test() registration.
+      cwd: repoRoot,
       stdio: "inherit",
       shell: process.platform === "win32",
       env: process.env,

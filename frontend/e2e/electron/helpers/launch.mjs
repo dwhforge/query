@@ -15,9 +15,10 @@ const frontendRoot = path.resolve(
   "../../..",
 );
 const root = path.resolve(frontendRoot, "..");
-const desktopRoot = path.join(frontendRoot, "desktop");
+/** ADR-0055 Desktop host (was `frontend/desktop`). */
+const desktopRoot = path.join(root, "hosts", "desktop");
 const backendRoot = path.join(root, "backend");
-const require = createRequire(path.join(frontendRoot, "package.json"));
+const require = createRequire(path.join(desktopRoot, "package.json"));
 
 export function fixtureTemplateDir() {
   return path.join(frontendRoot, "e2e/electron/fixtures/mapping-create");
@@ -165,7 +166,9 @@ function electronExecutable() {
   } catch {
     /* fall through */
   }
-  return path.join(frontendRoot, "node_modules", "electron", "dist", "electron");
+  const hoisted = path.join(root, "node_modules", "electron", "dist", "electron");
+  if (fs.existsSync(hoisted)) return hoisted;
+  return path.join(desktopRoot, "node_modules", "electron", "dist", "electron");
 }
 
 /**

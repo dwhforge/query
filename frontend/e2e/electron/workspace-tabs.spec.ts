@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mjs";
-import { emptyMatchingSession } from "../../app/src/app/matching/types";
+import { emptyMatchingSession } from "../../../packages/application/src/matching/types.ts";
 
 let session: Awaited<ReturnType<typeof launchIsolatedSession>>;
 test.beforeEach(async () => {

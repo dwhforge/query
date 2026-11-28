@@ -1,5 +1,5 @@
 import { test, expect, type Page, type ElectronApplication } from "@playwright/test";
-import type { Project } from "../../app/src/types/pipeline";
+import type { Project } from "@dwhforge/contracts";
 import fs from "node:fs";
 import path from "node:path";
 import {

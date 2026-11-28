@@ -77,6 +77,8 @@ for (const a of process.argv.slice(2)) {
 pwArgs.push(...forward);
 
 run("npx", pwArgs, {
+  // `frontend/` cwd: specs and helpers resolve fixtures relative to this tree.
+  // Nested Playwright under frontend/node_modules must stay absent (use root).
   cwd: frontendRoot,
   shell: true,
   env: { ...process.env, DWH_E2E: "1" },

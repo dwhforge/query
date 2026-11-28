@@ -2,8 +2,11 @@ import { test, expect } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
 import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mjs";
-import { applyDecision } from "../../app/src/app/matching/reviewLogic";
-import { emptyMatchingSession, type MatchingPlanDraft } from "../../app/src/app/matching/types";
+import { applyDecision } from "../../../packages/application/src/matching/reviewLogic.ts";
+import {
+  emptyMatchingSession,
+  type MatchingPlanDraft,
+} from "../../../packages/application/src/matching/types.ts";
 
 // Synthetic live evidence for persistence tests ONLY. Not production demo output,
 // not a demo-policy bypass, and not evidence that live retrieval has run.

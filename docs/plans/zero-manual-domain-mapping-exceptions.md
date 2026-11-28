@@ -284,15 +284,15 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Recommendation | **RETAIN WITH JUSTIFICATION** — natural Rust enum + custom Serde is the domain; pinned `#[ts(type=…)]` is required so generation matches wire. Do not add a parallel DTO |
 | Acceptance | No second ObjectTarget mapper; contracts pin equals Serde |
 
-### X-022 — Project `root_path` outbound skip
+### X-022 — Project session path vs document
 
 | Field | Content |
 |-------|---------|
-| Location | `Project.root_path` `skip_serializing` on disk; Host `project_to_ipc_value` reinjects for load/save IPC |
-| Semantic difference | Never on disk; present on Host session responses so clients need not invent pathHint as SoT |
-| Recommendation | **RETAIN** disk skip; **ELIMINATE** IPC pathHint necessity via Host reinjection (Z4) |
-| Acceptance | Disk/fixture serialize omits `root_path`; load/save IPC includes it when set |
-| Z4 status | **CLOSED** for IPC reinjection (`project_to_ipc_value`); pathHint remains defensive fallback only |
+| Location | Host `ProjectContext { project, rootPath }`; `Project` has no `root_path` |
+| Semantic difference | Open-file path is session/IPC composition, never a document field |
+| Recommendation | **ELIMINATE** field-on-Project + JSON reinjection; **RETAIN** Host-owned `ProjectContext` |
+| Acceptance | Load/save return typed `ProjectContext`; Application/UI single path owner via ProjectController ports |
+| Phase 1a status | **CLOSED** (ProjectContext commit) |
 
 ### X-023 — Soft-migrate helpers (`normalizeAttrsProjection`, `*Eff`)
 

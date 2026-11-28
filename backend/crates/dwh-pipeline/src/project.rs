@@ -125,11 +125,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ConnectionBinding>>", optional)]
     pub connection_bindings: Vec<ConnectionBinding>,
-    /// Absolute path of the open project file — **runtime only**, never written to disk
-    /// (derived from Open/Save path). Old files may still contain it; load ignores it.
-    #[serde(default, skip_serializing)]
-    #[ts(optional = nullable)]
-    pub root_path: Option<String>,
+    // Session open-file path is Host `ProjectContext.root_path` (ADR-0056 Phase 1a).
+    // Legacy on-disk `root_path` keys are ignored (serde unknown-field default).
     #[serde(default)]
     pub connections: Vec<ConnectionDef>,
     #[serde(default)]
@@ -799,7 +796,6 @@ mod tests {
             project_uid: String::new(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![ConnectionDef {
                 id: "conn_pg".into(),
                 name: "local".into(),
@@ -894,7 +890,6 @@ mod tests {
             project_uid: String::new(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![],
             sources: vec![],
             workspace: Workspace {

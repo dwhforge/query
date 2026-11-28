@@ -11,6 +11,8 @@ import type { PreviewPhase } from "../preview/previewState";
 /** Ephemeral execution input. App still owns selection and Join scope construction. */
 export type QueryPreviewInput = {
   project: Project;
+  /** Open-file path from ProjectContext — never stored on Project. */
+  projectFile?: string | null;
   workspace: Workspace | null;
   enabled: boolean;
   surface: string;
@@ -69,19 +71,21 @@ export class QueryPreviewController {
   private isCurrent(input: QueryPreviewInput, request: number) {
     return isCurrentRequest(this.generation, request) && this.ports.current() === input;
   }
-  private validateCache(project: Project) {
+  private cacheProjectFile: string | null | undefined = undefined;
+  private validateCache(project: Project, projectFile?: string | null) {
     const old = this.cacheOwner;
     if (!old || old.workspace !== project.workspace || old.connections !== project.connections ||
-      old.sources !== project.sources || old.root_path !== project.root_path || old.project_uid !== project.project_uid ||
+      old.sources !== project.sources || this.cacheProjectFile !== projectFile || old.project_uid !== project.project_uid ||
       old.references !== project.references || old.connection_bindings !== project.connection_bindings ||
       old.execution_engine !== project.execution_engine || old.target_dialect !== project.target_dialect) this.cache.clear();
     this.cacheOwner = project;
+    this.cacheProjectFile = projectFile;
   }
   /** Actual input/availability changes schedule; QueryContext revisions do not. */
   autoPreview = () => {
     this.invalidate();
     const input = this.ports.current();
-    this.validateCache(input.project);
+    this.validateCache(input.project, input.projectFile);
     this.publish({ ...idle(), input, phase: input.workspace ? "queued" : "idle" });
     if (!input.enabled || !input.workspace) return;
     this.timer = this.timers.set(() => {
@@ -94,7 +98,7 @@ export class QueryPreviewController {
     const input = this.ports.current();
     const ws = input.workspace;
     if (!ws) return;
-    this.validateCache(input.project);
+    this.validateCache(input.project, input.projectFile);
     const request = nextRequestGen(this.generation);
     const base = { input, result: null, phase: "running" as const, mode, loading: true };
     this.publish(base);
@@ -108,7 +112,8 @@ export class QueryPreviewController {
     }
     try {
       const result = await this.ports.preview(workspaceForPreviewTransport(ws),
-        input.project.connections ?? [], input.project.sources ?? [], projectRefContext(input.project),
+        input.project.connections ?? [], input.project.sources ?? [],
+        projectRefContext(input.project, input.projectFile),
         mode === "full" ? { fullPreview: true } : { rowLimit: PREVIEW_SAMPLE_LIMIT });
       if (!this.isCurrent(input, request)) return;
       if (key) this.cache.set(key, result);
@@ -154,6 +159,7 @@ export class QueryPreviewController {
     this.invalidate();
     this.cache.clear();
     this.cacheOwner = null;
+    this.cacheProjectFile = undefined;
     this.publish(idle());
   };
 }

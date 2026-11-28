@@ -32,12 +32,7 @@ references?: Array<ProjectReference>,
 /**
  * Owner connection id → global connection id. No secrets.
  */
-connection_bindings?: Array<ConnectionBinding>, 
-/**
- * Absolute path of the open project file — **runtime only**, never written to disk
- * (derived from Open/Save path). Old files may still contain it; load ignores it.
- */
-root_path?: string | null, connections: Array<ConnectionDef>, sources: Array<SourceDef>, workspace: Workspace, 
+connection_bindings?: Array<ConnectionBinding>, connections: Array<ConnectionDef>, sources: Array<SourceDef>, workspace: Workspace, 
 /**
  * dbt Core major line (v1/v2). Wire name stays `dbt_target` (alias `dbt_runtime`).
  */

@@ -281,8 +281,11 @@ export function matchingDatasetCompare(runId: string, otherRunId: string): Promi
   return invoke<DatasetMatchingComparison>("matching_dataset_compare", { runId, otherRunId });
 }
 
-export function projectRefContext(project: Project): ProjectRefContext {
-  return appProjectRefContext(project);
+export function projectRefContext(
+  project: Project,
+  rootPath?: string | null,
+): ProjectRefContext {
+  return appProjectRefContext(project, rootPath);
 }
 
 function bridge() {
@@ -905,7 +908,10 @@ export function commitPgImport(
   return invoke("commit_pg_import", args);
 }
 
-export function saveProject(path: string, project: Project): Promise<Project> {
+export function saveProject(
+  path: string,
+  project: Project,
+): Promise<import("@dwhforge/contracts").ProjectContext> {
   return hostOps().saveProject(path, project);
 }
 
@@ -960,9 +966,10 @@ export function relinkReference(
 export function refreshReference(
   project: Project,
   referenceId: string,
+  projectFile?: string | null,
 ): Promise<ProjectReference> {
   return invoke<ProjectReference>("refresh_reference", {
-    projectFile: project.root_path,
+    projectFile: projectFile ?? undefined,
     projectUid: project.project_uid,
     referenceId,
     references: project.references ?? [],
@@ -1018,12 +1025,12 @@ export function copyReferencedObject(
 export function loadProject(
   path: string,
   opts?: { remember?: boolean },
-): Promise<Project> {
+): Promise<import("@dwhforge/contracts").ProjectContext> {
   const args = {
     path,
     remember: opts?.remember ?? false,
   } satisfies LoadProjectArgs;
-  return invoke<Project>("load_project", args as Record<string, unknown>);
+  return invoke("load_project", args as Record<string, unknown>);
 }
 
 export function getLastProjectPath(): Promise<string | null> {

@@ -8,7 +8,7 @@ import { targetKey, externalTarget, type JoinType, type ColumnMetadata, type Obj
 
 import type { JoinDraftReader, StepEditorProps } from "./QueryStepEditor";
 
-export function JoinStepEditor(props: Pick<StepEditorProps, "step" | "index" | "commit" | "project" | "queryId" | "refCatalogs" | "openCheck" | "loadJoinColumns" | "joinDraftReader" | "diagnostics" | "schemaEnabled">) {
+export function JoinStepEditor(props: Pick<StepEditorProps, "step" | "index" | "commit" | "project" | "projectPath" | "queryId" | "refCatalogs" | "openCheck" | "loadJoinColumns" | "joinDraftReader" | "diagnostics" | "schemaEnabled">) {
   const { project, queryId: activeQueryId, index: selectedStepIndex, step: selectedStep, refCatalogs, commit: replaceStepAt, openCheck: openMappingCheckSetup } = props;
   const queries = project.workspace.queries;
   const otherQueries = queries.filter(q => q.id !== activeQueryId);
@@ -36,7 +36,7 @@ export function JoinStepEditor(props: Pick<StepEditorProps, "step" | "index" | "
         .finally(() => { if (!cancelled) setJoinColsLoading(false); });
     }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [activeQueryId, selectedStepIndex, selectedStep.type, joinRightId, project.workspace, project.connections, project.sources, project.root_path, props.schemaEnabled]);
+  }, [activeQueryId, selectedStepIndex, selectedStep.type, joinRightId, project.workspace, project.connections, project.sources, props.projectPath, props.schemaEnabled]);
   useEffect(() => {
     const reader: JoinDraftReader = { read: () => selectedStep.type === "Join" ? { queryId: activeQueryId, pairs: joinKeyDraftRef.current, type: joinType } : null };
     props.joinDraftReader.current = reader;

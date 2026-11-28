@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { emptyProject } from "../models/pipeline";
 import { labProject, projectFingerprint, replaceProject, type SwitchDecision } from "./lifecycle";
 
-const original = { ...emptyProject("work"), root_path: "/work/p.json", last_dbt_export_path: "/export" };
-assert.equal(projectFingerprint(original), projectFingerprint({ ...original, connections: [], root_path: "/moved.json" }));
+const original = { ...emptyProject("work"), last_dbt_export_path: "/export" };
+assert.equal(projectFingerprint(original), projectFingerprint({ ...original, connections: [] }));
 assert.notEqual(projectFingerprint(original), projectFingerprint({ ...original, name: "edited" }));
 const lab = labProject("recon_ship_sales", { queries: [], focus_query_id: "" }, original,
   { default_execution_engine: "postgres", default_destination_kind: "postgres" });
 assert.notEqual(lab.project_uid, original.project_uid);
 assert.notEqual(lab.id, original.id);
-assert.equal(lab.root_path, undefined);
 assert.equal(lab.last_dbt_export_path, undefined);
 assert.equal(lab.execution_engine, "duckdb");
 assert.equal(lab.destination?.kind, "duckdb");

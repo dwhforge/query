@@ -177,11 +177,12 @@ for (const edit of ["map-body", "connections", "sources", "path", "uid", "refere
     assert.equal(heavyPreviewCacheKey(project.workspace, "a"), heavyPreviewCacheKey(h.project.workspace, "a"));
   } else if (edit === "connections") project.connections = [...(project.connections ?? [])];
   else if (edit === "sources") project.sources = [...(project.sources ?? [])];
-  else if (edit === "path") project.root_path = "/different/project.json";
   else if (edit === "uid") project.project_uid = "other";
   else if (edit === "references") project.references = [];
   else project.connection_bindings = [];
-  h.change({ project, workspace: project.workspace });
+  h.change(edit === "path"
+    ? { project, workspace: project.workspace, projectFile: "/different/project.json" }
+    : { project, workspace: project.workspace });
   pending = h.owner.run(); assert.equal(h.calls.length, 2, edit);
   h.calls[1].reply.resolve(result("fresh")); await pending;
 }

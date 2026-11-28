@@ -2743,29 +2743,29 @@ impl HostState {
                 drop(db);
                 let a: commands::project::SaveProjectArgs =
                     serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
-                let saved = commands::project::save_project(a)?;
-                commands::project::project_to_ipc_value(&saved)
+                let ctx = commands::project::save_project(a)?;
+                serde_json::to_value(ctx).map_err(|e| RpcError::from(e.to_string()))
             }
             "save_project" => {
                 drop(db);
                 let a: commands::project::SaveProjectArgs =
                     serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
                 let path = a.path.clone();
-                let saved = commands::project::save_project(a)?;
+                let ctx = commands::project::save_project(a)?;
                 remember_project_path(&path)?;
-                commands::project::project_to_ipc_value(&saved)
+                serde_json::to_value(ctx).map_err(|e| RpcError::from(e.to_string()))
             }
             "load_project" => {
                 drop(db);
                 let a: commands::project::LoadProjectArgs = serde_json::from_value(args)
                     .map_err(|e| HostError::validation(format!("load_project args: {e}")))?;
                 let path = a.path.clone();
-                let (project, remember) = commands::project::load_project(a)?;
+                let (ctx, remember) = commands::project::load_project(a)?;
                 // Default false: reference catalogs / peeks must not steal the session path.
                 if remember {
                     let _ = remember_project_path(&path);
                 }
-                commands::project::project_to_ipc_value(&project)
+                serde_json::to_value(ctx).map_err(|e| RpcError::from(e.to_string()))
             }
             "get_last_project_path" => {
                 drop(db);

@@ -40,12 +40,11 @@ fn shared_object_target_external() {
 }
 
 #[test]
-fn shared_project_minimal_deserializes_and_skips_root_path_on_write() {
+fn shared_project_minimal_ignores_legacy_root_path() {
     let project: Project = serde_json::from_str(&load("project_minimal.json")).unwrap();
     assert_eq!(project.id, "p1");
-    assert_eq!(project.root_path.as_deref(), Some("/tmp/fixture/project.json"));
     let out = serde_json::to_value(&project).unwrap();
-    assert!(out.get("root_path").is_none(), "root_path skipped: {out}");
+    assert!(out.get("root_path").is_none(), "root_path not on Project: {out}");
 }
 
 #[test]

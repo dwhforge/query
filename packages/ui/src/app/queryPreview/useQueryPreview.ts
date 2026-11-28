@@ -6,14 +6,17 @@ import { QueryPreviewController, type QueryPreviewInput } from "./controller";
 /** React wiring only: the controller owns the entire Data preview lifecycle. */
 export function useQueryPreview(options: {
   project: Project;
+  projectFile?: string | null;
   workspace: Workspace | null;
   enabled: boolean;
   surface: string;
   clientError(message: string | null): void;
 }) {
-  const { project, workspace, enabled, surface } = options;
-  const input = useMemo<QueryPreviewInput>(() => ({ project, workspace, enabled, surface }),
-    [project, workspace, enabled, surface]);
+  const { project, projectFile, workspace, enabled, surface } = options;
+  const input = useMemo<QueryPreviewInput>(
+    () => ({ project, projectFile, workspace, enabled, surface }),
+    [project, projectFile, workspace, enabled, surface],
+  );
   const current = useRef(input);
   current.current = input;
   const errorPort = useRef(options.clientError);

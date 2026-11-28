@@ -33,13 +33,13 @@ class FakeHost implements HostClient {
       const path = String(args?.path ?? "");
       const project = this.projects.get(path);
       if (!project) throw new Error(`${this.label}: missing ${path}`);
-      return project as T;
+      return { project, rootPath: path } as T;
     }
     if (command === "save_project" || command === "save_project_tool") {
       const path = String(args?.path ?? "");
       const project = args?.project as Project;
       this.projects.set(path, project);
-      return project as T;
+      return { project, rootPath: path } as T;
     }
     if (command === "describe_workspace" || command === "preview_workspace") {
       return { columns: [{ name: "id", type: "VARCHAR" }], rows: [], sql: "" } as T;
@@ -58,16 +58,18 @@ const appB = createApplication({ host: hostB });
 
 const pathA = "/tmp/a.dwhproj.json";
 const pathB = "/tmp/b.dwhproj.json";
-const projectA = { ...emptyProject("Alpha"), id: "a", project_uid: "uid-a", root_path: pathA };
-const projectB = { ...emptyProject("Beta"), id: "b", project_uid: "uid-b", root_path: pathB };
+const projectA = { ...emptyProject("Alpha"), id: "a", project_uid: "uid-a" };
+const projectB = { ...emptyProject("Beta"), id: "b", project_uid: "uid-b" };
 hostA.projects.set(pathA, projectA);
 hostB.projects.set(pathB, projectB);
 
 {
   const loadedA = await appA.host.loadProject(pathA);
   const loadedB = await appB.host.loadProject(pathB);
-  assert(loadedA.project_uid === "uid-a", "A loads A");
-  assert(loadedB.project_uid === "uid-b", "B loads B");
+  assert(loadedA.project.project_uid === "uid-a", "A loads A");
+  assert(loadedB.project.project_uid === "uid-b", "B loads B");
+  assert(loadedA.rootPath === pathA, "A context path");
+  assert(loadedB.rootPath === pathB, "B context path");
   assert(!hostA.calls.includes("load_project") || hostA.projects.has(pathA), "A map intact");
   assert(hostA.calls.filter((c) => c === "load_project").length >= 1, "A invoked");
   assert(hostB.calls.filter((c) => c === "load_project").length >= 1, "B invoked");

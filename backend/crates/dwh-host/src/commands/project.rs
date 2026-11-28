@@ -1,23 +1,31 @@
 //! Project persistence commands (ADR-0013 / ADR-0030 / ADR-0032 / ADR-0029).
+//! Session path lives on [`ProjectContext`], never on the document [`Project`] (ADR-0056 Phase 1a).
 
 use crate::error::{HostError, RpcError};
 use crate::secrets_io;
 use dwh_pipeline::Project;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use ts_rs::TS;
 
-/// Serialize a Project for Host IPC: document Serde still skips `root_path` on
-/// disk, but session responses reinject the runtime path so clients need not
-/// pathHint-overlay after load/save (ADR-0056 Z4 / X-022).
-pub fn project_to_ipc_value(project: &Project) -> Result<Value, RpcError> {
-    let mut value = serde_json::to_value(project).map_err(|e| RpcError::from(e.to_string()))?;
-    if let Some(path) = project.root_path.as_ref() {
-        if let Some(obj) = value.as_object_mut() {
-            obj.insert("root_path".into(), Value::String(path.clone()));
+/// Host session composition: durable document + open-file path (ADR-0056 Phase 1a / X-022).
+/// Owned by Host (IPC/session), not by the pipeline document model.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectContext {
+    pub project: Project,
+    /// Absolute path of the open project file. Absent for unsaved / lab documents.
+    #[serde(default)]
+    #[ts(optional)]
+    pub root_path: Option<String>,
+}
+
+impl ProjectContext {
+    pub fn with_path(project: Project, root_path: impl Into<Option<String>>) -> Self {
+        Self {
+            project,
+            root_path: root_path.into(),
         }
     }
-    Ok(value)
 }
 
 /// IPC args for `save_project` (ADR-0029 wire DTO).
@@ -25,7 +33,7 @@ pub fn project_to_ipc_value(project: &Project) -> Result<Value, RpcError> {
 #[serde(rename_all = "camelCase")]
 pub struct SaveProjectArgs {
     pub path: String,
-    /// Full project document (ADR-0056 Phase 0: strong `Project` wire type from pipeline).
+    /// Full project document (path-free; ADR-0056 Phase 1a).
     pub project: Project,
 }
 
@@ -40,21 +48,23 @@ pub struct LoadProjectArgs {
     pub remember: Option<bool>,
 }
 
-pub fn save_project(args: SaveProjectArgs) -> Result<Project, RpcError> {
-    secrets_io::save_project_with_secrets(&args.path, &args.project).map_err(|e| {
-        HostError::validation(format!("Failed to save project: {e}")).into()
-    })
+pub fn save_project(args: SaveProjectArgs) -> Result<ProjectContext, RpcError> {
+    let project = secrets_io::save_project_with_secrets(&args.path, &args.project)
+        .map_err(|e| RpcError::from(HostError::validation(format!("Failed to save project: {e}"))))?;
+    Ok(ProjectContext::with_path(project, Some(args.path)))
 }
 
-pub fn load_project(args: LoadProjectArgs) -> Result<(Project, bool), RpcError> {
-    let mut project = secrets_io::load_project_with_secrets(&args.path).map_err(|e| {
-        if e.contains("Unsupported project format_version") {
+pub fn load_project(args: LoadProjectArgs) -> Result<(ProjectContext, bool), RpcError> {
+    let project = secrets_io::load_project_with_secrets(&args.path).map_err(|e| {
+        RpcError::from(if e.contains("Unsupported project format_version") {
             HostError::unsupported(e)
         } else {
             HostError::validation(format!("Failed to load project: {e}"))
-        }
+        })
     })?;
-    project.root_path = Some(args.path.clone());
     let remember = args.remember.unwrap_or(false);
-    Ok((project, remember))
+    Ok((
+        ProjectContext::with_path(project, Some(args.path.clone())),
+        remember,
+    ))
 }

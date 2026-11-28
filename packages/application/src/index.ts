@@ -73,3 +73,9 @@ export {
   type SwitchDecision,
   type ReplacementState,
 } from "./projects/lifecycle";
+export {
+  projectContext,
+  contextProject,
+  contextRootPath,
+  type ProjectContext,
+} from "./projects/openContext";

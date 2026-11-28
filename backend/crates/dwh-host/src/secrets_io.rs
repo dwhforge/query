@@ -109,7 +109,6 @@ pub fn save_project_with_secrets(path: &str, project: &Project) -> Result<Projec
             save_secrets_file(&store)?;
         }
     }
-    project.root_path = Some(path.to_string());
     Ok(project)
 }
 
@@ -139,7 +138,6 @@ pub fn backup_if_format_upgrade(path: &str) -> Result<(), String> {
 pub fn load_project_with_secrets(path: &str) -> Result<Project, String> {
     let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut project = Project::from_json(&raw)?;
-    project.root_path = None;
 
     // Migrate project-local connections (legacy files) into global, then attach runtime list.
     let global = if project.connections.is_empty() {

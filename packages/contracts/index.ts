@@ -168,6 +168,7 @@ export type { PlannedWorkingQuery } from "./PlannedWorkingQuery";
 export type { PostgresParams } from "./PostgresParams";
 export type { PreviewResult } from "./PreviewResult";
 export type { Project } from "./Project";
+export type { ProjectContext } from "./ProjectContext";
 export type { ProjectReference } from "./ProjectReference";
 export type { QueryDef } from "./QueryDef";
 export type { QueryExecution } from "./QueryExecution";

@@ -339,7 +339,6 @@ mod tests {
             project_uid: "uid-owner".into(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![],
             sources: vec![],
             workspace: Workspace {
@@ -379,7 +378,6 @@ mod tests {
             project_uid: "uid-consumer".into(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![],
             sources: vec![],
             workspace: Workspace {

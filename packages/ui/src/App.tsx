@@ -428,6 +428,10 @@ function App() {
   const project = projectBag.project;
   const projectRef = useRef(project);
   projectRef.current = project;
+  /** Sole UI mirror of open-file path — written only via ProjectController ports.setRootPath. */
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const projectPathRef = useRef<string | null>(null);
+  projectPathRef.current = projectPath;
   const pendingTupleBatchRef = useRef<{
     token: object;
     resolve: (result: TupleBatchCommitResult) => void;
@@ -903,14 +907,14 @@ function App() {
     projectUid: project.project_uid, queryId: activeQueryId, stepIndex: selectedStepIndex,
     view: `${tabKey(centerTab)}:${bottomTab}`, mode: joinLensOn ? "lens" : "preview",
     workspace: project.workspace,
-    connections: project.connections, sources: project.sources, projectFile: project.root_path ?? undefined,
+    connections: project.connections, sources: project.sources, projectFile: projectPath ?? undefined,
   });
   queryContextRef.current = queryContext;
   const contextIsCurrent = (captured: QueryContext) =>
     isCurrentQueryContext(captured, queryContextRef.current!) &&
     captured.projectUid === projectRef.current.project_uid && captured.workspace === projectRef.current.workspace &&
     captured.connections === projectRef.current.connections && captured.sources === projectRef.current.sources &&
-    captured.projectFile === projectRef.current.root_path;
+    captured.projectFile === projectPathRef.current;
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [exportFiles, setExportFiles] = useState<string[]>([]);
   const [otherProgress, setOpProgress] = useState<OpProgressState | null>(null);
@@ -1085,7 +1089,7 @@ function App() {
     Boolean(addRefPending);
 
   const queryPreview = useQueryPreview({
-    project, workspace: dataWorkspace,
+    project, projectFile: projectPath, workspace: dataWorkspace,
     enabled: !overlayOpen && centerTab.kind === "query",
     surface: tabKey(centerTab),
     clientError: (message) => {
@@ -1149,7 +1153,7 @@ function App() {
       projectDialect(project),
       connections,
       sources,
-      projectRefContext(project),
+      projectRefContext(project, projectPath),
     )
       .then((m) => {
         if (!cancelled && session === querySessionGenerationRef.current && contextIsCurrent(context)) {
@@ -1191,7 +1195,7 @@ function App() {
       projectUid: projectRef.current.project_uid, queryId: query.id, stepIndex,
       view: `${tabKey(QUERY_TAB)}:${view ?? bottomTab}`, mode: (lens ?? joinLensOn) ? "lens" : "preview",
       workspace: projectRef.current.workspace,
-      connections: projectRef.current.connections, sources: projectRef.current.sources, projectFile: projectRef.current.root_path ?? undefined,
+      connections: projectRef.current.connections, sources: projectRef.current.sources, projectFile: projectPathRef.current ?? undefined,
     }, true);
     setCenterTab(QUERY_TAB);
     setSelectedKeyMapId(null);
@@ -1240,7 +1244,7 @@ function App() {
   );
 
   useEffect(() => {
-    const file = project.root_path;
+    const file = projectPath;
     const refs = project.references ?? [];
     if (!file || refs.length === 0) {
       setRefStatuses((cur) => (cur.length === 0 ? cur : []));
@@ -1257,10 +1261,10 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [project.root_path, project.references]);
+  }, [projectPath, project.references]);
 
   useEffect(() => {
-    const file = project.root_path;
+    const file = projectPath;
     const refs = project.references ?? [];
     if (!file || refs.length === 0) {
       setRefCatalogs((cur) =>
@@ -1273,7 +1277,8 @@ function App() {
       const next: typeof refCatalogs = {};
       for (const r of refs) {
         try {
-          const owner = await loadProject(resolveOwnerPath(file, r.locator));
+          const ownerCtx = await loadProject(resolveOwnerPath(file, r.locator));
+          const owner = ownerCtx.project;
           next[r.id] = {
             alias: r.alias,
             queries: owner.workspace.queries.map((q) => ({
@@ -1294,10 +1299,10 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [project.root_path, project.references]);
+  }, [projectPath, project.references]);
 
   async function handleAddReference() {
-    let path = project.root_path;
+    let path = projectPath;
     if (!path) {
       const pickedSave =
         (await save({
@@ -1306,15 +1311,13 @@ function App() {
         })) ?? null;
       if (typeof pickedSave !== "string") return;
       try {
-        const saved = await saveProject(pickedSave, {
-          ...project,
-          root_path: pickedSave,
-        });
-        path = pickedSave;
+        const savedCtx = await saveProject(pickedSave, { ...project });
+        path = savedCtx.rootPath ?? pickedSave;
+        setProjectPath(path);
+        projectPathRef.current = path;
         setProject((p) => ({
           ...p,
-          ...saved,
-          root_path: pickedSave,
+          ...savedCtx.project,
           connections: p.connections,
         }));
       } catch (e) {
@@ -1333,7 +1336,8 @@ function App() {
       return;
     }
     try {
-      const owner = await loadProject(picked);
+      const ownerCtx = await loadProject(picked);
+      const owner = ownerCtx.project;
       if (
         project.project_uid?.trim() &&
         owner.project_uid?.trim() &&
@@ -1389,7 +1393,7 @@ function App() {
   }
 
   async function handleRelinkReference(ref: ProjectReference) {
-    const file = project.root_path;
+    const file = projectPath;
     if (!file) {
       setError("Save the project before relinking");
       return;
@@ -1414,7 +1418,7 @@ function App() {
   }
 
   async function handleOpenReferenceOwner(ref: ProjectReference) {
-    const file = project.root_path;
+    const file = projectPath;
     if (!file) {
       setError("Save the project to resolve reference paths");
       return;
@@ -1486,7 +1490,7 @@ function App() {
 
   async function createLocalCopyOfExternal(key: string) {
     const target = parseTargetKey(key);
-    const file = project.root_path;
+    const file = projectPath;
     if (!target || !isExternalTarget(target) || !file) {
       setError("Save the project and select an external object first");
       return;
@@ -1611,7 +1615,7 @@ function App() {
       const own = tab.commitLifecycle?.status === "pending" ? ownReceipts.get(tab.id) : undefined;
       const index = own?.joinStepIndex ?? b.joinStepIndex;
       const fingerprint = batchContextFingerprint(project.workspace, b.hostQueryId, index,
-        project.connections ?? [], project.sources ?? [], projectRefContext(project));
+        project.connections ?? [], project.sources ?? [], projectRefContext(project, projectPath));
       const reconciled = reconcileBasicContext(tab, identity, fingerprint, own);
       return tab.advancedRun ? reconcileAdvancedContext(reconciled, identity, fingerprint, own) : reconciled;
     }));
@@ -1848,7 +1852,7 @@ function App() {
     const id = newQueryId(name, queries.map((q) => q.id));
     const bound = connectionId
       ? { path, path_kind: "absolute" as const }
-      : bindFilePath(path, project.root_path);
+      : bindFilePath(path, projectPath);
     const step: TransformationStep =
       kind === "csv"
         ? { type: "LoadCsv", payload: bound }
@@ -2359,7 +2363,7 @@ function App() {
       : null;
 
     // Schema only — avoid LIMIT 50 scans just to populate Join column pickers.
-    const pref = projectRefContext(project);
+    const pref = projectRefContext(project, projectPath);
     const leftRes = leftWs
       ? await describeWorkspace(leftWs, connections, sources, pref).catch(
           () => null,
@@ -2521,7 +2525,7 @@ function App() {
           : [{ name: "Parquet", extensions: ["parquet"] }],
     });
     if (typeof picked !== "string") return;
-    const bound = bindFilePath(picked, project.root_path);
+    const bound = bindFilePath(picked, projectPath);
     const oldPath = selectedStep.payload.path;
     const oldBase = oldPath.split(/[/\\]/).pop() ?? "";
     const newBase = bound.path.split(/[/\\]/).pop() ?? bound.path;
@@ -2598,6 +2602,11 @@ function App() {
       projectRef.current = updater(projectRef.current);
       setProject(updater);
     },
+    rootPath: () => projectPathRef.current,
+    setRootPath: (path) => {
+      projectPathRef.current = path;
+      setProjectPath(path);
+    },
     drafts: () => ({
       mappings: keyMapTabsLiveRef.current,
       matching: matchingTabsLiveRef.current,
@@ -2647,7 +2656,7 @@ function App() {
   const openProjectPath = (path: string, pruneFailedRecent = false) => lifecycle.open(path, pruneFailedRecent);
   const handleSaveProject = () => lifecycle.save();
   const handleSaveProjectAs = () => lifecycle.save(true);
-  const applyLoadedProject = (loaded: Project, pathHint?: string) => lifecycle.applyLoaded(loaded, pathHint);
+  const applyLoadedProject = (loaded: import("@dwhforge/contracts").ProjectContext) => lifecycle.applyLoaded(loaded);
 
   function openKeyMapEditor(
     map: KeyMapDef,
@@ -3345,7 +3354,7 @@ function App() {
     if (!originalTarget && frozenRemapLiveRef.current) return { status: "error", error: "Full tuple Mapping is unavailable in frozen Check remap. Open the live Join." };
     if (!originalTarget && mapWritesInFlight.current) return { status: "error", error: "A Mapping write is already in progress." };
     const fingerprint = batchContextFingerprint(atStart.workspace, target.hostQueryId, target.joinStepIndex,
-      atStart.connections ?? [], atStart.sources ?? [], projectRefContext(atStart));
+      atStart.connections ?? [], atStart.sources ?? [], projectRefContext(atStart, projectPath));
     if (fingerprint !== contextFingerprint) return { status: "error", error: "Join context changed. Reopen Find Matches and review the batch again." };
     const planned = planBatchTupleMapping(atStart.workspace, { ...target, probeSide: "left" }, selections);
     if ("error" in planned) return { status: "error", error: planned.error };
@@ -3377,7 +3386,7 @@ function App() {
       matchingSessionId: matchingOwner?.sessionId, matchingRunId: matchingOwner?.runId,
       projectIdentity: `${atStart.project_uid}:${querySessionGenerationRef.current}`, joinStepIndex: resultingIndex,
       contextFingerprint: batchContextFingerprint(folded.project.workspace, target.hostQueryId, resultingIndex,
-        folded.project.connections ?? [], folded.project.sources ?? [], projectRefContext(folded.project)) };
+        folded.project.connections ?? [], folded.project.sources ?? [], projectRefContext(folded.project, projectPath)) };
     return new Promise<TupleBatchCommitResult>((resolve) => {
       pendingTupleBatchRef.current = { token, resolve, receipt, project: folded.project, session: querySessionGenerationRef.current, map: planned.map,
         joinCtx: planned.joinCtx, count: selections.length };
@@ -3390,7 +3399,7 @@ function App() {
     return !!b && session.commitLifecycle?.status !== "stale" &&
       b.projectIdentity === `${current.project_uid}:${querySessionGenerationRef.current}` &&
       b.contextFingerprint === batchContextFingerprint(current.workspace, b.hostQueryId, b.joinStepIndex,
-        current.connections ?? [], current.sources ?? [], projectRefContext(current));
+        current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPath));
   }
 
   async function runBasicMatching(session: MatchingTabSession): Promise<MatchingTabSession> {
@@ -3399,7 +3408,7 @@ function App() {
     if (session.hasUnsavedDecisions) throw new Error("Review decisions are still dirty. Undo or finish this review before retrieving again.");
     const before = projectRef.current, generation = session.generation, b = session.joinBinding;
     const result = await joinKeyFuzzySuggest(before.workspace, b.hostQueryId, b.joinStepIndex,
-      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before), {});
+      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before, projectPath), {});
     const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
     if (!latest || latest.generation !== generation || latest.hasUnsavedDecisions || before !== projectRef.current || !basicContextCurrent(latest)) {
       throw new Error("Matching context changed while retrieving. No evidence was installed.");
@@ -3424,7 +3433,7 @@ function App() {
     mapWritesInFlight.current++;
     try {
       const verified = await matchingVerifyJoinTuples({ workspace: before.workspace, hostQueryId: b.hostQueryId,
-        joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before),
+        joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before, projectPath),
         verification: { sessionId: session.id, runId: run.id, semanticRevision: session.plan.semanticRevision,
           expectedSemanticRevision: session.plan.semanticRevision, evidenceRevision: run.evidenceRevision, expectedReport: run.report,
           decisions: session.decisions.filter(d => ["confirm_proposed", "choose_alternative"].includes(d.kind)).map(d => ({
@@ -3447,7 +3456,7 @@ function App() {
       const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
       if (!latest) return refused("Matching session was closed before acknowledgement. Inspect the project.");
       const acknowledged = acknowledgeBasicReceipt(latest, result, `${current.project_uid}:${querySessionGenerationRef.current}`,
-        batchContextFingerprint(current.workspace, b.hostQueryId, result.joinStepIndex, current.connections ?? [], current.sources ?? [], projectRefContext(current)),
+        batchContextFingerprint(current.workspace, b.hostQueryId, result.joinStepIndex, current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPath)),
         captureJoinTarget(current, b.hostQueryId, result.joinStepIndex));
       if ("error" in acknowledged) return refused(acknowledged.error);
       return { status: "saved", message: `Applied ${result.appliedCount} complete tuple mappings. Save the project file separately.`, session: acknowledged };
@@ -3461,7 +3470,7 @@ function App() {
     const before = projectRef.current;
     return {
       workspace: before.workspace, connections: before.connections ?? [], sources: before.sources ?? [],
-      projectFile: before.root_path, projectUid: before.project_uid, references: before.references ?? [],
+      projectFile: projectPath ?? undefined, projectUid: before.project_uid, references: before.references ?? [],
       connectionBindings: before.connection_bindings ?? [], executionEngine: before.execution_engine ?? before.target_dialect,
     };
   }
@@ -3513,7 +3522,7 @@ function App() {
         fingerprint: () => {
           const c = projectRef.current;
           const index = appliedReceipt?.joinStepIndex ?? b.joinStepIndex;
-          return batchContextFingerprint(c.workspace, b.hostQueryId, index, c.connections ?? [], c.sources ?? [], projectRefContext(c));
+          return batchContextFingerprint(c.workspace, b.hostQueryId, index, c.connections ?? [], c.sources ?? [], projectRefContext(c, projectPath));
         },
         navigationTarget: () => {
           const index = appliedReceipt?.joinStepIndex ?? b.joinStepIndex;
@@ -3754,7 +3763,7 @@ function App() {
           void (async () => {
             try {
               const loaded = await loadProject(path, { remember: true });
-              applyLoadedProject(loaded, path);
+              applyLoadedProject(loaded);
               setExportMsg(`Opened ${path}`);
               await rememberRecentProject(path);
             } catch (e) {
@@ -3808,9 +3817,11 @@ function App() {
           map: t.map, dirty: Boolean(t.localDraft) || dirtyDeltaHasChanges(t.dirtyDelta ?? null),
         }));
         w.__dwhE2eSaveProject = async (path: string) => {
-          const toSave = { ...projectRef.current, root_path: path };
-          await saveProject(path, toSave);
-          setProject(toSave);
+          const toSave = { ...projectRef.current };
+          const ctx = await saveProject(path, toSave);
+          setProject(ctx.project);
+          setProjectPath(ctx.rootPath ?? path);
+          projectPathRef.current = ctx.rootPath ?? path;
           setExportMsg(`Saved ${path}`);
         };
         w.__dwhE2eArmDescribeHold = e2eArmDescribeHold;
@@ -3906,7 +3917,7 @@ function App() {
           if (!lifecycle.unchangedSince(startupSnapshot)) return;
           // Connections come from app settings, not the remembered document.
           projectRef.current = { ...projectRef.current, connections: globalConns };
-          applyLoadedProject(loaded, path);
+          applyLoadedProject(loaded);
           setExportMsg(`Restored ${path}`);
           const nextRecent = pushRecentProject(settings.recent_projects, path);
           const withRecent = { ...settings, recent_projects: nextRecent };
@@ -4058,7 +4069,7 @@ function App() {
         project.outputs ?? [],
         true,
         sources,
-        projectRefContext(project),
+        projectRefContext(project, projectPath),
       );
       setProject((p) => ({ ...p, last_dbt_export_path: result.path }));
       setExportFiles(result.files);
@@ -4225,15 +4236,15 @@ function App() {
     pendingTupleBatchRef.current?.project === project ||
     (tupleBatchAppliedContext?.projectIdentity === `${project.project_uid}:${querySessionGenerationRef.current}` &&
       tupleBatchAppliedContext.contextFingerprint === batchContextFingerprint(project.workspace,
-        joinLensTarget.hostQueryId, joinLensTarget.joinStepIndex, connections, sources, projectRefContext(project))));
+        joinLensTarget.hostQueryId, joinLensTarget.joinStepIndex, connections, sources, projectRefContext(project, projectPath))));
   const joinLensTargetLiveRef = useRef(joinLensTarget);
   joinLensTargetLiveRef.current = joinLensTarget;
 
   /** Stable ProjectRef for JoinLens memo — fresh object every render breaks memo. */
   const joinLensProjectRef = useMemo(
-    () => projectRefContext(project),
+    () => projectRefContext(project, projectPath),
     [
-      project.root_path,
+      projectPath,
       project.project_uid,
       project.references,
       project.connection_bindings,
@@ -4455,7 +4466,7 @@ function App() {
         hasDrafts={lifecycle.hasUnsavedEditorDrafts()} onChoose={switchChoice} />}
       <AppMenu
         projectName={project.name}
-        projectPath={project.root_path ?? undefined}
+        projectPath={projectPath ?? undefined}
         targetDialect={projectDialect(project)}
         executionEngine={projectEngine(project)}
         destinationKind={projectDestination(project).kind}
@@ -5492,7 +5503,7 @@ function App() {
                       workspace={fullJoin?.workspace ?? project.workspace}
                       connections={connections}
                       sources={sources}
-                      projectRef={projectRefContext(project)}
+                      projectRef={projectRefContext(project, projectPath)}
                       initialPlan={fullJoin?.plan}
                       lockedBindings={fullJoin?.locked}
                       autoEvaluate={false}
@@ -5572,7 +5583,7 @@ function App() {
                       const before = projectRef.current;
                       const runId = (latest.advancedRun ?? latest.basicRun)?.id;
                       const result = await explainJoinKey(before.workspace, b.hostQueryId, b.joinStepIndex, "right", outputs,
-                        before.connections ?? [], before.sources ?? [], projectRefContext(before));
+                        before.connections ?? [], before.sources ?? [], projectRefContext(before, projectPath));
                       const current = matchingTabsLiveRef.current.find(s => s.id === tab.id);
                       if (!current || !basicContextCurrent(current) || current.commitLifecycle || current.joinBinding !== b ||
                         (current.advancedRun ?? current.basicRun)?.id !== runId || projectRef.current.workspace !== before.workspace) {
@@ -5643,7 +5654,7 @@ function App() {
                             const current = projectRef.current;
                             const editor = keyMapTabsLiveRef.current.find((t) => t.map.id === session.targetMapId);
                             return {
-                              owner: JSON.stringify([current.project_uid, current.root_path, current.last_dbt_export_path, current.connections, current.pg_import]),
+                              owner: JSON.stringify([current.project_uid, projectPath, current.last_dbt_export_path, current.connections, current.pg_import]),
                               map: current.workspace.key_maps?.find((m) => m.id === session.targetMapId),
                               externalSeed: !!current.last_dbt_export_path,
                               refusal: (session.targetMapId ? importWriteRefusal(current.pg_import, session.targetMapId) : null) ??
@@ -6097,7 +6108,7 @@ function App() {
                             joinBinding: {
                               projectIdentity: `${project.project_uid}:${querySessionGenerationRef.current}`,
                               contextFingerprint: batchContextFingerprint(project.workspace, opts.hostQueryId, opts.joinStepIndex,
-                                connections, sources, projectRefContext(project)),
+                                connections, sources, projectRefContext(project, projectPath)),
                               hostQueryId: opts.hostQueryId, joinStepIndex: opts.joinStepIndex,
                               leftOn: [...opts.leftOn], rightOn: [...opts.rightOn], rightQueryId: opts.rightQueryId,
                             },
@@ -6193,7 +6204,7 @@ editor: { schemaEnabled: !overlayOpen && centerTab.kind !== "quality" && centerT
                             void openJoinDiagnostic(kind, sample, label)
                           }
                         />
-</>, project, columns: columnChoices, refCatalogs, commit: replaceStepAt,
+</>, project, projectPath, columns: columnChoices, refCatalogs, commit: replaceStepAt,
               changeLoadFile: changeSelectedLoadFile, openMap: openKeyMapEditor, openCheck: openMappingCheckSetup,
               loadJoinColumns: fetchJoinSideColumns, joinDraftReader,
               loadUpstreamColumns: async () => {
@@ -6202,7 +6213,7 @@ editor: { schemaEnabled: !overlayOpen && centerTab.kind !== "quality" && centerT
                 if (!steps.length) return [];
                 const ws = { ...project.workspace, focus_query_id: activeQuery.id,
                   queries: queries.map(q => q.id === activeQuery.id ? { ...q, steps } : q) };
-                return (await previewWorkspace(ws, connections, sources, projectRefContext(project))).columns.map(c => c.name);
+                return (await previewWorkspace(ws, connections, sources, projectRefContext(project, projectPath))).columns.map(c => c.name);
               } },
 commands: { focus: setFocusQueryId, togglePublished: id => setProject(p => togglePublishedOutput(p, id)),
               execution: (id, execution) => setQueries(prev => prev.map(q => q.id === id ? { ...q, execution } : q)),

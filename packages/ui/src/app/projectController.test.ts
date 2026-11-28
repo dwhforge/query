@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { emptyProject, type Project } from "../types/pipeline";
+import { emptyProject, type Project, type ProjectContext } from "../types/pipeline";
 import { emptyMatchingSession } from "./matching/types";
 import { ProjectController, documentFingerprint, projectDocument, type ProjectControllerPorts } from "./projectController";
+import { projectContext } from "@dwhforge/application";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -14,17 +15,20 @@ const matchingDraft = () => emptyMatchingSession({ id: "s", title: "Draft", entr
   scope: "selected", instructionText: "", plan: null, hasUnsavedDecisions: true, chatCollapsed: true });
 
 function harness() {
-  let project: Project = { ...emptyProject("work"), root_path: "/work.dwhproj.json" };
+  let project: Project = emptyProject("work");
+  let rootPath: string | null = "/work.dwhproj.json";
   let drafts: ReturnType<ProjectControllerPorts["drafts"]> = { mappings: [], matching: [], mutationBusy: false };
   const calls = { saves: [] as Project[], loads: 0, labs: 0, resets: [] as (string | undefined)[], prunes: [] as string[], errors: [] as (string | null)[], choices: 0 };
   const ports: ProjectControllerPorts = {
     project: () => project,
     update: (fn) => { project = fn(project); },
+    rootPath: () => rootPath,
+    setRootPath: (path) => { rootPath = path; },
     drafts: () => drafts,
     choose: async () => { calls.choices++; return "discard"; },
     pickSave: async () => "/copy.dwhproj.json",
-    save: async (_path, p) => { calls.saves.push(p); return p; },
-    load: async () => { calls.loads++; return emptyProject("loaded"); },
+    save: async (path, p) => { calls.saves.push(p); return projectContext(p, path); },
+    load: async () => { calls.loads++; return projectContext(emptyProject("loaded"), "/next.json"); },
     loadLab: async () => { calls.labs++; return emptyProject("lab").workspace; },
     defaults: () => ({}), newUid: () => "fork-uid",
     remember: async () => {}, pruneRecent: async (path) => { calls.prunes.push(path); },
@@ -33,30 +37,31 @@ function harness() {
     error: (e) => { calls.errors.push(e); }, message: () => {},
   };
   const controller = new ProjectController(ports);
-  return { controller, ports, calls, get project() { return project; },
+  return { controller, ports, calls, get project() { return project; }, get rootPath() { return rootPath; },
     edit: () => { project = { ...project, name: `${project.name} edited` }; },
     patch: (fn: (p: Project) => Project) => { project = fn(project); },
+    setPath: (path: string | null) => { rootPath = path; },
     get drafts() { return drafts; } };
 }
 
 // Deferred writes acknowledge only the submitted snapshot, for Save and Save As.
 for (const as of [false, true]) {
   const h = harness();
-  const write = deferred<Project>();
+  const write = deferred<ProjectContext>();
   let submitted!: Project;
   h.ports.save = async (_path, p) => { submitted = p; return write.promise; };
   h.edit();
   const uid = h.project.project_uid;
-  const path = h.project.root_path;
+  const path = h.rootPath;
   const saving = h.controller.save(as);
   await tick();
   assert.equal(h.controller.snapshot().busy, true);
   assert.equal(await h.controller.save(), false, "single flight");
   h.edit();
-  write.resolve(submitted);
+  write.resolve(projectContext(submitted, path));
   assert.equal(await saving, false);
   assert.equal(h.project.project_uid, uid, "late Save As cannot reidentify newer work");
-  assert.equal(h.project.root_path, path);
+  assert.equal(h.rootPath, path);
   assert.equal(h.project.name, "work edited edited");
   assert.equal(h.controller.isDirty(), true);
   assert.equal(h.calls.resets.length, 0);
@@ -67,7 +72,7 @@ for (const as of [false, true]) {
 // Edits during the picker are included; successful Save As forks, same-file does not.
 for (const as of [false, true]) {
   const h = harness();
-  h.patch((p) => ({ ...p, root_path: undefined }));
+  h.setPath(null);
   const picker = deferred<string | null>();
   h.ports.pickSave = () => picker.promise;
   const saving = h.controller.save(as);
@@ -75,17 +80,17 @@ for (const as of [false, true]) {
   picker.resolve("/new.dwhproj.json");
   assert.equal(await saving, true);
   assert.equal(h.calls.saves[0].name, "new");
-  assert.equal(h.project.root_path, "/new.dwhproj.json");
+  assert.equal(h.rootPath, "/new.dwhproj.json");
   assert.equal(h.controller.isDirty(), false);
   if (as) assert.equal(h.project.project_uid, "fork-uid");
 }
 {
   const h = harness();
   const uid = h.project.project_uid;
-  h.ports.pickSave = async () => h.project.root_path!;
+  h.ports.pickSave = async () => h.rootPath!;
   assert.equal(await h.controller.save(true), true);
   assert.equal(h.project.project_uid, uid);
-  h.patch((p) => ({ ...p, root_path: "C:\\Work.dwhproj.json" }));
+  h.setPath("C:\\Work.dwhproj.json");
   h.ports.pickSave = async () => "c:/work.dwhproj.json";
   assert.equal(await h.controller.save(true), true);
   assert.equal(h.project.project_uid, uid, "Windows path case normalization");
@@ -106,9 +111,9 @@ for (const fail of [false, true]) {
 // Both entry points use the same late project/draft guard and reset only on commit.
 for (const lab of [false, true]) for (const drift of ["project", "mapping", "matching", "busy"]) {
   const h = harness(); h.edit();
-  const load = deferred<Project>();
+  const load = deferred<ProjectContext>();
   h.ports.load = () => load.promise;
-  h.ports.loadLab = async () => (await load.promise).workspace;
+  h.ports.loadLab = async () => (await load.promise).project.workspace;
   const replacing = lab ? h.controller.loadLab("recon_ship_sales") : h.controller.open("/next.json");
   await tick();
   if (drift === "project") h.edit();
@@ -116,7 +121,7 @@ for (const lab of [false, true]) for (const drift of ["project", "mapping", "mat
   if (drift === "matching") h.drafts.matching.push(matchingDraft());
   if (drift === "busy") h.drafts.mutationBusy = true;
   const before = h.project;
-  load.resolve(emptyProject("other"));
+  load.resolve(projectContext(emptyProject("other"), "/next.json"));
   assert.equal(await replacing, false);
   assert.equal(h.project, before);
   assert.equal(h.calls.resets.length, 0);
@@ -134,7 +139,7 @@ for (const lab of [false, true]) for (const decision of ["cancel", "discard", "s
   else {
     assert.notEqual(h.project.project_uid, originalUid);
     assert.equal(h.controller.isDirty(), lab);
-    assert.equal(h.project.root_path, lab ? undefined : "/next.json");
+    assert.equal(h.rootPath, lab ? null : "/next.json");
   }
 }
 
@@ -153,7 +158,7 @@ for (const owner of ["mapping", "matching"]) {
 // A save racing a switch, map write, or editor-owned save blocks replacement.
 for (const busy of ["map", "editor", "project"]) {
   const h = harness();
-  const hold = deferred<Project>();
+  const hold = deferred<ProjectContext>();
   let saving: Promise<boolean> | undefined;
   if (busy === "map") h.drafts.mutationBusy = true;
   if (busy === "editor") h.drafts.mappings.push({ map: { id: "m", name: "m", entries: [] }, saveInFlight: true });
@@ -161,14 +166,14 @@ for (const busy of ["map", "editor", "project"]) {
   assert.equal(await h.controller.open("/next.json"), false);
   assert.equal(h.calls.loads, 0);
   assert.equal(h.calls.resets.length, 0);
-  if (saving) { hold.resolve(h.project); await saving; }
+  if (saving) { hold.resolve(projectContext(h.project, h.rootPath)); await saving; }
 }
 
 // Save-before-replace stops if either persistence or its MRU await sees newer edits.
 for (const phase of ["write", "recent"]) {
   const h = harness(); h.edit(); h.ports.choose = async () => "save";
   const hold = deferred<void>();
-  if (phase === "write") h.ports.save = async (_path, p) => { await hold.promise; return p; };
+  if (phase === "write") h.ports.save = async (_path, p) => { await hold.promise; return projectContext(p, _path); };
   else h.ports.remember = () => hold.promise;
   const replacing = h.controller.loadLab("recon_ship_sales");
   await tick(); h.edit(); hold.resolve();
@@ -199,12 +204,12 @@ for (const decision of ["cancel", "save", "discard"] as const) {
 // Global connection updates survive both slow persistence and replacement.
 {
   const h = harness();
-  const write = deferred<Project>();
+  const write = deferred<ProjectContext>();
   h.ports.save = () => write.promise;
   const saving = h.controller.save();
   const connections = [{ id: "global", name: "Global", kind: "postgres" as const }];
   h.patch((p) => ({ ...p, connections }));
-  write.resolve(h.project);
+  write.resolve(projectContext(h.project, h.rootPath));
   assert.equal(await saving, true);
   assert.deepEqual(h.project.connections, connections);
   assert.equal(await h.controller.open("/next.json"), true);
@@ -213,32 +218,32 @@ for (const decision of ["cancel", "save", "discard"] as const) {
 
 // Staged loads are single-flight; obsolete writes/refreshes cannot publish into replacements.
 {
-  const h = harness(); const hold = deferred<Project>(); h.ports.load = () => hold.promise;
+  const h = harness(); const hold = deferred<ProjectContext>(); h.ports.load = () => hold.promise;
   const first = h.controller.open("/one.json");
   assert.equal(await h.controller.open("/two.json"), false);
-  hold.resolve(emptyProject("one")); assert.equal(await first, true);
+  hold.resolve(projectContext(emptyProject("one"), "/one.json")); assert.equal(await first, true);
 }
 for (const drift of ["edit", "replace"]) {
   const h = harness(); const hold = deferred<{ workspace: Project["workspace"] }>();
   h.ports.syncMaps = () => hold.promise;
-  h.controller.applyLoaded({ ...emptyProject("exported"), last_dbt_export_path: "/export" });
-  if (drift === "edit") h.edit(); else h.controller.applyLoaded(emptyProject("replacement"));
+  h.controller.applyLoaded(projectContext({ ...emptyProject("exported"), last_dbt_export_path: "/export" }, h.rootPath));
+  if (drift === "edit") h.edit(); else h.controller.applyLoaded(projectContext(emptyProject("replacement"), h.rootPath));
   const before = h.project;
   hold.resolve({ workspace: emptyProject("late").workspace }); await tick();
   assert.equal(h.project, before);
 }
 {
-  const h = harness(); const hold = deferred<Project>(); h.ports.save = () => hold.promise;
+  const h = harness(); const hold = deferred<ProjectContext>(); h.ports.save = () => hold.promise;
   const saving = h.controller.save();
-  h.controller.applyLoaded(emptyProject("forced replacement"));
+  h.controller.applyLoaded(projectContext(emptyProject("forced replacement"), null));
   const before = h.project;
-  hold.resolve(emptyProject("late save")); assert.equal(await saving, false);
+  hold.resolve(projectContext(emptyProject("late save"), h.rootPath)); assert.equal(await saving, false);
   assert.equal(h.project, before);
   assert.equal(h.controller.isDirty(), false);
 }
 {
   const h = harness();
-  assert.equal(documentFingerprint(h.project), documentFingerprint({ ...h.project, root_path: "elsewhere", connections: [] }));
+  assert.equal(documentFingerprint(h.project), documentFingerprint({ ...h.project, connections: [] }));
   assert.ok(projectDocument(h.project).canvas);
   assert.equal(await h.controller.loadLab("mapping_quality"), true);
   assert.ok(h.project.mapping_checks?.length);

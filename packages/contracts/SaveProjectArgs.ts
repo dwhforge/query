@@ -6,6 +6,6 @@ import type { Project } from "./Project";
  */
 export type SaveProjectArgs = { path: string, 
 /**
- * Full project document (ADR-0056 Phase 0: strong `Project` wire type from pipeline).
+ * Full project document (path-free; ADR-0056 Phase 1a).
  */
 project: Project, };

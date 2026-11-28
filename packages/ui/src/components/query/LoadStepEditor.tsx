@@ -2,8 +2,8 @@
 
 import type { StepEditorProps } from "./QueryStepEditor";
 
-export function LoadStepEditor(props: Pick<StepEditorProps, "step" | "index" | "commit" | "project" | "changeLoadFile">) {
-  const { project, step: selectedStep, changeLoadFile: changeSelectedLoadFile } = props;
+export function LoadStepEditor(props: Pick<StepEditorProps, "step" | "index" | "commit" | "project" | "projectPath" | "changeLoadFile">) {
+  const { projectPath, step: selectedStep, changeLoadFile: changeSelectedLoadFile } = props;
   return (<>
     {(selectedStep.type === "LoadCsv" ||
       selectedStep.type === "LoadParquet") && (
@@ -29,7 +29,7 @@ export function LoadStepEditor(props: Pick<StepEditorProps, "step" | "index" | "
           >
             {selectedStep.payload.path}
           </p>
-          {!project.root_path && (
+          {!projectPath && (
             <p className="text-[10px] text-amber-200/80">
               Save the project to store paths relative to the
               project file.

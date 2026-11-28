@@ -7,6 +7,7 @@ import type {
   ConnectionDef,
   PreviewResult,
   Project,
+  ProjectContext,
   SourceDef,
   Workspace,
 } from "../models/pipeline";
@@ -22,9 +23,13 @@ export type ProjectRefContext = {
   executionEngine?: Project["execution_engine"] | Project["target_dialect"];
 };
 
-export function projectRefContext(project: Project): ProjectRefContext {
+/** Session path is passed explicitly — never read from `Project`. */
+export function projectRefContext(
+  project: Project,
+  rootPath?: string | null,
+): ProjectRefContext {
   return {
-    projectFile: project.root_path ?? undefined,
+    projectFile: rootPath ?? undefined,
     projectUid: project.project_uid,
     references: project.references ?? [],
     connectionBindings: project.connection_bindings ?? [],
@@ -51,11 +56,11 @@ export type HostOperations = {
   readonly invoke: Invoker;
   readonly client: HostClient;
   projectRefContext: typeof projectRefContext;
-  loadProject(path: string, remember?: boolean): Promise<Project>;
+  loadProject(path: string, remember?: boolean): Promise<ProjectContext>;
   /** Desktop save path (updates last-opened when remember semantics apply in Host). */
-  saveProject(path: string, project: Project): Promise<Project>;
+  saveProject(path: string, project: Project): Promise<ProjectContext>;
   /** CLI / tool save path — does not touch Electron last-opened. */
-  saveProjectTool(path: string, project: Project): Promise<Project>;
+  saveProjectTool(path: string, project: Project): Promise<ProjectContext>;
   previewWorkspace(
     workspace: Workspace,
     connections?: ConnectionDef[],
@@ -88,13 +93,13 @@ export function createHostOperations(client: HostClient): HostOperations {
     client,
     projectRefContext,
     loadProject(path, remember = false) {
-      return invoke<Project>("load_project", { path, remember });
+      return invoke<ProjectContext>("load_project", { path, remember });
     },
     saveProject(path, project) {
-      return invoke<Project>("save_project", saveProjectArgs(path, project));
+      return invoke<ProjectContext>("save_project", saveProjectArgs(path, project));
     },
     saveProjectTool(path, project) {
-      return invoke<Project>("save_project_tool", saveProjectArgs(path, project));
+      return invoke<ProjectContext>("save_project_tool", saveProjectArgs(path, project));
     },
     previewWorkspace(workspace, connections = [], sources = [], projectRef, opts) {
       return invoke<PreviewResult>("preview_workspace", {

@@ -18,7 +18,7 @@ function canonical(value: unknown): unknown {
 
 /** A comparison token, not another workspace store. Connections are app-global. */
 export function projectFingerprint(project: Project): string {
-  const { connections: _connections, root_path: _path, ...document } = project;
+  const { connections: _connections, ...document } = project;
   return JSON.stringify(canonical(document));
 }
 

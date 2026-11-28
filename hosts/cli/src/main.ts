@@ -142,11 +142,13 @@ async function withHost<T>(fn: (host: LocalHost) => Promise<T>): Promise<T> {
   return withApp(async (_app, host) => fn(host));
 }
 async function load(host: LocalHost, path: string): Promise<Project> {
-  return createApplication({ host }).host.loadProject(path, false);
+  const ctx = await createApplication({ host }).host.loadProject(path, false);
+  return ctx.project;
 }
 async function save(host: LocalHost, path: string, project: Project): Promise<Project> {
   // This Host RPC is intentionally independent of Electron's last-opened project.
-  return createApplication({ host }).host.saveProjectTool(path, project);
+  const ctx = await createApplication({ host }).host.saveProjectTool(path, project);
+  return ctx.project;
 }
 /** Prevent two CLI writers from overwriting each other; checksum catches outside changes. */
 async function mutate(path: string, fn: (host: LocalHost, project: Project) => Promise<Project>): Promise<Result> {

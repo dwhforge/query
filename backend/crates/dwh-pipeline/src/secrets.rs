@@ -197,13 +197,13 @@ pub fn merge_connection_secret(conn: &mut ConnectionDef, secret: &ConnectionSecr
     }
 }
 
-/// Project document safe to write: no `root_path`, **no connections** (global store).
+/// Project document safe to write: **no connections** (global store).
+/// Session path is never on `Project` (Host `ProjectContext`).
 ///
 /// Returns `(disk_project, secrets_extracted_from_any_inline_connections)` for
 /// one-shot migration into the global secrets map. Connections are cleared on disk.
 pub fn project_for_disk(project: &Project) -> (Project, BTreeMap<String, ConnectionSecret>) {
     let mut disk = project.clone();
-    disk.root_path = None;
     let (_shells, secrets) = connections_for_disk(&disk.connections);
     // Connections are app-global — never persist them in the project file.
     disk.connections.clear();
@@ -290,7 +290,6 @@ mod tests {
             project_uid: String::new(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: Some("/abs/path/demo.dwhproj.json".into()),
             connections: vec![ConnectionDef {
                 id: "conn_local".into(),
                 name: "local".into(),
@@ -326,7 +325,6 @@ mod tests {
             pg_import: None,
         };
         let (disk, secrets) = project_for_disk(&p);
-        assert!(disk.root_path.is_none());
         assert!(disk.connections.is_empty());
         assert_eq!(
             secrets.get("conn_local").unwrap().postgres_connection_string.as_deref(),
@@ -361,7 +359,6 @@ mod tests {
             project_uid: String::new(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![],
             sources: vec![],
             workspace: Workspace {

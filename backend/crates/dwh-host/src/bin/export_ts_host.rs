@@ -13,7 +13,7 @@ use dwh_host::commands::matching::{
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
 };
-use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
+use dwh_host::commands::project::{LoadProjectArgs, ProjectContext, SaveProjectArgs};
 use dwh_host::error::HostError;
 use dwh_engine::{
     BlameUnmatchedKeyResult, DatasetApprovedMappingPage, DatasetMatchingComparison,
@@ -74,6 +74,7 @@ fn main() {
     HostError::export_all_to(&out).expect("export HostError");
     SaveProjectArgs::export_all_to(&out).expect("export SaveProjectArgs");
     LoadProjectArgs::export_all_to(&out).expect("export LoadProjectArgs");
+    ProjectContext::export_all_to(&out).expect("export ProjectContext");
     KeyMapWhArgs::export_all_to(&out).expect("export KeyMapWhArgs");
     KeyMapWriteResult::export_all_to(&out).expect("export KeyMapWriteResult");
     KeyMapReadResult::export_all_to(&out).expect("export KeyMapReadResult");

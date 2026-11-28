@@ -58,6 +58,7 @@ export type {
   ObjectTarget,
   PostgresParams,
   Project,
+  ProjectContext,
   ProjectReference,
   QueryDef,
   QueryExecution,

@@ -14,6 +14,8 @@ export interface StepEditorProps {
   schemaEnabled: boolean;
   diagnostics?: ReactNode;
   project: Project;
+  /** Open-file path from ProjectContext (never on Project). */
+  projectPath?: string | null;
   queryId: string;
   index: number;
   step: TransformationStep;
@@ -41,11 +43,11 @@ export function QueryStepEditor(props: StepEditorProps) {
     case "CustomSql":
       return <TextStepEditor {...base} />;
     case "SelectColumns":
-      return <ColumnsStepEditor {...base} columns={props.columns} project={props.project} loadUpstreamColumns={props.loadUpstreamColumns} />;
+      return <ColumnsStepEditor {...base} columns={props.columns} project={props.project} projectPath={props.projectPath} loadUpstreamColumns={props.loadUpstreamColumns} />;
     case "DeriveColumn":
       return <DeriveStepEditor {...base} project={props.project} columns={props.columns} />;
     case "Join":
-      return <JoinStepEditor {...base} project={props.project} queryId={props.queryId} refCatalogs={props.refCatalogs} openCheck={props.openCheck} schemaEnabled={props.schemaEnabled} loadJoinColumns={props.loadJoinColumns} joinDraftReader={props.joinDraftReader} diagnostics={props.diagnostics} />;
+      return <JoinStepEditor {...base} project={props.project} projectPath={props.projectPath} queryId={props.queryId} refCatalogs={props.refCatalogs} openCheck={props.openCheck} schemaEnabled={props.schemaEnabled} loadJoinColumns={props.loadJoinColumns} joinDraftReader={props.joinDraftReader} diagnostics={props.diagnostics} />;
     case "FromQuery":
     case "Append":
       return <RelationStepEditor {...base} project={props.project} queryId={props.queryId} refCatalogs={props.refCatalogs} />;
@@ -55,7 +57,7 @@ export function QueryStepEditor(props: StepEditorProps) {
     case "LoadCsv":
     case "LoadPostgres":
     case "LoadParquet":
-      return <LoadStepEditor {...base} project={props.project} changeLoadFile={props.changeLoadFile} />;
+      return <LoadStepEditor {...base} project={props.project} projectPath={props.projectPath} changeLoadFile={props.changeLoadFile} />;
     default: return null;
   }
 }

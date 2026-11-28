@@ -613,7 +613,6 @@ impl<'a> Resolver<'a> {
             project_uid: self.input.project_uid.to_string(),
             references: self.input.references.to_vec(),
             connection_bindings: self.input.connection_bindings.to_vec(),
-            root_path: None,
             connections: vec![],
             sources: self.input.sources.to_vec(),
             workspace: self.input.workspace.clone(),
@@ -1853,7 +1852,6 @@ mod tests {
             project_uid: uid.into(),
             references: vec![],
             connection_bindings: vec![],
-            root_path: None,
             connections: vec![],
             sources: vec![],
             workspace: Workspace {

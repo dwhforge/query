@@ -344,7 +344,6 @@ pub struct PgImportOutcome {
 
 pub fn import_fingerprint(project: &Project) -> String {
     let mut redacted = project.clone();
-    redacted.root_path = None;
     for c in &mut redacted.connections {
         if let Some(pg) = &mut c.postgres {
             pg.connection_string.clear();

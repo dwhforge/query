@@ -56,22 +56,22 @@ fn transformation_step_uses_adjacent_type_payload_tag() {
 }
 
 #[test]
-fn project_serialization_skips_root_path() {
+fn project_ignores_legacy_root_path_and_never_serializes_it() {
     let wire = json!({
         "format_version": 5,
         "id": "p1",
         "name": "Fixture",
-        // Legacy / runtime-only field: accepted on input, never written on output.
+        // Legacy: ignored (session path is Host ProjectContext).
         "root_path": "/tmp/fixture/project.json",
         "workspace": { "queries": [], "focus_query_id": "main" }
     });
     let project: Project = serde_json::from_value(wire).unwrap();
-    assert_eq!(project.root_path.as_deref(), Some("/tmp/fixture/project.json"));
+    assert_eq!(project.id, "p1");
 
     let out = serde_json::to_value(&project).unwrap();
     assert!(
         out.get("root_path").is_none(),
-        "root_path must not be serialized: {out}"
+        "root_path must not be on Project: {out}"
     );
 }
 

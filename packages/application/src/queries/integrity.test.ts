@@ -1,5 +1,5 @@
-import { emptyProject, externalTarget, type KeyMapDef, type Project, type QueryDef, type TransformationStep } from "../../types/pipeline";
-import type { MappingCheck } from "../../types/mappingCheck";
+import { emptyProject, externalTarget, type KeyMapDef, type Project, type QueryDef, type TransformationStep } from "../models/pipeline";
+import type { MappingCheck } from "@dwhforge/contracts";
 import { createQueryEditingService, type QueryEditResult } from "./service";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }

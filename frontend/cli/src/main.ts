@@ -7,8 +7,8 @@ import { LocalHost } from "./host";
 import {
   emptyProject, newQueryId, newConnectionId, syncSourcesFromQueries,
   type Project, type QueryDef, type TransformationStep, type JoinType,
-} from "@dwhforge/app/types/pipeline";
-import { createQueryEditingService } from "@dwhforge/app/app/queryEditing/service";
+} from "@dwhforge/application";
+import { createQueryEditingService } from "@dwhforge/application";
 
 type Dict = Record<string, string | boolean>;
 type Result = Record<string, unknown>;
@@ -18,7 +18,7 @@ class AgentCommandError extends Error {
 }
 
 // These contracts are intentionally discoverable without starting Rust or opening a project.
-// Keep them aligned with @dwhforge/app types/pipeline and the CLI payload validators.
+// Keep them aligned with @dwhforge/application pipeline types and the CLI payload validators.
 const nonemptyString = {type: "string", minLength: 1};
 const strings = {type: "array", items: nonemptyString, minItems: 1};
 const stepSchemas = {

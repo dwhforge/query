@@ -16,7 +16,7 @@ use ts_rs::TS;
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyMapWhArgs {
-    #[ts(type = "import(\"@dwhforge/app/types/pipeline\").KeyMapDef")]
+    #[ts(type = "import(\"@dwhforge/application\").KeyMapDef")]
     pub key_map: KeyMapDef,
     pub connection_string: String,
     /// Optimistic concurrency token from the prior read (checked under lock in TX).
@@ -25,7 +25,7 @@ pub struct KeyMapWhArgs {
     pub expected_content_hash: Option<String>,
     /// ADR-0022 dirty delta; when set, only these upserts/deletes are applied.
     #[serde(default)]
-    #[ts(optional, type = "import(\"@dwhforge/app/lib/bridge\").KeyMapDirtyDelta")]
+    #[ts(optional, type = "import(\"@dwhforge/application\").KeyMapDirtyDelta")]
     pub delta: Option<KeyMapDirtyDelta>,
     #[serde(default)]
     #[ts(optional, type = "number")]
@@ -42,7 +42,7 @@ pub struct KeyMapWhArgs {
     pub from_exact: Option<Vec<Vec<String>>>,
     /// Import registry from the current project. Write refuses when this map is read-only or broken.
     #[serde(default)]
-    #[ts(optional, type = "import(\"@dwhforge/app/lib/pgImport\").PgImportRegistry")]
+    #[ts(optional, type = "import(\"@dwhforge/application\").PgImportRegistry")]
     pub import_registry: Option<dwh_pipeline::PgImportRegistry>,
 }
 
@@ -72,7 +72,7 @@ impl From<KeyMapWriteResult> for KeyMapWriteResultDto {
 /// Wire response for `read_key_map` (ADR-0029). Entries stay pipeline-shaped.
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct KeyMapReadResultDto {
-    #[ts(type = "import(\"@dwhforge/app/types/pipeline\").KeyMapEntry[]")]
+    #[ts(type = "import(\"@dwhforge/application\").KeyMapEntry[]")]
     pub entries: Vec<dwh_pipeline::KeyMapEntry>,
     pub content_hash: String,
     #[serde(default)]

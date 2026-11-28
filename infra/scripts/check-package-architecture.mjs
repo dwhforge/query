@@ -31,7 +31,6 @@ const rules = {
       "@dwhforge/application",
       "@dwhforge/contracts",
       "@dwhforge/node-adapter",
-      "@dwhforge/app", // temporary until CLI cutover removes React package dep
     ],
   },
   // Legacy UI package name during migration (becomes @dwhforge/ui)
@@ -50,7 +49,7 @@ const forbidden = [
   ["@dwhforge/contracts", "@dwhforge/ui"],
   ["@dwhforge/ui", "@dwhforge/desktop"],
   ["@dwhforge/cli", "@dwhforge/ui"],
-  // ["@dwhforge/cli", "@dwhforge/app"], // re-enable after CLI cutover
+  ["@dwhforge/cli", "@dwhforge/app"],
   ["@dwhforge/cli", "@dwhforge/desktop"],
   ["@dwhforge/node-adapter", "@dwhforge/application"],
   ["@dwhforge/node-adapter", "@dwhforge/ui"],

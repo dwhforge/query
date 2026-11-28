@@ -5,6 +5,8 @@
  *
  * Uses the repo-pinned esbuild binary (optionalDependency / npm ci) —
  * never `npx` download of an arbitrary version.
+ *
+ * Discovers tests under frontend/app/src and packages/application/src (ADR-0055).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -14,27 +16,35 @@ import { fileURLToPath } from "node:url";
 
 const scriptsDir = fileURLToPath(new URL(".", import.meta.url));
 const frontendRoot = join(scriptsDir, "..");
+const repoRoot = join(frontendRoot, "..");
 const appRoot = join(frontendRoot, "app");
-const srcRoot = join(appRoot, "src");
+const appSrc = join(appRoot, "src");
+const applicationRoot = join(repoRoot, "packages/application");
+const applicationSrc = join(applicationRoot, "src");
 
-/** Walk src/ for *.test.ts (no .tsx / browser harness in this gate). */
-function discoverTests(dir, out = []) {
+/** Walk for *.test.ts (no .tsx / browser harness in this gate). */
+function discoverTests(dir, root, out = []) {
+  if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     const st = statSync(p);
     if (st.isDirectory()) {
       if (name === "node_modules" || name === "dist") continue;
-      discoverTests(p, out);
+      discoverTests(p, root, out);
     } else if (name.endsWith(".test.ts")) {
-      out.push(relative(appRoot, p).replace(/\\/g, "/"));
+      out.push({ root, rel: relative(root, p).replace(/\\/g, "/") });
     }
   }
-  return out.sort();
+  return out;
 }
 
-const tests = discoverTests(srcRoot);
+const tests = [
+  ...discoverTests(appSrc, appRoot),
+  ...discoverTests(applicationSrc, applicationRoot),
+].sort((a, b) => a.rel.localeCompare(b.rel) || a.root.localeCompare(b.root));
+
 if (tests.length === 0) {
-  console.error("No app/src/**/*.test.ts found");
+  console.error("No **/*.test.ts found under app/src or packages/application/src");
   process.exit(1);
 }
 
@@ -54,12 +64,20 @@ if (!esbuildCmd) {
   process.exit(1);
 }
 
+const aliases = [
+  `--alias:@dwhforge/app=${join(appRoot, "src")}`,
+  `--alias:@dwhforge/application=${join(applicationRoot, "src")}`,
+  `--alias:@dwhforge/node-adapter=${join(repoRoot, "packages/node-adapter/src")}`,
+  `--alias:@dwhforge/contracts=${join(repoRoot, "packages/contracts")}`,
+];
+
 const dir = mkdtempSync(join(tmpdir(), "dwh-unit-"));
 let failed = 0;
 console.log(`test:unit — ${tests.length} file(s)`);
 try {
-  for (const rel of tests) {
-    const out = join(dir, rel.replace(/\//g, "_") + ".mjs");
+  for (const { root, rel } of tests) {
+    const label = relative(repoRoot, join(root, rel)).replace(/\\/g, "/");
+    const out = join(dir, label.replace(/\//g, "_") + ".mjs");
     const build = spawnSync(
       esbuildCmd,
       [
@@ -68,28 +86,27 @@ try {
         "--format=esm",
         rel,
         `--outfile=${out}`,
-        `--alias:@dwhforge/app=${join(appRoot, "src")}`,
-        `--alias:@dwhforge/contracts=${join(frontendRoot, "../packages/contracts")}`,
+        ...aliases,
       ],
-      { cwd: appRoot, encoding: "utf8" },
+      { cwd: root, encoding: "utf8" },
     );
     if (build.status !== 0) {
-      console.error(`BUILD FAIL ${rel}`);
+      console.error(`BUILD FAIL ${label}`);
       console.error(build.stderr || build.stdout);
       failed += 1;
       continue;
     }
     const run = spawnSync(process.execPath, [out], {
-      cwd: appRoot,
+      cwd: root,
       encoding: "utf8",
     });
     process.stdout.write(run.stdout || "");
     if (run.status !== 0) {
-      console.error(`FAIL ${rel}`);
+      console.error(`FAIL ${label}`);
       console.error(run.stderr || "");
       failed += 1;
     } else {
-      console.log(`ok ${rel}`);
+      console.log(`ok ${label}`);
     }
   }
 } finally {

@@ -7,4 +7,4 @@ export type SaveProjectArgs = { path: string,
 /**
  * Full project document — typed in Rust; TS uses pipeline `Project` until exported.
  */
-project: import("@dwhforge/app/types/pipeline").Project, };
+project: import("@dwhforge/application").Project, };

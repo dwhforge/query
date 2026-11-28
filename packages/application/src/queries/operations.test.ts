@@ -1,4 +1,4 @@
-import { emptyProject, externalTarget, type Project, type QueryDef, type TransformationStep } from "../../types/pipeline";
+import { emptyProject, externalTarget, type Project, type QueryDef, type TransformationStep } from "../models/pipeline";
 import { appendStep, applyJoin, moveStep, removeQuery, removeStep, replaceStep, type QueryEditResult } from "./operations";
 
 function assert(value: unknown, message: string): asserts value {

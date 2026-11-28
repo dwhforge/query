@@ -18,3 +18,4 @@ export type { LoadProjectArgs } from "./LoadProjectArgs";
 export type { KeyMapWhArgs } from "./KeyMapWhArgs";
 export type { KeyMapWriteResultDto } from "./KeyMapWriteResultDto";
 export type { KeyMapReadResultDto } from "./KeyMapReadResultDto";
+export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";

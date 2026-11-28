@@ -5,8 +5,9 @@
   "license": "BUSL-1.1",
   "type": "module",
   "dependencies": {
-    "@dwhforge/app": "*",
-    "@dwhforge/contracts": "file:../../packages/contracts"
+    "@dwhforge/application": "file:../../packages/application",
+    "@dwhforge/contracts": "file:../../packages/contracts",
+    "@dwhforge/node-adapter": "file:../../packages/node-adapter"
   },
   "devDependencies": {
     "typescript": "~5.8.3"

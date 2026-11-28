@@ -20,6 +20,8 @@ await build({
   banner: { js: "#!/usr/bin/env node" },
   alias: {
     "@dwhforge/app": path.join(frontendRoot, "app/src"),
+    "@dwhforge/application": path.join(repoRoot, "packages/application/src"),
+    "@dwhforge/node-adapter": path.join(repoRoot, "packages/node-adapter/src"),
     "@dwhforge/contracts": path.join(
       repoRoot,
       "packages/contracts",

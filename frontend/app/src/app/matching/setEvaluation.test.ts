@@ -65,7 +65,8 @@ const input = (overrides: Partial<SetEvaluationInput> = {}): SetEvaluationInput 
 {
   const a = evaluateSet(input());
   assert.equal(compareSetEvaluations(a, evaluateSet(input({ sourceScope: "all" }))).comparable, false);
-  assert.equal(compareSetEvaluations(a, evaluateSet(input({ rightKeys: ['["other"]'] }))).comparable, false);
+  // rightTotal must match acquired identity set when targetComplete (evaluateSet contract).
+  assert.equal(compareSetEvaluations(a, evaluateSet(input({ rightKeys: ['["other"]'], rightTotal: 1 }))).comparable, false);
   assert.equal(compareSetEvaluations(a, evaluateSet(input({ targetComplete: null }))).comparable, false);
 }
 

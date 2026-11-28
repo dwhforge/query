@@ -18,6 +18,8 @@
     "paths": {
       "@dwhforge/contracts": ["../../packages/contracts/index.ts"],
       "@dwhforge/contracts/*": ["../../packages/contracts/*"],
+      "@dwhforge/application": ["../../packages/application/src/index.ts"],
+      "@dwhforge/application/*": ["../../packages/application/src/*"],
       "@dwhforge/app": ["./src/index.ts"],
       "@dwhforge/app/*": ["./src/*"]
     }

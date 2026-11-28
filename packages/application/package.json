@@ -7,10 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./ports": "./src/ports/hostClient.ts",
-    "./queries": "./src/queries/index.ts"
+    "./queries": "./src/queries/index.ts",
+    "./models/pipeline": "./src/models/pipeline.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node ../../frontend/scripts/run-unit-tests.mjs"
   },
   "dependencies": {
     "@dwhforge/contracts": "file:../contracts"

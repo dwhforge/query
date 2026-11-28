@@ -3,4 +3,4 @@
 /**
  * Wire response for `read_key_map` (ADR-0029). Entries stay pipeline-shaped.
  */
-export type KeyMapReadResultDto = { entries: import("@dwhforge/app/types/pipeline").KeyMapEntry[], content_hash: string, total_count?: number, };
+export type KeyMapReadResultDto = { entries: import("@dwhforge/application").KeyMapEntry[], content_hash: string, total_count?: number, };

@@ -2,8 +2,11 @@
  * Application project helpers over Rust-generated contracts (ADR-0056 Z1).
  *
  * Domain IR types are re-exported from `@dwhforge/contracts` — no parallel SoT.
- * Helpers below are temporary pending the matching domain-migration slice
- * (ADR-0056); they are not permanently TypeScript-owned by purity or size.
+ *
+ * **Migration debt (ADR-0056):** helpers in this file (`targetKey`, `syncSourcesFromQueries`,
+ * identity allocators, publish/route helpers, `emptyProject`) are **not** permanently
+ * TypeScript-owned. Classify and migrate by vertical slice; do not add new manual
+ * domain model conversions here.
  */
 import {
   DEFAULT_DBT_TARGET,
@@ -18,6 +21,7 @@ import {
   type Destination,
   type DestinationKind,
   type ExecutionEngine,
+  type ObjectKind,
   type ObjectTarget,
   type Project,
   type QueryDef,
@@ -50,6 +54,7 @@ export type {
   KeyMapTimeMode,
   Materialization,
   NormalizeOp,
+  ObjectKind,
   ObjectTarget,
   PostgresParams,
   Project,
@@ -89,8 +94,7 @@ export interface PreviewResult {
   sql: string;
 }
 
-export type ObjectKind = "source" | "query" | "mapping";
-
+/** Temporary graph/picker helpers — migration debt pending xref/graph slice (ADR-0056). */
 export function isExternalTarget(
   t: ObjectTarget,
 ): t is { scope: "reference"; reference_id: string; kind: ObjectKind; id: string } {

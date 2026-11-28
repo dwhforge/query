@@ -130,7 +130,7 @@ Do not merge into `feature/repository-layout` from this task; keep `feature/appl
 
 ## Completion pass (post-8ac9202)
 
-Tip before this write-up will be updated at commit time. Added:
+Final tip: `10787b19e637dda6666ebe2b90a81ab1d699d72d`. Added:
 
 - Contracts opaqueWire (no Application imports)
 - Matching leaf modules + project lifecycle in Application

@@ -8,7 +8,10 @@
     ".": "./src/index.ts",
     "./ports": "./src/ports/hostClient.ts",
     "./queries": "./src/queries/index.ts",
-    "./models/pipeline": "./src/models/pipeline.ts"
+    "./models/pipeline": "./src/models/pipeline.ts",
+    "./matching/*": "./src/matching/*",
+    "./projects/*": "./src/projects/*",
+    "./rpc/*": "./src/rpc/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

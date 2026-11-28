@@ -96,6 +96,26 @@ Prefer mechanical moves of already-pure modules; decompose bridge/platform and A
 - Architecture dependency checks run in CI (not docs-only).
 - CLI depends on `@dwhforge/application` + `@dwhforge/node-adapter` + `@dwhforge/contracts`, not `@dwhforge/ui`.
 
+
+
+## Implementation status (2026-11-28 completion pass)
+
+Completed on `feature/application-sdk`:
+
+- Root npm workspaces `packages/*` + `hosts/*`; CLI no longer depends on UI.
+- `@dwhforge/application`: Query Editing, pipeline/pgImport models, project lifecycle helpers, Matching leaves (setEvaluation, estimateSampling, abortable, cascade, attributeSuggestions), `createApplication({ host })` + `createHostOperations`, HostRpcError/unpack helpers.
+- `@dwhforge/node-adapter`: hardened `HostProcess` lifecycle (idempotent close, failed-start cleanup, structured `error_detail`, start re-entrancy guard).
+- Contracts: opaque wire placeholders — **no** Application/UI imports.
+- Architecture gate scans package.json **and** source imports (with `--self-test` negative proofs).
+- UI bridge: optional `setBridgeHostClient` for explicit HostClient; platform singleton remains UI bootstrap compat.
+- CLI validate/preview/diagnose/export delegate through Application host operations.
+
+Remaining limitations:
+
+- Matching Basic/Advanced orchestration, KeyMap editor services, mapping create/checks, join diagnostics / query preview controllers largely remain in UI (ports pattern exists; full move incremental).
+- Electron main still duplicates framed RPC (documented).
+- Global `setHostPlatform` still used by Desktop renderer path; headless paths must use `createApplication` / `setBridgeHostClient`.
+
 ## Out of scope
 
 MCP/browser/HTTP/Docker, Matching algorithm or UI redesign, RPC protocol change, product features.

@@ -27,3 +27,47 @@ export {
   pairsToOn,
   type JoinKeyPair,
 } from "./queries/index";
+
+export { createApplication, type Application, type ApplicationOptions } from "./createApplication";
+export {
+  createHostOperations,
+  projectRefContext,
+  type HostOperations,
+  type ProjectRefContext,
+  type PreviewWorkspaceOpts,
+} from "./rpc/hostOperations";
+export { createInvoker, type Invoker } from "./rpc/createInvoker";
+export {
+  HostRpcError,
+  unpackInvokeReply,
+  normalizeHostReject,
+  isHostRpcError,
+  isHostCancelled,
+  isHostConflict,
+  type InvokeReply,
+} from "./rpc/hostRpc";
+export {
+  evaluateSet,
+  compareSetEvaluations,
+  setTupleKey,
+  type SetEvaluation,
+  type SetEvaluationInput,
+  type SetEvaluationRow,
+  type EvaluationOutcome,
+  type EvaluationComparison,
+} from "./matching/setEvaluation";
+export {
+  estimateAcquiredEvaluation,
+  validateEstimateSamplePercent,
+  DEFAULT_ESTIMATE_SAMPLE_PERCENT,
+} from "./matching/estimateSampling";
+export * from "./matching/abortable";
+export * from "./matching/cascade";
+export * from "./matching/attributeSuggestions";
+export {
+  projectFingerprint,
+  labProject,
+  replaceProject,
+  type SwitchDecision,
+  type ReplacementState,
+} from "./projects/lifecycle";

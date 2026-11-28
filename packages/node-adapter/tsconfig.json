@@ -7,7 +7,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["node"],
-    "rootDir": "src"
+    "paths": {
+      "@dwhforge/contracts": ["../contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../contracts/*"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

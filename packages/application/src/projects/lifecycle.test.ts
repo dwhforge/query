@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { emptyProject } from "../types/pipeline";
-import { labProject, projectFingerprint, replaceProject, type SwitchDecision } from "./projectLifecycle";
+import { emptyProject } from "../models/pipeline";
+import { labProject, projectFingerprint, replaceProject, type SwitchDecision } from "./lifecycle";
 
 const original = { ...emptyProject("work"), root_path: "/work/p.json", last_dbt_export_path: "/export" };
 assert.equal(projectFingerprint(original), projectFingerprint({ ...original, connections: [], root_path: "/moved.json" }));

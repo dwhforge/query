@@ -1,10 +1,20 @@
-/** Rust Host child-process lifecycle + framed JSON RPC (ADR-0055). No business workflows. */
+/**
+ * Rust Host child-process lifecycle + framed JSON RPC (ADR-0055).
+ * No business workflows. Single-owner; start() is not re-entrant.
+ *
+ * Lifecycle:
+ * - constructed → idle
+ * - start() → starting → ready (or failed → closed)
+ * - call/invoke while ready
+ * - close() / failed start → closed (idempotent); pending requests rejected
+ */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { Socket, connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
+import type { HostError } from "@dwhforge/contracts";
 
 export type HostProcessOptions = {
   /** Absolute path to dwh-host. Defaults to DWHQ_HOST_BIN or discoverable target/release. */
@@ -16,9 +26,29 @@ export type HostProcessOptions = {
   env?: NodeJS.ProcessEnv;
 };
 
-type Reply = { id?: number; ok?: boolean; result?: unknown; error?: string; error_detail?: unknown };
+export class HostTransportError extends Error {
+  readonly errorDetail: HostError | null;
+  constructor(message: string, errorDetail: HostError | null = null) {
+    super(message);
+    this.name = "HostTransportError";
+    this.errorDetail = errorDetail;
+  }
+}
+
+type Reply = {
+  id?: number;
+  ok?: boolean;
+  result?: unknown;
+  error?: string;
+  error_detail?: HostError | null;
+};
+
+type Phase = "idle" | "starting" | "ready" | "closed";
+
 const DEFAULT_TIMEOUT = 120_000;
 const MAX_FRAME = 64 * 1024 * 1024;
+/** Soft cap on buffered unread bytes before rejecting (avoid unbounded growth). */
+const MAX_BUFFER = MAX_FRAME + 4;
 
 function discoverHostBin(searchFrom?: string): string {
   if (process.env.DWHQ_HOST_BIN) return resolve(process.env.DWHQ_HOST_BIN);
@@ -41,6 +71,21 @@ function discoverHostBin(searchFrom?: string): string {
   return resolve(process.cwd(), "target/release", process.platform === "win32" ? "dwh-host.exe" : "dwh-host");
 }
 
+function asHostError(detail: unknown): HostError | null {
+  if (!detail || typeof detail !== "object") return null;
+  const kind = (detail as { kind?: unknown }).kind;
+  if (
+    kind === "validation" ||
+    kind === "conflict" ||
+    kind === "unsupported" ||
+    kind === "cancelled" ||
+    kind === "internal"
+  ) {
+    return detail as HostError;
+  }
+  return null;
+}
+
 /** Local, single-owner DWHQuery Host transport. Does not expose generic RPC as a product command. */
 export class HostProcess {
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -48,13 +93,36 @@ export class HostProcess {
   private waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private buffer = Buffer.alloc(0);
   private nextId = 0;
+  private phase: Phase = "idle";
+  private startPromise: Promise<void> | null = null;
   private readonly options: HostProcessOptions;
 
   constructor(options: HostProcessOptions = {}) {
     this.options = options;
   }
 
+  get lifecycle(): Phase {
+    return this.phase;
+  }
+
   async start(): Promise<void> {
+    if (this.phase === "ready") return;
+    if (this.phase === "closed") throw new HostTransportError("HostProcess is closed; create a new instance");
+    if (this.startPromise) return this.startPromise;
+    this.phase = "starting";
+    this.startPromise = this.startInner().then(
+      () => {
+        this.phase = "ready";
+      },
+      (error) => {
+        this.cleanupAfterFailure();
+        throw error;
+      },
+    );
+    return this.startPromise;
+  }
+
+  private async startInner(): Promise<void> {
     const binary = this.options.hostBin ? resolve(this.options.hostBin) : discoverHostBin(this.options.searchFrom);
     const timeout = this.options.timeoutMs ?? (Number(process.env.DWHQ_HOST_TIMEOUT_MS) || DEFAULT_TIMEOUT);
     const child = spawn(binary, [], {
@@ -64,44 +132,73 @@ export class HostProcess {
     this.child = child;
     child.stderr.on("data", () => {});
     let ready = "";
-    const address = await new Promise<{ path?: string; port?: number }>((ok, fail) => {
-      let settled = false;
-      const done = (err?: Error, addr?: { path?: string; port?: number }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        child.stdout.off("data", data);
-        child.off("error", error);
-        child.off("exit", exit);
-        if (err) fail(err);
-        else ok(addr!);
-      };
-      const error = (err: Error) => done(err);
-      const exit = (code: number | null) => done(new Error(`dwh-host exited before ready (code ${code})`));
-      const data = (chunk: Buffer) => {
-        ready += chunk.toString("utf8");
-        const unix = ready.match(/DWH_HOST_READY\s+unix\s+(\S+)/);
-        const tcp = ready.match(/DWH_HOST_READY\s+tcp\s+(\d+)/);
-        if (unix) done(undefined, { path: unix[1] });
-        else if (tcp) done(undefined, { port: Number(tcp[1]) });
-        else if (ready.length > 8192) ready = ready.slice(-2048);
-      };
-      const timer = setTimeout(() => done(new Error("dwh-host readiness timeout")), timeout);
-      child.stdout.on("data", data);
-      child.once("error", error);
-      child.once("exit", exit);
-    });
+    let address: { path?: string; port?: number };
+    try {
+      address = await new Promise<{ path?: string; port?: number }>((ok, fail) => {
+        let settled = false;
+        const done = (err?: Error, addr?: { path?: string; port?: number }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          child.stdout.off("data", data);
+          child.off("error", error);
+          child.off("exit", exit);
+          if (err) fail(err);
+          else ok(addr!);
+        };
+        const error = (err: Error) => done(err);
+        const exit = (code: number | null) =>
+          done(new HostTransportError(`dwh-host exited before ready (code ${code})`));
+        const data = (chunk: Buffer) => {
+          ready += chunk.toString("utf8");
+          const unix = ready.match(/DWH_HOST_READY\s+unix\s+(\S+)/);
+          const tcp = ready.match(/DWH_HOST_READY\s+tcp\s+(\d+)/);
+          if (unix) done(undefined, { path: unix[1] });
+          else if (tcp) done(undefined, { port: Number(tcp[1]) });
+          else if (ready.length > 8192) ready = ready.slice(-2048);
+        };
+        const timer = setTimeout(
+          () => done(new HostTransportError("dwh-host readiness timeout")),
+          timeout,
+        );
+        child.stdout.on("data", data);
+        child.once("error", error);
+        child.once("exit", exit);
+      });
+    } catch (error) {
+      this.cleanupAfterFailure();
+      throw error;
+    }
     const socket = address.path ? connect(address.path) : connect({ host: "127.0.0.1", port: address.port! });
     this.socket = socket;
     try {
       await once(socket, "connect");
     } catch (error) {
-      this.close();
+      this.cleanupAfterFailure();
       throw error;
     }
     socket.on("data", (chunk) => this.onData(chunk));
-    socket.on("error", (error) => this.rejectAll(error));
-    socket.on("close", () => this.rejectAll(new Error("dwh-host socket closed")));
+    socket.on("error", (error) => this.rejectAll(error instanceof Error ? error : new Error(String(error))));
+    socket.on("close", () => this.rejectAll(new HostTransportError("dwh-host socket closed")));
+  }
+
+  private cleanupAfterFailure(): void {
+    this.phase = "closed";
+    this.startPromise = null;
+    try {
+      this.socket?.destroy();
+    } catch {
+      /* ignore */
+    }
+    this.socket = null;
+    try {
+      this.child?.kill();
+    } catch {
+      /* ignore */
+    }
+    this.child = null;
+    this.rejectAll(new HostTransportError("Host startup failed"));
+    this.buffer = Buffer.alloc(0);
   }
 
   private rejectAll(error: Error): void {
@@ -110,11 +207,17 @@ export class HostProcess {
   }
 
   private onData(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    // Prefer concat only when needed; keep a single growing buffer with size guard.
+    this.buffer = this.buffer.length === 0 ? Buffer.from(chunk) : Buffer.concat([this.buffer, chunk]);
+    if (this.buffer.length > MAX_BUFFER) {
+      this.rejectAll(new HostTransportError("Host receive buffer exceeded limit"));
+      this.close();
+      return;
+    }
     while (this.buffer.length >= 4) {
       const size = this.buffer.readUInt32LE(0);
       if (size > MAX_FRAME) {
-        this.rejectAll(new Error("Host returned oversized frame"));
+        this.rejectAll(new HostTransportError("Host returned oversized frame"));
         this.close();
         return;
       }
@@ -125,7 +228,7 @@ export class HostProcess {
       try {
         reply = JSON.parse(frame.toString("utf8")) as Reply;
       } catch {
-        this.rejectAll(new Error("Invalid host response JSON"));
+        this.rejectAll(new HostTransportError("Invalid host response JSON"));
         this.close();
         return;
       }
@@ -133,15 +236,21 @@ export class HostProcess {
       if (!pending) continue;
       this.waiting.delete(reply.id!);
       if (reply.ok === true) pending.resolve(reply.result);
-      else pending.reject(new Error(reply.error || "Host request failed"));
+      else {
+        pending.reject(
+          new HostTransportError(reply.error || "Host request failed", asHostError(reply.error_detail)),
+        );
+      }
     }
   }
 
   async call<T>(cmd: string, args: unknown): Promise<T> {
-    if (!this.socket || this.socket.destroyed) throw new Error("Host is not connected");
+    if (this.phase !== "ready" || !this.socket || this.socket.destroyed) {
+      throw new HostTransportError("Host is not connected");
+    }
     const id = ++this.nextId;
     const encoded = Buffer.from(JSON.stringify({ id, cmd, args }), "utf8");
-    if (encoded.length > MAX_FRAME) throw new Error("Host request exceeds 64 MiB");
+    if (encoded.length > MAX_FRAME) throw new HostTransportError("Host request exceeds 64 MiB");
     const frame = Buffer.allocUnsafe(4 + encoded.length);
     frame.writeUInt32LE(encoded.length, 0);
     encoded.copy(frame, 4);
@@ -149,7 +258,7 @@ export class HostProcess {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
-        reject(new Error(`${cmd} timed out`));
+        reject(new HostTransportError(`${cmd} timed out`));
         this.close();
       }, timeout);
       this.waiting.set(id, {
@@ -178,16 +287,25 @@ export class HostProcess {
     return this.call<T>(command, args ?? {});
   }
 
+  /** Idempotent shutdown: rejects pendings, destroys socket, kills child. */
   close(): void {
-    this.socket?.destroy();
+    if (this.phase === "closed" && !this.child && !this.socket) return;
+    this.phase = "closed";
+    this.startPromise = null;
+    try {
+      this.socket?.destroy();
+    } catch {
+      /* ignore */
+    }
     this.socket = null;
-    this.rejectAll(new Error("Host closed"));
+    this.rejectAll(new HostTransportError("Host closed"));
     try {
       this.child?.kill();
     } catch {
-      /* restricted environments may deny kill; process still exits with parent */
+      /* restricted environments may deny kill */
     }
     this.child = null;
+    this.buffer = Buffer.alloc(0);
   }
 }
 

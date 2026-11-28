@@ -18,6 +18,20 @@ import {
   type InvokeReply,
 } from "./hostRpc";
 import { getHostPlatform } from "../platform";
+import type { HostClient } from "@dwhforge/application";
+
+/** Optional explicit HostClient for headless / tests; UI defaults to platform.invoke. */
+let bridgeHostClient: HostClient | null = null;
+
+export function setBridgeHostClient(client: HostClient | null): void {
+  bridgeHostClient = client;
+}
+
+function activeHostClient(): HostClient {
+  if (bridgeHostClient) return bridgeHostClient;
+  const platform = getHostPlatform();
+  return { invoke: (command, args) => platform.invoke(command, args) };
+}
 import type { KeyMapWhArgs } from "../types/generated/KeyMapWhArgs";
 import type { LoadProjectArgs } from "../types/generated/LoadProjectArgs";
 import type { SaveProjectArgs } from "../types/generated/SaveProjectArgs";
@@ -172,6 +186,10 @@ function bridge() {
   return getHostPlatform();
 }
 
+function platformOrClientInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<InvokeReply<T> | T> {
+  return activeHostClient().invoke<InvokeReply<T> | T>(cmd, args);
+}
+
 /** IPC → dwh-host JSON-RPC (ADR-0029: structured HostError via ok:false envelope). */
 async function invoke<T>(
   cmd: string,
@@ -189,7 +207,7 @@ async function invoke<T>(
     await previewHold?.pending;
   }
   try {
-    const reply = await bridge().invoke<InvokeReply<T> | T>(cmd, args);
+    const reply = await platformOrClientInvoke<T>(cmd, args);
     if (joinHold) {
       // Hold a real host response, not the host lane itself.
       joinHold.start();

@@ -10,6 +10,9 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
+  "dependencies": {
+    "@dwhforge/contracts": "file:../contracts"
+  },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "typescript": "~5.8.3"

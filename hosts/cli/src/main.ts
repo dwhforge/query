@@ -6,9 +6,9 @@ import { createHash } from "node:crypto";
 import { LocalHost } from "./host";
 import {
   emptyProject, newQueryId, newConnectionId, syncSourcesFromQueries,
-  type Project, type QueryDef, type TransformationStep, type JoinType,
+  createApplication, createQueryEditingService,
+  type Application, type Project, type QueryDef, type TransformationStep, type JoinType,
 } from "@dwhforge/application";
-import { createQueryEditingService } from "@dwhforge/application";
 
 type Dict = Record<string, string | boolean>;
 type Result = Record<string, unknown>;
@@ -128,17 +128,25 @@ function ensureEdit(result: ReturnType<ReturnType<typeof createQueryEditingServi
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.project;
 }
-async function withHost<T>(fn: (host: LocalHost) => Promise<T>): Promise<T> {
+async function withApp<T>(fn: (app: Application, host: LocalHost) => Promise<T>): Promise<T> {
   const host = new LocalHost();
-  try { await host.start(); return await fn(host); }
-  finally { host.close(); }
+  try {
+    await host.start();
+    return await fn(createApplication({ host }), host);
+  } finally {
+    host.close();
+  }
+}
+/** @deprecated Prefer withApp — kept for call-site clarity during migration. */
+async function withHost<T>(fn: (host: LocalHost) => Promise<T>): Promise<T> {
+  return withApp(async (_app, host) => fn(host));
 }
 async function load(host: LocalHost, path: string): Promise<Project> {
-  return host.call<Project>("load_project", {path, remember: false});
+  return createApplication({ host }).host.loadProject(path, false);
 }
 async function save(host: LocalHost, path: string, project: Project): Promise<Project> {
   // This Host RPC is intentionally independent of Electron's last-opened project.
-  return host.call<Project>("save_project_tool", {path, project});
+  return createApplication({ host }).host.saveProjectTool(path, project);
 }
 /** Prevent two CLI writers from overwriting each other; checksum catches outside changes. */
 async function mutate(path: string, fn: (host: LocalHost, project: Project) => Promise<Project>): Promise<Result> {
@@ -275,8 +283,10 @@ async function run(command: string, o: Dict): Promise<Result> {
   });
   if (command === "query focus") return mutate(path, async (_host, p) => ({...p, workspace: scope(p, required(o, "query"))}));
   if (command === "project validate" || command === "query describe" || command === "query preview" || command === "join diagnose" || command === "project export") {
-    return withHost(async host => {
+    return withApp(async (app, host) => {
       const p = await load(host, path);
+      const ref = { projectFile: path, projectUid: p.project_uid, references: p.references ?? [],
+        connectionBindings: p.connection_bindings ?? [], executionEngine: p.execution_engine };
       if (command === "project export") {
         const outputDir = resolve(required(o, "output-dir"));
         if (existsSync(outputDir) && (await stat(outputDir)).isFile()) throw new Error("Export output must be a directory");
@@ -285,7 +295,7 @@ async function run(command: string, o: Dict): Promise<Result> {
         // A non-empty export folder is deliberately refused in this initial agent API.
         if (existsSync(outputDir) && (await (await import("node:fs/promises")).readdir(outputDir)).length)
           throw new Error("Export output directory is not empty; choose a fresh path");
-        const result = await host.call<{path: string; files: string[]; dbt_parse_ok: boolean}>("export_dbt", {
+        const result = await app.host.exportDbt({
           pipelineName: p.name, workspace: p.workspace, outputDir,
           dbtTarget: p.dbt_target, targetDialect: engine, connections: p.connections, sources: p.sources,
           executionEngine: engine, destinationKind: dest, destinationConnectionId: p.destination?.connection_id,
@@ -299,22 +309,20 @@ async function run(command: string, o: Dict): Promise<Result> {
         if (!queries.length) return {project: path, valid: true, empty: true};
         const results: Result[] = [];
         for (const q of queries) {
-          const schema = await host.call<{columns: unknown[]}>("describe_workspace", context(p, path, q.id));
+          const schema = await app.host.describeWorkspace(scope(p, q.id), p.connections, p.sources, ref);
           results.push({queryId: q.id, columns: schema.columns});
         }
         return {project: path, valid: true, queries: results};
       }
       const queryId = required(o, "query");
       if (command === "query describe") {
-        const res = await host.call<{columns: unknown[]}>("describe_workspace", context(p, path, queryId));
+        const res = await app.host.describeWorkspace(scope(p, queryId), p.connections, p.sources, ref);
         return {queryId, columns: res.columns};
       }
       if (command === "query preview") {
         const rowLimit = Number(optional(o, "limit", "50"));
         if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > 50) throw new Error("--limit must be 1–50");
-        const res = await host.call<{columns: unknown[]; rows: unknown[][]; sql: string}>("preview_workspace", {
-          ...context(p, path, queryId), rowLimit, fullPreview: false,
-        });
+        const res = await app.host.previewWorkspace(scope(p, queryId), p.connections, p.sources, ref, { rowLimit, fullPreview: false });
         const includeRows = flag(o, "include-rows");
         if (includeRows && process.env.DWHQ_ALLOW_ROW_DATA !== "1") throw new Error("Row data requires DWHQ_ALLOW_ROW_DATA=1");
         return {queryId, columns: res.columns, returnedRows: res.rows.length,
@@ -325,10 +333,8 @@ async function run(command: string, o: Dict): Promise<Result> {
       const query = p.workspace.queries.find(q => q.id === queryId);
       if (!query || !Number.isInteger(index) || index < 0 || query.steps[index]?.type !== "Join")
         throw new Error("--index must identify an existing Join step (zero-based)");
-      const result = await host.call<Record<string, unknown>>("join_diagnostics", {
-        ...context(p, path), hostQueryId: queryId, joinStepIndex: index,
-      });
-      const {unmatched_left, unmatched_right, fanout_pairs, right_dup_keys, sql_counts, ...metrics} = result;
+      const result = await app.host.joinDiagnostics(p.workspace, queryId, index, p.connections, p.sources, ref);
+      const {unmatched_left, unmatched_right, fanout_pairs, right_dup_keys, sql_counts: _sql, ...metrics} = result;
       const includeRows = flag(o, "include-rows");
       if (includeRows && process.env.DWHQ_ALLOW_ROW_DATA !== "1") throw new Error("Row data requires DWHQ_ALLOW_ROW_DATA=1");
       return {queryId, joinIndex: index, metrics,

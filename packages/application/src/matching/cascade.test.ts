@@ -7,21 +7,14 @@ import {
   proposalEvidenceSummary,
   residueProposals,
 } from "./cascade";
-import type { MatchingProposalView } from "./types";
+import type { CascadeProposal } from "./cascade";
 
-function prop(
-  partial: Partial<MatchingProposalView> & Pick<MatchingProposalView, "proposalId">,
-): MatchingProposalView {
+function prop(partial: Partial<CascadeProposal> & { proposalId?: string }): CascadeProposal {
   return {
-    mapKey: ["x"],
-    sourceValues: {},
-    affectedSourceRows: 1,
     proposedCandidateId: "cand:1",
     alternativeCandidateIds: [],
     state: "proposed",
     provenance: "fuzzy",
-    semanticPlanRevision: 1,
-    evidenceRevision: 1,
     searchIncomplete: false,
     evidence: [],
     ...partial,

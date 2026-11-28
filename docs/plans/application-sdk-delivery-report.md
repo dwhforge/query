@@ -127,3 +127,16 @@ No extra processes, IPC hops, or HTTP boundaries introduced. Application runs in
 ## Not merged
 
 Do not merge into `feature/repository-layout` from this task; keep `feature/application-sdk` for review.
+
+## Completion pass (post-8ac9202)
+
+Tip before this write-up will be updated at commit time. Added:
+
+- Contracts opaqueWire (no Application imports)
+- Matching leaf modules + project lifecycle in Application
+- `createApplication` / HostOperations / injectable bridge HostClient
+- Source-level architecture checks + self-test
+- HostProcess lifecycle hardening + HostTransportError with error_detail
+- CLI host ops via Application; dual-HostClient isolation test
+- Verification: typecheck, unit (incl. isolation), architecture, cli:test, desktop build
+

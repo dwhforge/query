@@ -1,2 +1,7 @@
 export type { HostClient } from "./hostClient";
-export { HostProcess, LocalHost, type HostProcessOptions } from "./hostProcess";
+export {
+  HostProcess,
+  LocalHost,
+  HostTransportError,
+  type HostProcessOptions,
+} from "./hostProcess";

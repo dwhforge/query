@@ -1,5 +1,5 @@
-import type { Project, QueryDef, TransformationStep, Workspace } from "../types/pipeline";
-import { targetKey } from "../types/pipeline";
+import type { Project, QueryDef, TransformationStep, Workspace } from "../models/pipeline";
+import { targetKey } from "../models/pipeline";
 
 /** Renderer-only selection, never a project document or an execution scheduler. */
 export type QueryContext = {
@@ -29,13 +29,8 @@ export function isCurrentQueryContext(captured: QueryContext, current: QueryCont
   return captured === current;
 }
 
-export type JoinNavigationTarget = {
-  projectUid: string | undefined;
-  hostQueryId: string;
-  joinStepIndex: number;
-  /** Structural input revision, not a new persisted step identifier. */
-  inputRevision: string;
-};
+export type { JoinNavigationTarget } from "../matching/navigationTypes";
+import type { JoinNavigationTarget } from "../matching/navigationTypes";
 
 function joinInputRevision(workspace: Workspace, host: QueryDef, index: number): string | null {
   const step = host.steps[index];

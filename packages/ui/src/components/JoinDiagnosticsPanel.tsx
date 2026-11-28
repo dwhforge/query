@@ -1,13 +1,6 @@
 import type { JoinDiagSample, JoinDiagnostics } from "../lib/bridge";
-
-export type JoinDiagKind =
-  | "left"
-  | "right"
-  | "output"
-  | "unmatched_left"
-  | "unmatched_right"
-  | "fanout"
-  | "right_dups";
+export type { JoinDiagKind } from "@dwhforge/application/diagnostics/joinHost";
+import type { JoinDiagKind } from "@dwhforge/application/diagnostics/joinHost";
 
 type Props = {
   loading: boolean;

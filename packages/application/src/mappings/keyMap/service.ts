@@ -1,7 +1,8 @@
 /**
  * KeyMap editing application use-cases (ADR-0020/0022 / ADR-0032).
  */
-import type { KeyMapDirtyDelta, KeyMapSaveResult } from "../../lib/bridge";
+import type { KeyMapDirtyDelta } from "../dirtyDelta";
+import type { KeyMapSaveResult } from "../../matching/hostTypes";
 import {
   applyKeyMapToWorkspace,
   fromPartsEff,
@@ -12,7 +13,7 @@ import {
   tupleKey,
   upsertKeyMapList,
   type LensOutputCell,
-} from "../../lib/keyMap";
+} from "../keyMap";
 import type {
   KeyMapDef,
   KeyMapEntry,
@@ -20,8 +21,8 @@ import type {
   Project,
   TransformationStep,
   Workspace,
-} from "../../types/pipeline";
-import { targetKey } from "../../types/pipeline";
+} from "../../models/pipeline";
+import { targetKey } from "../../models/pipeline";
 import { keyMapRevisionFingerprint } from "./applyPlan";
 import type {
   KeyMapApplyIntent,
@@ -569,7 +570,7 @@ export function planMapFillFromLens(args: {
   hostQueryId: string;
   joinStepIndex: number;
   rightQueryId: string;
-  joinType: import("../../types/pipeline").JoinType;
+  joinType: import("../../models/pipeline").JoinType;
   toValues?: string[];
   fromParts?: string[][];
   applyColumns?: string[];

@@ -3,8 +3,8 @@
  * No UI-page, Basic tuple cap, or post-JOIN rows are accepted as LEFT evidence.
  * This is a read-only plan adapter; Mapping persistence stays in App's guarded path.
  */
-import type { Workspace } from "../../types/pipeline";
-import type { DatasetMatchingPlan } from "../../lib/bridge";
+import type { Workspace } from "../models/pipeline";
+import type { DatasetMatchingPlan } from "./hostTypes";
 import type { MatchingTabSession } from "./types";
 
 export type FullJoinContext = {

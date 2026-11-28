@@ -5,14 +5,14 @@
  * - Heavy = large needed seed map only (no lab query-id allowlist).
  * - Auto-preview always samples; full is on demand + session-cached.
  */
-import { directUpstreamQueryIds } from "../app/mappingCreate/service";
+import { directUpstreamQueryIds } from "../mappings/mappingCreate/service";
 import type {
   KeyMapDef,
   PreviewResult,
   QueryDef,
   Workspace,
-} from "../types/pipeline";
-import { targetKey } from "../types/pipeline";
+} from "../models/pipeline";
+import { targetKey } from "../models/pipeline";
 
 /** Structural preview sample LIMIT — matches host / compiler default. */
 export const PREVIEW_SAMPLE_LIMIT = 50;

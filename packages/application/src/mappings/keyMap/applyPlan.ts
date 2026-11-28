@@ -9,8 +9,8 @@ import {
   outputColumnsEff,
   type ApplyKeyMapOutputBinding,
   type ApplySide,
-} from "../../lib/keyMap";
-import type { KeyMapDef, Workspace } from "../../types/pipeline";
+} from "../keyMap";
+import type { KeyMapDef, Workspace } from "../../models/pipeline";
 import { basisQueryFingerprints } from "../mappingCreate/service";
 import type { KeyMapApplyIntent, KeyMapJoinCtx } from "./types";
 

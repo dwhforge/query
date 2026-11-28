@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { emptyProject, type PreviewResult, type Workspace } from "../../types/pipeline";
-import type { previewWorkspace } from "../../lib/bridge";
-import { QueryPreviewController, type PreviewClock, type QueryPreviewInput } from "./controller";
-import { heavyPreviewCacheKey } from "../../lib/previewTransport";
+import { emptyProject, type PreviewResult, type Workspace } from "../models/pipeline";
+import { QueryPreviewController, type PreviewClock, type QueryPreviewInput } from "./queryPreviewController";
+import { heavyPreviewCacheKey } from "../lib/previewTransport";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -19,7 +18,7 @@ function harness(heavy = false) {
     { id: "b", name: "B", steps: [{ type: "LoadCsv", payload: { path: "b.csv" } }] },
   ], key_maps: [{ id: "m", name: "M", entries: Array.from({ length: 5000 }, (_, i) => ({ from: `${i}`, to: `${i}` })) }] };
   let current: QueryPreviewInput = { project, workspace: project.workspace, enabled: true, surface: "query" };
-  const calls: { args: Parameters<typeof previewWorkspace>; reply: ReturnType<typeof deferred<PreviewResult>> }[] = [];
+  const calls: { args: Parameters<(...args: any[]) => Promise<PreviewResult>>; reply: ReturnType<typeof deferred<PreviewResult>> }[] = [];
   const errors: (string | null)[] = [];
   let cancels = 0;
   const timers = new Map<number, () => void>();

@@ -1,5 +1,5 @@
 import type { KeyMapEntry } from "../types/pipeline";
-import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "./bridge";
+import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "@dwhforge/application";
 import { fromPartsEff, outputValuesEff, tupleKey } from "./keyMap";
 
 export type RowId = string;

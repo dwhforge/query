@@ -1,19 +1,6 @@
 /** Indeterminate / phased progress for long File → Export / Parse / Build ops. */
-
-export type OpProgressKind =
-  | "export"
-  | "parse"
-  | "build"
-  | "prepare"
-  | "quality";
-
-export interface OpProgressState {
-  kind: OpProgressKind;
-  /** Human label for the current phase (e.g. "Writing dbt project…"). */
-  phase: string;
-  /** 0–100 when known; omit / null → indeterminate bar. */
-  percent?: number | null;
-}
+export type { OpProgressKind, OpProgressState } from "@dwhforge/application/diagnostics/joinHost";
+import type { OpProgressKind, OpProgressState } from "@dwhforge/application/diagnostics/joinHost";
 
 const KIND_TITLE: Record<OpProgressKind, string> = {
   export: "Export dbt",

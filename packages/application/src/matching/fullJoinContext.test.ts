@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { Workspace } from "../../types/pipeline";
+import type { Workspace } from "../models/pipeline";
 import { emptyMatchingSession } from "./types";
 import { fullJoinContext } from "./fullJoinContext";
 

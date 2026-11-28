@@ -19,6 +19,63 @@ import {
 } from "./hostRpc";
 import { getHostPlatform } from "../platform";
 import type { HostClient } from "@dwhforge/application";
+import type {
+  JoinPrepareResult,
+  JoinPrepareStatus,
+  JoinPrepareProgress,
+  JoinDiagSample,
+  JoinDiagnostics,
+} from "@dwhforge/application/diagnostics/joinHost";
+export type {
+  JoinPrepareResult,
+  JoinPrepareStatus,
+  JoinPrepareProgress,
+  JoinDiagSample,
+  JoinDiagnostics,
+};
+export {
+  formatJoinPrepareHint,
+  formatJoinPrepareStatusHint,
+} from "@dwhforge/application/diagnostics/joinHost";
+
+import type {
+  FuzzyFieldSample,
+  FuzzyKeySample,
+  FuzzyAliasExample,
+  FuzzyChatContext,
+  FuzzyPair,
+  JoinTupleRequest,
+  JoinTupleValue,
+  JoinTupleCandidate,
+  JoinTupleReport,
+  JoinKeyFuzzySuggest,
+  DatasetMatchingPlan,
+  KeyMapReadResult,
+  KeyMapSaveResult,
+  MatchingRetrieveResult,
+  MatchingLookupPage,
+  MatchingJoinVerifyDecision,
+  MatchingJoinVerified,
+} from "@dwhforge/application/matching/hostTypes";
+export type {
+  FuzzyFieldSample,
+  FuzzyKeySample,
+  FuzzyAliasExample,
+  FuzzyChatContext,
+  FuzzyPair,
+  JoinTupleRequest,
+  JoinTupleValue,
+  JoinTupleCandidate,
+  JoinTupleReport,
+  JoinKeyFuzzySuggest,
+  DatasetMatchingPlan,
+  KeyMapReadResult,
+  KeyMapSaveResult,
+  MatchingRetrieveResult,
+  MatchingLookupPage,
+  MatchingJoinVerifyDecision,
+  MatchingJoinVerified,
+};
 
 /** Optional explicit HostClient for headless / tests; UI defaults to platform.invoke. */
 let bridgeHostClient: HostClient | null = null;
@@ -39,18 +96,6 @@ import type { SaveProjectArgs } from "../types/generated/SaveProjectArgs";
 export type { InvokeReply };
 
 export type DbtTarget = "v1" | "v2";
-// Universal dataset Matching: all source/target computation stays in DuckDB Host.
-export type DatasetMatchingPlan = {
-  sourceRef: string; targetRef: string; mapKeyFields: string[];
-  targetIdentityFields: string[];
-  outputs: string[];
-  comparisons: { sourceField: string; targetField: string; role: "hard_constraint" | "soft_signal" | "reference_context" }[];
-  normalization: string[];
-  ambiguity: "leave_for_manual" | "prefer_best_soft";
-  scope: "full" | "selected" | "cohort";
-  semanticRevision: number;
-  uiRevision: number;
-};
 export type DatasetMatchingRequest = {
   plan: DatasetMatchingPlan;
   samplePercent: number;
@@ -277,79 +322,8 @@ export function cancelRunningQuery(): Promise<boolean> {
   return invoke<boolean>("cancel_running_query", {});
 }
 
-export type JoinPrepareResult = {
-  fingerprint: string;
-  host_query_id: string;
-  join_step_index: number;
-  right_query_id: string;
-  left_on: string[];
-  right_on: string[];
-  left_rows: number;
-  right_rows: number;
-  reused: boolean;
-  left_expensive: boolean;
-  right_expensive: boolean;
-  left_materialized: boolean;
-  right_materialized: boolean;
-};
 
-export type JoinPrepareStatus = {
-  prepared: boolean;
-  fingerprint?: string | null;
-  host_query_id?: string | null;
-  join_step_index?: number | null;
-  left_rows?: number | null;
-  right_rows?: number | null;
-  left_expensive?: boolean | null;
-  right_expensive?: boolean | null;
-  left_materialized?: boolean | null;
-  right_materialized?: boolean | null;
-  stale: boolean;
-};
 
-export type JoinPrepareProgress = {
-  active: boolean;
-  fraction: number;
-  stage: string;
-  message: string;
-  leftExpensive?: boolean | null;
-  rightExpensive?: boolean | null;
-};
-
-export function formatJoinPrepareHint(
-  r: Pick<
-    JoinPrepareResult,
-    | "reused"
-    | "left_expensive"
-    | "right_expensive"
-    | "left_materialized"
-    | "right_materialized"
-    | "left_rows"
-    | "right_rows"
-  >,
-): string {
-  const side = (expensive: boolean, mat: boolean, rows: number) =>
-    mat
-      ? `${rows.toLocaleString()} rows`
-      : expensive
-        ? "built on the fly"
-        : "direct read";
-  return `${r.reused ? "Ready" : "Loaded"} · ${side(r.left_expensive, r.left_materialized, r.left_rows)} / ${side(r.right_expensive, r.right_materialized, r.right_rows)}`;
-}
-
-export function formatJoinPrepareStatusHint(s: JoinPrepareStatus): string {
-  const side = (
-    expensive: boolean | null | undefined,
-    mat: boolean | null | undefined,
-    rows: number | null | undefined,
-  ) => {
-    if (mat) return `${Number(rows ?? 0).toLocaleString()} rows`;
-    if (expensive === false) return "direct read";
-    if (expensive) return "built on the fly";
-    return Number(rows ?? 0).toLocaleString();
-  };
-  return `Ready · ${side(s.left_expensive, s.left_materialized, s.left_rows)} / ${side(s.right_expensive, s.right_materialized, s.right_rows)}`;
-}
 
 function refArgs(projectRef?: ProjectRefContext) {
   return {
@@ -455,33 +429,7 @@ export function previewPipeline(
   return invoke<PreviewResult>("preview_pipeline", { steps, connections });
 }
 
-export type JoinDiagSample = {
-  columns: { name: string; type: string }[];
-  rows: unknown[][];
-  sample_rows: number;
-  total_count: number;
-};
 
-export type JoinDiagnostics = {
-  host_query_id: string;
-  join_step_index: number;
-  right_query_id: string;
-  left_on: string[];
-  right_on: string[];
-  sample_limit: number;
-  left_count: number;
-  right_count: number;
-  output_count: number;
-  unmatched_left_count: number;
-  unmatched_right_count: number;
-  fanout_left_count: number;
-  right_dup_key_group_count: number;
-  unmatched_left: JoinDiagSample;
-  unmatched_right: JoinDiagSample;
-  fanout_pairs: JoinDiagSample;
-  right_dup_keys: JoinDiagSample;
-  sql_counts: string;
-};
 
 export function joinDiagnostics(
   workspace: Workspace,
@@ -669,99 +617,6 @@ export function joinKeyNearMiss(
   });
 }
 
-export type FuzzyFieldSample = {
-  name: string;
-  value: string;
-};
-
-export type FuzzyKeySample = {
-  key: string;
-  fields: FuzzyFieldSample[];
-};
-
-export type FuzzyAliasExample = {
-  map_id: string;
-  map_name: string;
-  from: string;
-  to: string;
-};
-
-export type FuzzyChatContext = {
-  left_query_id: string;
-  left_query_name: string;
-  right_query_id: string;
-  right_query_name: string;
-  left_lineage: string;
-  right_lineage: string;
-  left_columns: { name: string; type: string }[];
-  right_columns: { name: string; type: string }[];
-  leftover_left_samples: FuzzyKeySample[];
-  leftover_right_samples: FuzzyKeySample[];
-  existing_aliases: FuzzyAliasExample[];
-  right_to_universe?: string[];
-  context_truncated?: boolean;
-  /** Sibling name labels for Join keys — used when queueing LLM pairs into Auto. */
-  left_key_labels?: Record<string, string>;
-  right_key_labels?: Record<string, string>;
-};
-
-export type FuzzyPair = {
-  from_key: string;
-  to_key: string;
-  score: number;
-  edits: number;
-  ambiguous: boolean;
-  alt_to_key?: string | null;
-  alt_score?: number | null;
-  /** Sibling name/label when Join ON was an id (name_id_match lab / ADR-0028). */
-  from_label?: string | null;
-  to_label?: string | null;
-  /** Composite From tuple when Suggest ran in composite-map mode (ADR-0024). */
-  from_parts?: string[];
-};
-
-/** Read-only full tuple retrieval on the existing Suggest RPC. */
-export type JoinTupleRequest = { source_parts?: (string | null)[] };
-export type JoinTupleValue = { parts: (string | null)[]; occurrences: number };
-export type JoinTupleCandidate = {
-  right_index: number;
-  score: number | null;
-  field_scores: (number | null)[];
-};
-export type JoinTupleReport = {
-  left_on: string[];
-  right_on: string[];
-  sources: { source: JoinTupleValue; candidates: JoinTupleCandidate[] }[];
-  right_universe: JoinTupleValue[];
-  left_distinct_total: number;
-  left_occurrences_total: number;
-  right_distinct_total: number;
-  right_occurrences_total: number;
-  left_truncated: boolean;
-  right_truncated: boolean;
-  tuple_cap: number;
-};
-
-export type JoinKeyFuzzySuggest = {
-  host_query_id: string;
-  join_step_index: number;
-  left_on: string[];
-  right_on: string[];
-  metric: string;
-  score_cutoff: number;
-  suggestions: FuzzyPair[];
-  leftover_left: string[];
-  leftover_right: string[];
-  scanned_left: number;
-  scanned_right: number;
-  unmatched_left_total: number;
-  unmatched_right_total: number;
-  truncated: boolean;
-  disabled_reason?: string | null;
-  chat_context: FuzzyChatContext;
-  tuple_report?: JoinTupleReport | null;
-};
-
 export function joinKeyFuzzySuggest(
   workspace: Workspace,
   hostQueryId: string,
@@ -881,20 +736,6 @@ import type {
   KeyMapDirtyDelta,
 } from "@dwhforge/application";
 export type { KeyMapDirtyBaseline, KeyMapDirtyDelta };
-
-export type KeyMapReadResult = {
-  entries: import("../types/pipeline").KeyMapEntry[];
-  content_hash: string;
-  total_count?: number | null;
-};
-
-/** Structured outcome of Save (local AST always written; external sync varies). */
-export type KeyMapSaveResult = {
-  local: "saved";
-  external: "synced" | "skipped" | "conflict" | "error" | "none";
-  message: string;
-  contentHash?: string;
-};
 
 export function writeKeyMap(
   keyMap: import("../types/pipeline").KeyMapDef,
@@ -1453,88 +1294,20 @@ export function matchingCaps(): Promise<MatchingCaps> {
   return invoke<MatchingCaps>("matching_caps", {});
 }
 
-export type MatchingRetrieveResult = {
-  candidates: {
-    candidateId: string;
-    sessionId: string;
-    targetId: string;
-    outputValues: string[];
-    evidenceRevision: number;
-  }[];
-  proposals: {
-    proposalId: string;
-    sessionId: string;
-    mapKey: string[];
-    affectedSourceRows: number;
-    proposedCandidateId?: string | null;
-    alternativeCandidateIds: string[];
-    state: string;
-    provenance: string;
-    semanticPlanRevision: number;
-    evidenceRevision: number;
-    searchIncomplete?: boolean;
-  }[];
-  metrics: {
-    mode: string;
-    keysRequested: number;
-    keysProcessed: number;
-    keysUnprocessed: number;
-    candidatesScored: number;
-    llmCalls: number;
-    llmRetries: number;
-    durationMs: number;
-    stopReason?: string | null;
-    keyCap: number;
-    shortlistPerKey: number;
-    llmPerKey: number;
-    maxLlmCalls: number;
-    localUniverse: number;
-  };
-  llmCandidateIdsByProposal: Record<string, string[]>;
-  candidateScoresByProposal?: Record<string, { candidateId: string; score: number | null; fieldScores: (number | null)[] }[]>;
-};
-
-/** ADR-0051: stateless, bounded live JOIN acquisition; never persisted. */
-export type MatchingJoinSnapshot = {
-  sessionId: string;
-  runId: string;
-  evidenceRevision: number;
-  plan: import("../app/matching/types").MatchingPlanDraft;
-  acquisition: {
-    queryId: string; joinIndex: number; rightQueryId: string; scope: "unmatched" | "all";
-    sourceFields: string[]; targetFields: string[];
-    sourceRows: { mapKey: string[]; fields: Record<string, string>; affectedSourceRows: number }[];
-    targetRows: { targetId: string; identityValues: string[]; fields: Record<string, string>; outputValues: string[]; occurrences: number }[];
-    sourceKeyCap: number; targetRowCap: number; targetOccurrences: number; complete: boolean;
-  };
-  retrieval: MatchingRetrieveResult;
-};
-
-export type MatchingAcquireJoinArgs = ProjectRefContext & {
-  workspace: Workspace; connections: ConnectionDef[]; sources: SourceDef[];
-  queryId: string; joinIndex: number; sessionId: string; runId: string; evidenceRevision: number;
-  plan: MatchingJoinSnapshot["plan"]; mode: "trial" | "mass"; scope: "unmatched" | "all";
-  sourceParts?: string[]; allowExpand: boolean; llmBudgetRemaining: number;
-};
-export type MatchingLookupPage = { text: string; offset: number };
-export type MatchingJoinLookupResult = {
-  sessionId: string; runId: string; evidenceRevision: number; sourceParts: string[];
-  page: MatchingLookupPage; total: number; pageSize: number; universeCount: number; universeCap: number;
-  candidates: { candidateId: string; targetId: string; outputValues: string[]; identityParts: string[];
-    fields: Record<string, string>; occurrences: number; score: number | null; fieldScores: (number | null)[] }[];
+/** ADR-0051: re-exported from Application (ADR-0055). */
+import type {
+  MatchingJoinSnapshot,
+  MatchingAcquireJoinArgs,
+  MatchingJoinLookupResult,
+} from "@dwhforge/application/matching/joinSnapshot";
+export type {
+  MatchingJoinSnapshot,
+  MatchingAcquireJoinArgs,
+  MatchingJoinLookupResult,
 };
 export function matchingLookupJoinCandidates(args: MatchingAcquireJoinArgs & { lookup: {
   expectedSnapshot: MatchingJoinSnapshot; sourceParts: string[]; page: MatchingLookupPage;
 } }): Promise<MatchingJoinLookupResult> { return invoke("matching_lookup_join_candidates", args); }
-
-export type MatchingJoinVerifyDecision = {
-  manualLookup?: MatchingLookupPage;
-  candidateId: string; sourceParts: string[]; outputValues: string[]; runId: string; evidenceRevision: number;
-};
-export type MatchingJoinVerified = {
-  sessionId: string; runId: string; evidenceRevision: number;
-  materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[];
-};
 
 export function matchingAcquireJoin(args: MatchingAcquireJoinArgs): Promise<MatchingJoinSnapshot> {
   return invoke("matching_acquire_join", args);

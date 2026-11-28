@@ -1,7 +1,8 @@
 /** ADR-0051 Advanced producer adapter, orchestration, invalidation and commit. */
 import assert from "node:assert/strict";
-import type { MatchingJoinSnapshot, MatchingRetrieveResult } from "../../lib/bridge";
-import type { TupleBatchCommitReceipt } from "../../lib/joinLensBatchCommit";
+import type { MatchingRetrieveResult } from "./hostTypes";
+import type { MatchingJoinSnapshot } from "./joinSnapshot";
+import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import {
   adaptAdvancedSnapshot,
   advancedHighConfidenceIds,

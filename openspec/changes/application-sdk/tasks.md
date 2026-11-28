@@ -52,6 +52,6 @@ Baseline: `abfe796d254bcdde4992542fe1cb95699f15d221`
 
 ## Remaining product debt (documented, not blocking layout)
 
-- Matching Basic/Advanced + KeyMap/mappingCreate/mappingChecks controllers still largely in UI
 - Electron main RPC not unified onto Node Adapter
 - `setHostPlatform` remains for Desktop renderer bootstrap
+- Matching / KeyMap / mappingCreate / mappingChecks / join+preview controllers moved to Application (UI shims + React hooks); residual chrome stays in UI by design

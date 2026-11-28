@@ -7,7 +7,7 @@ import {
   previewTransportEntryCount,
   workspaceForPreviewTransport,
 } from "./previewTransport";
-import type { KeyMapDef, Workspace } from "../types/pipeline";
+import type { KeyMapDef, Workspace } from "../models/pipeline";
 
 function bigMap(n: number): KeyMapDef {
   return {

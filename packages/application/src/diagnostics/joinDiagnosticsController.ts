@@ -1,16 +1,19 @@
 import {
-  formatJoinPrepareHint, formatJoinPrepareStatusHint,
-  type joinDiagnostics, type prepareJoinInputs, type joinPrepareStatus,
-  type joinPrepareProgress, type previewWorkspace,
-  type JoinDiagnostics, type JoinDiagSample, projectRefContext,
-} from "../../lib/bridge";
-import { isHostCancelled } from "../../lib/hostRpc";
-import { createRequestGen, nextRequestGen, isCurrentRequest } from "../../lib/requestGen";
-import type { ColumnMetadata } from "../../types/pipeline";
-import type { Project, Workspace } from "../../types/pipeline";
-import type { QueryContext } from "../queryNavigation";
-import type { JoinDiagKind } from "../../components/JoinDiagnosticsPanel";
-import type { OpProgressState } from "../../components/OpProgress";
+  formatJoinPrepareHint,
+  formatJoinPrepareStatusHint,
+  type JoinDiagnostics,
+  type JoinDiagSample,
+  type JoinDiagKind,
+  type OpProgressState,
+  type JoinPrepareResult,
+  type JoinPrepareStatus,
+  type JoinPrepareProgress,
+} from "./joinHost";
+import { isHostCancelled } from "../rpc/hostRpc";
+import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
+import type { ColumnMetadata, PreviewResult, Project, Workspace } from "../models/pipeline";
+import type { QueryContext } from "../queries/queryNavigation";
+import { projectRefContext } from "../rpc/hostOperations";
 
 export type JoinInput = { project: Project; context: QueryContext; skipStatus: boolean };
 export type DiagnosticView = {
@@ -29,9 +32,9 @@ export interface JoinPorts {
   current(): JoinInput;
   isCurrent(context: QueryContext): boolean;
   host: {
-    diagnostics: typeof joinDiagnostics; prepare: typeof prepareJoinInputs;
-    status: typeof joinPrepareStatus; progress: typeof joinPrepareProgress;
-    preview: typeof previewWorkspace; cancel(): Promise<unknown>;
+    diagnostics: (...args: any[]) => Promise<JoinDiagnostics>; prepare: (...args: any[]) => Promise<JoinPrepareResult>;
+    status: (...args: any[]) => Promise<JoinPrepareStatus>; progress: (...args: any[]) => Promise<JoinPrepareProgress>;
+    preview: (...args: any[]) => Promise<PreviewResult>; cancel(): Promise<unknown>;
   };
   preemptPreview(): void;
   sampleWorkspace(input: JoinInput, diag: JoinDiagnostics, kind: JoinDiagKind): Workspace;

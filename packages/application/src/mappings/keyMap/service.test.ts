@@ -17,8 +17,8 @@ import {
 } from "./service";
 import { keyMapRevisionFingerprint } from "./applyPlan";
 import type { KeyMapJoinCtx, KeyMapTabSession } from "./types";
-import type { KeyMapDef, Project } from "../../types/pipeline";
-import { findApplyKeyMapIdForJoin } from "../../lib/keyMap";
+import type { KeyMapDef, Project } from "../../models/pipeline";
+import { findApplyKeyMapIdForJoin } from "../keyMap";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);

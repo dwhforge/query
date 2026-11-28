@@ -4,7 +4,7 @@ import {
   preferIdentityFields,
   resolveLeftSourceQueryId,
 } from "./planDefaults";
-import type { Workspace } from "../../types/pipeline";
+import type { Workspace } from "../models/pipeline";
 
 {
   assert.deepEqual(

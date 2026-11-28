@@ -11,14 +11,14 @@ import type {
   FrozenRemapPreview,
   MappingCheck,
   MappingCheckProjection,
-} from "../types/mappingCheck";
+} from "../models/mappingCheck";
 import type {
   JoinType,
   KeyMapDef,
   QueryDef,
   Workspace,
-} from "../types/pipeline";
-import { targetKey } from "../types/pipeline";
+} from "../models/pipeline";
+import { targetKey } from "../models/pipeline";
 import {
   QUALITY_INSPECTION,
   QUALITY_JOIN,
@@ -28,7 +28,7 @@ import {
   parseQualitySummaryDetailed,
   type QualityCell,
 } from "./mappingQuality";
-import type { PreviewResult } from "../types/pipeline";
+import type { PreviewResult } from "../models/pipeline";
 import {
   fromColumnsEff,
   fromPartsEff,
@@ -46,7 +46,7 @@ export type {
   MappingAllowDecision,
   MappingCheck,
   MappingCheckProjection,
-} from "../types/mappingCheck";
+} from "../models/mappingCheck";
 
 export function newCheckId(existing: string[]): string {
   const base = "check_mapping";

@@ -2,10 +2,11 @@
  * The renderer never constructs SQL or writes a source table directly.
  * Source-backed writes use the same guarded dirty-delta path as KeyMapEditor.
  */
-import type { KeyMapDef, KeyMapEntry } from "../../types/pipeline";
-import type { DatasetMatchingPlan, DatasetApprovedMappingPage, KeyMapSaveResult,
-  KeyMapDirtyDelta, KeyMapDirtyBaseline, KeyMapReadResult } from "../../lib/bridge";
-import { emptyKeyMap, fromColumnsEff, fromPartsEff, outputColumnsEff, outputValuesEff } from "../../lib/keyMap";
+import type { KeyMapDef, KeyMapEntry } from "../models/pipeline";
+import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "../mappings/dirtyDelta";
+import type { DatasetMatchingPlan, KeyMapSaveResult, KeyMapReadResult } from "./hostTypes";
+import type { DatasetApprovedMappingPage } from "./hostTypes";
+import { emptyKeyMap, fromColumnsEff, fromPartsEff, outputColumnsEff, outputValuesEff } from "../mappings/keyMap";
 
 export type SaveMatchingIntent = {
   runId: string;

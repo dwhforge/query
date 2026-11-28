@@ -1,13 +1,12 @@
-import type { Project, Workspace, PreviewResult } from "../../types/pipeline";
-import type { previewWorkspace } from "../../lib/bridge";
-import { projectRefContext } from "../../lib/bridge";
-import { isHostCancelled } from "../../lib/hostRpc";
-import { createRequestGen, nextRequestGen, isCurrentRequest } from "../../lib/requestGen";
+import type { Project, Workspace, PreviewResult } from "../models/pipeline";
+import { projectRefContext } from "../rpc/hostOperations";
+import { isHostCancelled } from "../rpc/hostRpc";
+import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
 import {
   HeavyPreviewCache, heavyPreviewCacheKey, isHeavyPreviewFocus,
   workspaceForPreviewTransport, PREVIEW_SAMPLE_LIMIT, type HeavyPreviewMode,
-} from "../../lib/previewTransport";
-import type { PreviewPhase } from "../../help/previewState";
+} from "../lib/previewTransport";
+import type { PreviewPhase } from "../preview/previewState";
 
 /** Ephemeral execution input. App still owns selection and Join scope construction. */
 export type QueryPreviewInput = {
@@ -25,7 +24,7 @@ export type QueryPreviewState = {
 };
 export interface QueryPreviewPorts {
   current(): QueryPreviewInput;
-  preview: typeof previewWorkspace;
+  preview: (...args: any[]) => Promise<PreviewResult>;
   cancel(): Promise<unknown>;
   clientError(message: string | null): void;
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { KeyMapDef, KeyMapEntry } from "../../types/pipeline";
+import type { KeyMapDef, KeyMapEntry } from "../models/pipeline";
 import { loadApprovedPairs, saveDatasetMatching, type SaveMatchingIntent,
   type SaveMatchingPorts } from "./saveDatasetMapping";
 

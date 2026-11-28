@@ -14,9 +14,9 @@ import {
   summarizeCellDeltas,
   unrelatedDraftBlocksConfirm,
 } from "./service";
-import { keyMapRevision, labMappingCheck } from "../../lib/mappingCheck";
-import { keyMapBindingFingerprint } from "../keyMap";
-import type { KeyMapDef, Project, QueryDef } from "../../types/pipeline";
+import { keyMapRevision, labMappingCheck } from "../mappingCheck";
+import { keyMapBindingFingerprint } from "../keyMap/index";
+import type { KeyMapDef, Project, QueryDef } from "../../models/pipeline";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);

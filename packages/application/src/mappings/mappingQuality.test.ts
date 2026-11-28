@@ -7,7 +7,7 @@ import {
   stripQualityInspectionQueries,
   upsertQualityInspection,
 } from "./mappingQuality";
-import type { PreviewResult, Workspace } from "../types/pipeline";
+import type { PreviewResult, Workspace } from "../models/pipeline";
 function assert(value: unknown, message: string) {
   if (!value) throw new Error(message);
 }

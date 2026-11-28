@@ -1,10 +1,11 @@
 /** Existing Mapping persistence, followed (never preceded) by Matching acknowledgement. */
-import type { KeyMapDirtyDelta, KeyMapSaveResult } from "../../lib/bridge";
-import { fromColumnsEff, fromPartsEff, outputColumnsEff, outputValuesEff } from "../../lib/keyMap";
-import type { KeyMapDef, KeyMapEntry } from "../../types/pipeline";
-import { commitMatchingSession } from "./commitSave";
+import type { KeyMapDirtyDelta } from "../mappings/dirtyDelta";
+import type { KeyMapSaveResult } from "./hostTypes";
+import { fromColumnsEff, fromPartsEff, outputColumnsEff, outputValuesEff } from "../mappings/keyMap";
+import type { KeyMapDef, KeyMapEntry } from "../models/pipeline";
 import { matchingWriteRefusal } from "./executionPolicy";
 import { mapKeyToken, requireStringTuple, type MatchingTabSession } from "./types";
+export { matchingSaveRevision } from "./saveRevision";
 
 export type MatchingSaveResult =
   | { status: "saved" | "no_changes"; message: string; session: MatchingTabSession }
@@ -23,17 +24,13 @@ export type MatchingSaveDependencies = {
   isSessionCurrent: () => boolean;
   readSource: (map: KeyMapDef, keys: string[][]) => Promise<KeyMapEntry[]>;
   saveMap: (map: KeyMapDef, delta?: KeyMapDirtyDelta) => Promise<KeyMapSaveResult>;
-  plan?: typeof commitMatchingSession;
+  /** Host-gated commit planner (UI binds acceptDraft/planCommit into this port). */
+  plan: (
+    session: MatchingTabSession,
+    opts: { writeAllowed: boolean; writeRefusalReason?: string },
+  ) => Promise<import("./commitSave").MatchingCommitResult>;
 };
 
-/** Navigation/filter changes are allowed; decision/plan/evidence changes are not. */
-export function matchingSaveRevision(session: MatchingTabSession): string {
-  return JSON.stringify([
-    session.id, session.targetMapId, session.executionMode, session.generation, session.plan,
-    session.proposals, session.candidates, session.decisions,
-    session.explicitReplaceKeys, session.mapBaseline,
-  ]);
-}
 
 export function classifyMatchingWrite(result: KeyMapSaveResult,
   storage?: { kind: string; externalSeed: boolean }):
@@ -130,7 +127,7 @@ export async function persistMatchingSession(
       }
     }
     const liveSession = { ...session, mapLive: snapshot(prior) };
-    const planned = await (deps.plan ?? commitMatchingSession)(liveSession, { writeAllowed: true });
+    const planned = await deps.plan(liveSession, { writeAllowed: true });
     if (!planned.ok) return { status: "conflict", message: `Save blocked: ${planned.reason}` };
     if (!current()) return { status: "conflict", message: "Mapping or Matching context changed while planning. Retry." };
     const nextMap = mergeRows({ ...map, entries: prior }, planned.upserts);

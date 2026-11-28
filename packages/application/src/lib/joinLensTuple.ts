@@ -1,4 +1,4 @@
-import type { JoinTupleReport, JoinTupleValue } from "./bridge";
+import type { JoinTupleReport, JoinTupleValue } from "../matching/hostTypes";
 
 export type TupleParts = (string | null)[];
 

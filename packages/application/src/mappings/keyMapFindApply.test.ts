@@ -3,7 +3,7 @@
  * Not wired into CI — guards the channel-vs-company KeyMap mix-up.
  */
 import { findApplyKeyMapIdForJoin } from "./keyMap";
-import type { Workspace } from "../types/pipeline";
+import type { Workspace } from "../models/pipeline";
 
 function assert(cond: unknown, msg: string) {
   if (!cond) throw new Error(msg);

@@ -37,7 +37,8 @@ Legend — **Target**: `application` | `ui` | `contracts` | `node-adapter` | `de
 | `app/matching/{basic,advanced,reviewLogic,persistSave,commitSave,runTrial,types,executionPolicy,sessionEvaluation,setEvaluation,estimateSampling,fullJoinContext,cascade,relationships,planDefaults,attributeSuggestions,semanticExpand,llmRank,abortable,fixtures,saveDatasetMapping}.ts` | `application/matching` | bridge/host later | mechanical | yes/partial/yes | **yes** — demo/live refusal, bulk eligibility, write refusals |
 | `app/projectLifecycle.ts`, `projectController.ts` | `application/projects` | bridge | mechanical | yes/yes/yes | **yes** — fingerprint / replacement |
 | `app/projectSessionReset.ts` | `ui` | React setters | stay | no | UI session reset ports |
-| `app/queryNavigation.ts`, `app/workbench/tabs.ts` | mostly `ui` | tabs | stay/split | no/no/no | UI navigation |
+| `app/queryNavigation.ts` | `application/queries` (UI shim) | pipeline | mechanical | yes | JOIN navigation identity |
+| `app/workbench/tabs.ts` | `ui` | tabs | stay | no | UI navigation |
 | `app/keyMap/*`, `mappingCreate/*`, `mappingChecks/*` | `application/mappings` | bridge | mechanical | yes/partial/yes | **yes** — apply-plan prep rules in TS |
 | `app/joinDiagnostics/controller.ts` | `application/diagnostics` | bridge | mechanical | yes/partial/yes | partial |
 | `app/joinDiagnostics/useJoinDiagnostics.ts` | `ui` | react | mechanical | no | no |

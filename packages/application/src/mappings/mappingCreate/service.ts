@@ -6,17 +6,17 @@ import {
   emptyKeyMap,
   fromColumnsEff,
   outputColumnsEff,
-} from "../../lib/keyMap";
-import { slugify, targetKey } from "../../types/pipeline";
+} from "../keyMap";
+import { slugify, targetKey } from "../../models/pipeline";
 import type {
   KeyMapDef,
   Project,
   QueryDef,
   TransformationStep,
   Workspace,
-} from "../../types/pipeline";
-import type { KeyMapAuthoringContext } from "../../types/generated/KeyMapAuthoringContext";
-import { upsertKeyMapIntoProject } from "../keyMap";
+} from "../../models/pipeline";
+import type { KeyMapAuthoringContext } from "@dwhforge/contracts/KeyMapAuthoringContext";
+import { upsertKeyMapIntoProject } from "../keyMap/index";
 import type {
   LastFieldsRestoreProbe,
   LastFieldsRestoreResult,

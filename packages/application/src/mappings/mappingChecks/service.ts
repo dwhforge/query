@@ -21,7 +21,7 @@ import {
   upsertAllowDecision,
   type FrozenRemapPreview,
   type MappingCheck,
-} from "../../lib/mappingCheck";
+} from "../mappingCheck";
 import {
   findApplyKeyMapIdForJoin,
   fromColumnsEff,
@@ -29,16 +29,16 @@ import {
   outputColumnsEff,
   outputValuesEff,
   primaryTo,
-} from "../../lib/keyMap";
-import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "../../lib/bridge";
+} from "../keyMap";
+import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "../dirtyDelta";
 import {
   QUALITY_SAMPLE_COLUMN,
   type QualityCell,
-} from "../../lib/mappingQuality";
-import type { KeyMapDef, Project, QueryDef, Workspace } from "../../types/pipeline";
-import { targetKey } from "../../types/pipeline";
-import type { CheckRun, MappingCheckProjection } from "../../types/mappingCheck";
-import { keyMapBindingFingerprint, upsertKeyMapIntoProject } from "../keyMap";
+} from "../mappingQuality";
+import type { KeyMapDef, Project, QueryDef, Workspace } from "../../models/pipeline";
+import { targetKey } from "../../models/pipeline";
+import type { CheckRun, MappingCheckProjection } from "../../models/mappingCheck";
+import { keyMapBindingFingerprint, upsertKeyMapIntoProject } from "../keyMap/index";
 
 export function resolveActiveMappingCheck(
   checks: MappingCheck[] | undefined,

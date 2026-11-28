@@ -10,8 +10,14 @@
     "./queries": "./src/queries/index.ts",
     "./models/pipeline": "./src/models/pipeline.ts",
     "./matching/*": "./src/matching/*",
+    "./mappings/*": "./src/mappings/*",
+    "./lib/*": "./src/lib/*",
     "./projects/*": "./src/projects/*",
-    "./rpc/*": "./src/rpc/*"
+    "./rpc/*": "./src/rpc/*",
+    "./models/*": "./src/models/*",
+    "./preview/*": "./src/preview/*",
+    "./diagnostics/*": "./src/diagnostics/*",
+    "./queries/*": "./src/queries/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

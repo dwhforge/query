@@ -2,7 +2,7 @@
  * Join Lens in-place match confirm (ADR-0042).
  * Session staging lives in the Lens; KeyMap is SoT only after Apply accepted.
  */
-import type { FuzzyPair } from "./bridge";
+import type { FuzzyPair } from "../matching/hostTypes";
 import { tupleMappingBlock, type TupleParts } from "./joinLensTuple";
 
 /** A selected complete target, not the scalar Auto proposal DTO. */

@@ -2,7 +2,7 @@
  * Matching plan defaults from Join Lens context (ADR-0044).
  * Prefer id-like target identity; seed one soft comparison per Join ON pair.
  */
-import { localTargetId, type Workspace } from "../../types/pipeline";
+import { localTargetId, type Workspace } from "../models/pipeline";
 import type { MatchingPlanDraft, MatchingScopeKind } from "./types";
 
 /** Prefer vendor_id / *_id / id over bare labels like vendor_name. */

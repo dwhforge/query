@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { emptyProject, type PreviewResult } from "../../types/pipeline";
-import type { JoinDiagnostics, JoinDiagSample, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress } from "../../lib/bridge";
-import { transitionQueryContext } from "../queryNavigation";
-import { JoinDiagnosticsController, type JoinInput } from "./controller";
+import { emptyProject, type PreviewResult } from "../models/pipeline";
+import type { JoinDiagnostics, JoinDiagSample, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress } from "./joinHost";
+import { transitionQueryContext } from "../queries/queryNavigation";
+import { JoinDiagnosticsController, type JoinInput } from "./joinDiagnosticsController";
 
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (error: unknown) => void;

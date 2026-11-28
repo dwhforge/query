@@ -8,7 +8,7 @@ import {
 } from "./applyPlan";
 import { applyKeyMapOntoProject } from "./service";
 import type { KeyMapJoinCtx } from "./types";
-import type { Project } from "../../types/pipeline";
+import type { Project } from "../../models/pipeline";
 
 function assert(cond: unknown, msg: string) {
   if (!cond) throw new Error(msg);

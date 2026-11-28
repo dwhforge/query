@@ -1,7 +1,7 @@
 /** Matching workspace session (ADR-0044) — in-process only until persistence ADR. */
-import type { JoinNavigationTarget } from "../queryNavigation";
-import type { JoinTupleReport } from "../../lib/bridge";
-import type { TupleBatchCommitReceipt } from "../../lib/joinLensBatchCommit";
+import type { JoinNavigationTarget } from "./navigationTypes";
+import type { JoinTupleReport } from "./hostTypes";
+import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 
 export type MatchingTuple = (string | null)[];
 export type MatchingEdge = {
@@ -189,8 +189,8 @@ export type MatchingTabSession = {
   matchingMode?: "basic" | "advanced";
   advancedRun?: {
     id: string; evidenceRevision: number;
-    snapshot: import("../../lib/bridge").MatchingJoinSnapshot;
-    request: Pick<import("../../lib/bridge").MatchingAcquireJoinArgs, "mode" | "scope" | "sourceParts" | "allowExpand" | "llmBudgetRemaining">;
+    snapshot: import("./joinSnapshot").MatchingJoinSnapshot;
+    request: Pick<import("./joinSnapshot").MatchingAcquireJoinArgs, "mode" | "scope" | "sourceParts" | "allowExpand" | "llmBudgetRemaining">;
   };
   advancedSettings?: { expand: boolean; rank: boolean };
   commitLifecycle?:

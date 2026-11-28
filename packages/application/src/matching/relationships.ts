@@ -1,7 +1,7 @@
 /** Read-only projections. None of these values can authorize a decision or write. */
-import type { Workspace } from "../../types/pipeline";
-import { outputValuesEff } from "../../lib/keyMap";
-import { resolveTupleMapping } from "../keyMap/tupleMapping";
+import type { Workspace } from "../models/pipeline";
+import { outputValuesEff } from "../mappings/keyMap";
+import { resolveTupleMapping } from "../mappings/keyMap/tupleMapping";
 import { mapKeyToken, type MatchingTabSession, type MatchingTuple } from "./types";
 
 export type MappingProjection = {

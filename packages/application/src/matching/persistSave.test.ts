@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import type { KeyMapDef, KeyMapEntry } from "../../types/pipeline";
-import type { KeyMapSaveResult } from "../../lib/bridge";
+import type { KeyMapDef, KeyMapEntry } from "../models/pipeline";
+import type { KeyMapSaveResult } from "./hostTypes";
 import { applyDecision, buildFinalDiff, summarizeFinalDiff } from "./reviewLogic";
 import { emptyMatchingSession, mapKeyToken, type MatchingTabSession } from "./types";
 import { classifyMatchingWrite, matchingSaveRevision, persistMatchingSession,

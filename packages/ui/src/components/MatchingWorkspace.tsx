@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MatchingSetView } from "./matching/MatchingSetView";
 import type { SetEvaluation } from "../app/matching/setEvaluation";
-import { llmChat, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
+import { llmChat, matchingValidateLlmIntake, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
 import { tupleCell } from "../lib/joinLensTuple";
 import { basicPrompt, basicHighConfidenceIds, basicPlanCompatible } from "../app/matching/basic";
 import {
@@ -514,6 +514,8 @@ export function MatchingWorkspace({
           instruction: session.instructionText,
           llmCandidateIdsByProposal: allowlist,
           maxProposals: Math.min(residue, MATCHING_CAPS.massRunUniqueKeys),
+          chat: llmChat,
+          validateIntake: matchingValidateLlmIntake,
           signal: ac.signal,
           onProgress: (p) => {
             setLlmProgress({ percent: 20 + Math.round(p.percent * 0.8), label: "Choosing the best match",
@@ -596,6 +598,7 @@ export function MatchingWorkspace({
       // Cascade Tier 2: alias-expand → lookup (residue only).
       const targets = targetSnapshotFromSession(session);
       const expanded = await widenAllowlistWithLlmAliases(session, targets, {
+        chat: llmChat,
         signal: ac.signal,
         onProgress: (p) => {
           // Expand = first ~20% of overall cascade.
@@ -645,6 +648,8 @@ export function MatchingWorkspace({
         instruction: session.instructionText,
         llmCandidateIdsByProposal: expanded.allowlistByProposal,
         maxProposals: Math.min(residue, MATCHING_CAPS.massRunUniqueKeys),
+        chat: llmChat,
+        validateIntake: matchingValidateLlmIntake,
         signal: ac.signal,
         onProgress: (p) => {
           setLlmProgress({

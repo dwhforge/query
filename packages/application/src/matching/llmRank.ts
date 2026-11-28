@@ -6,11 +6,7 @@
  * Batches residue into small prompts — a single 75-key payload truncates and
  * returns zero parseable picks.
  */
-import {
-  llmChat,
-  matchingValidateLlmIntake,
-} from "../../lib/bridge";
-import { MATCHING_CAPS } from "../../lib/matchingCaps";
+import { MATCHING_CAPS } from "../lib/matchingCaps";
 import { abortable, isAbortError, throwIfAborted } from "./abortable";
 import { residueProposals } from "./cascade";
 import type {
@@ -183,12 +179,13 @@ async function rankOneBatch(
   plan: MatchingPlanDraft,
   instruction: string,
   batch: RankPromptRow[],
+  chat: (messages: { role: "system" | "user" | "assistant"; content: string }[]) => Promise<{ content: string }>,
   signal?: AbortSignal,
 ): Promise<{ picks: LlmRankPick[]; error?: string; cancelled?: boolean }> {
   try {
     throwIfAborted(signal);
     const res = await abortable(
-      llmChat([
+      chat([
         { role: "system", content: buildMatchingRankSystemPrompt(plan) },
         {
           role: "user",
@@ -232,6 +229,8 @@ export async function applyLlmRankingToSession(
     onProgress?: (p: LlmRankProgress) => void;
     /** Stop starting new batches (in-flight llm_chat may still finish). */
     signal?: AbortSignal;
+    chat: (messages: { role: "system" | "user" | "assistant"; content: string }[]) => Promise<{ content: string }>;
+    validateIntake: (args: Record<string, unknown>) => Promise<unknown>;
   },
 ): Promise<{
   session: MatchingTabSession;
@@ -322,7 +321,7 @@ export async function applyLlmRankingToSession(
     const slice = batches.slice(i, i + parallel);
     const results = await Promise.all(
       slice.map((batch) =>
-        rankOneBatch(session.plan!, instruction, batch, opts.signal),
+        rankOneBatch(session.plan!, instruction, batch, opts.chat, opts.signal),
       ),
     );
     for (let j = 0; j < results.length; j++) {
@@ -442,7 +441,7 @@ export async function applyLlmRankingToSession(
     }
 
     try {
-      await matchingValidateLlmIntake({
+      await opts.validateIntake({
         sessionId: session.id,
         plan: planToWire(session.plan),
         candidates: session.candidates.map((c) => ({

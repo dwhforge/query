@@ -1,5 +1,6 @@
-import type { ConnectionDef, SourceDef, Workspace } from "../types/pipeline";
-import type { JoinTupleReport, ProjectRefContext } from "./bridge";
+import type { ConnectionDef, SourceDef, Workspace } from "../models/pipeline";
+import type { JoinTupleReport } from "../matching/hostTypes";
+import type { ProjectRefContext } from "../rpc/hostOperations";
 import { confirmTupleMapping, type LensTupleMapping } from "./joinLensConfirm";
 import { tupleIdentity, type TupleParts } from "./joinLensTuple";
 

@@ -127,11 +127,12 @@ import { explainJoinKey } from "./lib/bridge";
 import { MatchingWorkspace } from "./components/MatchingWorkspace";
 import { DatasetMatchingWorkspace } from "./components/matching/DatasetMatchingWorkspace";
 import { fullJoinContext } from "./app/matching/fullJoinContext";
-import { matchingDatasetApprovedPage, matchingDatasetPublishSource } from "./lib/bridge";
+import { matchingDatasetApprovedPage, matchingDatasetPublishSource, matchingAcceptDraft, matchingPlanCommit } from "./lib/bridge";
 import { saveDatasetMatching } from "./app/matching/saveDatasetMapping";
 import { createMatchingDemoSession } from "./app/matching/executionPolicy";
 import { buildLensMatchingPlan } from "./app/matching/planDefaults";
 import { matchingSaveRevision, persistMatchingSession } from "./app/matching/persistSave";
+import { commitMatchingSession } from "./app/matching/commitSave";
 import {
   emptyMatchingSession,
   newMatchingSessionId,
@@ -5630,6 +5631,10 @@ function App() {
                       try {
                         return await persistMatchingSession(session, {
                           isSessionCurrent,
+                          plan: (s, opts) => commitMatchingSession(s, opts, {
+                            acceptDraft: matchingAcceptDraft,
+                            planCommit: matchingPlanCommit,
+                          }),
                           context: () => {
                             const current = projectRef.current;
                             const editor = keyMapTabsLiveRef.current.find((t) => t.map.id === session.targetMapId);

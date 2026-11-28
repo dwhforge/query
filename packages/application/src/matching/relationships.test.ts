@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { emptyMatchingSession, mapKeyToken } from "./types";
 import { buildRelationshipIndex, nextUnresolved, projectMatchingBaseline, relatedSources, type MappingProjection } from "./relationships";
 import { applyDecision } from "./reviewLogic";
-import type { Workspace } from "../../types/pipeline";
+import type { Workspace } from "../models/pipeline";
 
 const baseline: MappingProjection = { complete: true, coverage: "project definition", rows: [
   { fromParts: [" a|b ", null], outputValues: ["right", ""] },

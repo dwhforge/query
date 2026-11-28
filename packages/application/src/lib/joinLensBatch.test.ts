@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import type { JoinTupleReport, ProjectRefContext } from "./bridge";
-import type { ConnectionDef, SourceDef, Workspace } from "../types/pipeline";
+import type { JoinTupleReport } from "../matching/hostTypes";
+import type { ProjectRefContext } from "../rpc/hostOperations";
+import type { ConnectionDef, SourceDef, Workspace } from "../models/pipeline";
 import { batchContextFingerprint, BATCH_FUZZY_ALTERNATIVES, BATCH_LLM_BUDGET,
   BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP, acceptHighConfidenceTupleBatch,
   chooseBatchTarget, collectTupleBatch, mergeTupleBatchLlm, parseSuggestedBatchTuplePairs,

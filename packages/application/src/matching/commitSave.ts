@@ -1,5 +1,4 @@
 /** Final Matching commit via host gates + map merge intent (ADR-0044). */
-import { matchingAcceptDraft, matchingPlanCommit } from "../../lib/bridge";
 import {
   buildFinalDiff,
   summarizeFinalDiff,
@@ -44,7 +43,30 @@ export type MatchingCommitResult =
 export async function commitMatchingSession(
   session: MatchingTabSession,
   opts: { writeAllowed: boolean; writeRefusalReason?: string },
-  gates = { acceptDraft: matchingAcceptDraft, planCommit: matchingPlanCommit },
+  gates: {
+    acceptDraft: (args: Record<string, unknown>) => Promise<{
+      accepted: boolean;
+      materialized?: {
+        mapKey: string[];
+        candidateId: string;
+        targetId: string;
+        outputValues: string[];
+        proposalId: string;
+        affectedSourceRows: number;
+      } | null;
+    }>;
+    planCommit: (args: Record<string, unknown>) => Promise<{
+      ok: boolean;
+      blockedReason?: string | null;
+      items: {
+        mapKey: string[];
+        outcome: string;
+        affectedSourceRows: number;
+        proposedOutputs?: string[] | null;
+        liveOutputs?: string[] | null;
+      }[];
+    }>;
+  },
 ): Promise<MatchingCommitResult> {
   if (!session.plan) {
     return { ok: false, reason: "plan_missing", session };

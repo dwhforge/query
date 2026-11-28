@@ -23,8 +23,8 @@ import {
   workspaceForJoinAnchoredAttrsOverview,
 } from "./mappingCheck";
 import { QUALITY_JOIN } from "./mappingQuality";
-import type { CheckRun, MappingCheck } from "../types/mappingCheck";
-import type { KeyMapDef, Workspace } from "../types/pipeline";
+import type { CheckRun, MappingCheck } from "../models/mappingCheck";
+import type { KeyMapDef, Workspace } from "../models/pipeline";
 import { parseQualitySummary, SIGNALS } from "./mappingQuality";
 import { validateKeyMapEntries } from "./keyMap";
 import { parseScdBound } from "./scdBound";

@@ -1,4 +1,4 @@
-import type { PreviewResult, QueryDef, Workspace } from "../types/pipeline";
+import type { PreviewResult, QueryDef, Workspace } from "../models/pipeline";
 
 export const QUALITY_JOIN = "quality_joined";
 export const QUALITY_SUMMARY = "quality_summary";

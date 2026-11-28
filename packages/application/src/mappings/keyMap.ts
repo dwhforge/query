@@ -8,8 +8,8 @@ import type {
   SourceDef,
   TransformationStep,
   Workspace,
-} from "../types/pipeline";
-import { slugify, targetKey } from "../types/pipeline";
+} from "../models/pipeline";
+import { slugify, targetKey } from "../models/pipeline";
 
 export type ApplySide = "left" | "right" | "both";
 
@@ -677,7 +677,7 @@ export type JoinStepIdentity = {
   rightQueryId: string;
   leftOn: string[];
   rightOn: string[];
-  joinType: import("../types/pipeline").JoinType;
+  joinType: import("../models/pipeline").JoinType;
 };
 
 function joinMatchesIdentity(

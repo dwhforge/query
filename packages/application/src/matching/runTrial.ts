@@ -1,9 +1,6 @@
 /** Apply plan → fixture or host retrieval proposals (ADR-0044). */
-import {
-  matchingRetrieve,
-  type MatchingRetrieveResult,
-} from "../../lib/bridge";
-import { MATCHING_CAPS } from "../../lib/matchingCaps";
+import type { MatchingRetrieveResult } from "./hostTypes";
+import { MATCHING_CAPS } from "../lib/matchingCaps";
 import {
   FIXTURE_PLAN,
   fixtureCandidatesForPlan,
@@ -189,12 +186,15 @@ export async function runMatchingTrial(
       outputValues: string[];
     }[];
   },
-  retrieve = matchingRetrieve,
+  retrieve?: (args: Record<string, unknown>) => Promise<MatchingRetrieveResult>,
 ): Promise<MatchingTabSession> {
   if (session.executionMode === "demo") return loadFixtureTrial(session);
   if (!session.plan) throw new Error("Live matching unavailable: confirm a plan first.");
   if (!live?.sourceRows.length || !live.targetRows.length) {
     throw new Error("Live matching unavailable: source and target rows must both be non-empty. No fixture fallback was used.");
+  }
+  if (!retrieve) {
+    throw new Error("Live matching unavailable: retrieve port was not supplied.");
   }
   const out = await retrieve({
     sessionId: session.id,

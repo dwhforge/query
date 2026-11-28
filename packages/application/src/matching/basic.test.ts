@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { JoinTupleReport } from "../../lib/bridge";
+import type { JoinTupleReport } from "./hostTypes";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicHighConfidenceIds, basicPrompt, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./basic";
 import { applyBulkConfirm, applyDecision, buildFinalDiff, confirmReviewedSelection, deriveMatchingReview,
   previewBulkConfirm, previewReviewedConfirm, undoMatchingBulk } from "./reviewLogic";

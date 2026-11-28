@@ -1,4 +1,4 @@
-import type { JoinKeyFuzzySuggest, JoinTupleReport } from "./bridge";
+import type { JoinKeyFuzzySuggest, JoinTupleReport } from "../matching/hostTypes";
 import { tupleIdentity, type TupleParts } from "./joinLensTuple";
 
 export type SuggestedPair = { from: string; to: string; why?: string };

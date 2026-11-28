@@ -13,7 +13,7 @@ import {
   restoresForPair,
   validateMappingCreatePlan,
 } from "./service";
-import type { Project, QueryDef, Workspace } from "../../types/pipeline";
+import type { Project, QueryDef, Workspace } from "../../models/pipeline";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);

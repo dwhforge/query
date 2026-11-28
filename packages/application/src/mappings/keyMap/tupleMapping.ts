@@ -1,5 +1,5 @@
-import type { KeyMapDef, Workspace } from "../../types/pipeline";
-import { emptyKeyMap, findApplyKeyMapIdForJoin, fromColumnsEff, outputColumnsEff, outputValuesEff, validateKeyMapEntries } from "../../lib/keyMap";
+import type { KeyMapDef, Workspace } from "../../models/pipeline";
+import { emptyKeyMap, findApplyKeyMapIdForJoin, fromColumnsEff, outputColumnsEff, outputValuesEff, validateKeyMapEntries } from "../keyMap";
 import { confirmTupleMapping, type LensTupleMapping } from "../../lib/joinLensConfirm";
 import { tupleIdentity } from "../../lib/joinLensTuple";
 import type { KeyMapJoinCtx } from "./types";

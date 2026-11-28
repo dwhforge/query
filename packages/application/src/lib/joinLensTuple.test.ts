@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { JoinTupleReport } from "./bridge";
+import type { JoinTupleReport } from "../matching/hostTypes";
 import { confirmTupleMapping } from "./joinLensConfirm";
 import { joinTupleLlmPrompt, parseSuggestedTuplePairs } from "./joinLensLlmPrompt";
 import { findTupleSource, searchRightTuples, tupleCell, tupleCounts, tupleIdentity, tupleMappingBlock } from "./joinLensTuple";

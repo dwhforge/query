@@ -103,7 +103,8 @@ Prefer mechanical moves of already-pure modules; decompose bridge/platform and A
 Completed on `feature/application-sdk`:
 
 - Root npm workspaces `packages/*` + `hosts/*`; CLI no longer depends on UI.
-- `@dwhforge/application`: Query Editing, pipeline/pgImport models, project lifecycle helpers, Matching leaves (setEvaluation, estimateSampling, abortable, cascade, attributeSuggestions), `createApplication({ host })` + `createHostOperations`, HostRpcError/unpack helpers.
+- `@dwhforge/application`: Query Editing, pipeline/pgImport models, project lifecycle helpers, Matching (leaves + Basic/Advanced/review/commit/LLM with injected Host ports), KeyMap / mappingCreate / mappingChecks, join diagnostics + query preview controllers, `createApplication({ host })` + `createHostOperations`, HostRpcError/unpack helpers.
+- Join Lens pure libs (`joinLens*`, `matchingCaps`) and Matching/Join wire types live under Application; UI keeps thin shims + React hooks.
 - `@dwhforge/node-adapter`: hardened `HostProcess` lifecycle (idempotent close, failed-start cleanup, structured `error_detail`, start re-entrancy guard).
 - Contracts: opaque wire placeholders — **no** Application/UI imports.
 - Architecture gate scans package.json **and** source imports (with `--self-test` negative proofs).
@@ -112,9 +113,9 @@ Completed on `feature/application-sdk`:
 
 Remaining limitations:
 
-- Matching Basic/Advanced orchestration, KeyMap editor services, mapping create/checks, join diagnostics / query preview controllers largely remain in UI (ports pattern exists; full move incremental).
-- Electron main still duplicates framed RPC (documented).
+- Electron main still duplicates framed RPC (documented; optional unify onto Node Adapter).
 - Global `setHostPlatform` still used by Desktop renderer path; headless paths must use `createApplication` / `setBridgeHostClient`.
+- Some editor chrome / React hooks and bridge RPC wrappers remain in UI by design.
 
 ## Out of scope
 

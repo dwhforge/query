@@ -16,19 +16,19 @@
  * callback; this module owns the Advanced plan/run/commit logic (no App
  * orchestration), mirroring `basic.ts`.
  */
+import type { MatchingLookupPage, MatchingJoinVerified, MatchingJoinVerifyDecision } from "./hostTypes";
 import type {
   MatchingAcquireJoinArgs,
-  MatchingLookupPage, MatchingJoinLookupResult, MatchingJoinVerifyDecision,
+  MatchingJoinLookupResult,
   MatchingJoinSnapshot,
-  MatchingJoinVerified,
-} from "../../lib/bridge";
-import type { TupleBatchCommitReceipt } from "../../lib/joinLensBatchCommit";
-import { MATCHING_CAPS } from "../../lib/matchingCaps";
-import { confirmTupleMapping } from "../../lib/joinLensConfirm";
-import type { JoinNavigationTarget } from "../queryNavigation";
+} from "./joinSnapshot";
+import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
+import { MATCHING_CAPS } from "../lib/matchingCaps";
+import { confirmTupleMapping } from "../lib/joinLensConfirm";
+import type { JoinNavigationTarget } from "./navigationTypes";
 import { installMatchingRetrieval, type TrialEnrichment } from "./runTrial";
 import { matchingReceiptOwned, reconcileBasicContext } from "./basic";
-import { matchingSaveRevision } from "./persistSave";
+import { matchingSaveRevision } from "./saveRevision";
 import type {
   MatchingCandidateView,
   MatchingPlanDraft,

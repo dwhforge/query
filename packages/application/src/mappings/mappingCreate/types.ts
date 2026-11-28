@@ -1,6 +1,6 @@
-import type { KeyMapDirtyDelta } from "../../lib/bridge";
-import type { KeyMapAuthoringContext } from "../../types/generated/KeyMapAuthoringContext";
-import type { KeyMapDef, QueryDef, TransformationStep } from "../../types/pipeline";
+import type { KeyMapDirtyDelta } from "../dirtyDelta";
+import type { KeyMapAuthoringContext } from "@dwhforge/contracts/KeyMapAuthoringContext";
+import type { KeyMapDef, QueryDef, TransformationStep } from "../../models/pipeline";
 
 export type { KeyMapAuthoringContext };
 

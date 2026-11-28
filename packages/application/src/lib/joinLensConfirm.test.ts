@@ -8,7 +8,7 @@ import {
   proposalsFromLlmPairs,
   skipProposal,
 } from "./joinLensConfirm";
-import type { FuzzyPair } from "./bridge";
+import type { FuzzyPair } from "../matching/hostTypes";
 
 const fuzzy: FuzzyPair[] = [
   {

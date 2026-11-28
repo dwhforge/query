@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { emptyProject, migrateProject, type Project, type Workspace } from "../../types/pipeline";
-import { buildApplyReviewState, confirmApplyReview } from "../../lib/keyMap";
+import { emptyProject, migrateProject, type Project, type Workspace } from "../../models/pipeline";
+import { buildApplyReviewState, confirmApplyReview } from "../keyMap";
 import { confirmTupleMapping } from "../../lib/joinLensConfirm";
 import { planBatchTupleMapping, planTupleMapping } from "./tupleMapping";
 import { resolveApplyPlan, intentFromApplyPlan } from "./applyPlan";

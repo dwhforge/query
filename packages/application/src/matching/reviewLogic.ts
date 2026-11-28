@@ -2,8 +2,8 @@
 import { proposalCascadeTier } from "./cascade";
 import { basicHighConfidenceIds } from "./basic";
 import { advancedHighConfidenceIds, sessionRun } from "./advanced";
-import { BATCH_AMBIGUITY_GAP, BATCH_HIGH_CONFIDENCE_SCORE } from "../../lib/joinLensBatch";
-import { confirmTupleMapping } from "../../lib/joinLensConfirm";
+import { BATCH_AMBIGUITY_GAP, BATCH_HIGH_CONFIDENCE_SCORE } from "../lib/joinLensBatch";
+import { confirmTupleMapping } from "../lib/joinLensConfirm";
 import {
   mapKeyToken,
   requireStringTuple,

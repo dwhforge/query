@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { MatchingRetrieveResult } from "../../lib/bridge";
+import type { MatchingRetrieveResult } from "./hostTypes";
 import { createMatchingDemoSession, matchingWriteRefusal } from "./executionPolicy";
 import { loadFixtureTrial, runMatchingTrial } from "./runTrial";
 import { applyDecision } from "./reviewLogic";

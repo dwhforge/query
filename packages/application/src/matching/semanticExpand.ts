@@ -5,8 +5,7 @@
  * LLM may propose aliases; we look them up in the target snapshot
  * and widen proposal allowlists before ranking.
  */
-import { llmChat } from "../../lib/bridge";
-import { MATCHING_CAPS } from "../../lib/matchingCaps";
+import { MATCHING_CAPS } from "../lib/matchingCaps";
 import { abortable, isAbortError, throwIfAborted } from "./abortable";
 import { isDeterministicResolved, residueProposals } from "./cascade";
 import { requireStringFields } from "./types";
@@ -265,9 +264,10 @@ export type LlmExpandProgress = {
 export async function widenAllowlistWithLlmAliases(
   session: MatchingTabSession,
   targets: TargetSnapshotRow[],
-  opts?: {
+  opts: {
     onProgress?: (p: LlmExpandProgress) => void;
     signal?: AbortSignal;
+    chat: (messages: { role: "system" | "user" | "assistant"; content: string }[]) => Promise<{ content: string }>;
   },
 ): Promise<{
   allowlistByProposal: Record<string, string[]>;
@@ -358,7 +358,7 @@ export async function widenAllowlistWithLlmAliases(
   try {
     throwIfAborted(opts?.signal);
     const res = await abortable(
-      llmChat([
+      opts.chat([
         {
           role: "system",
           content: [

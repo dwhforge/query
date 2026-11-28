@@ -1,11 +1,11 @@
 /** ADR-0051 Basic producer adapter. Legacy batch shapes are pure call values only. */
-import type { JoinTupleReport } from "../../lib/bridge";
+import type { JoinTupleReport } from "./hostTypes";
 import { BATCH_FUZZY_ALTERNATIVES, BATCH_HIGH_CONFIDENCE_SCORE, tupleBatchProposals, tupleBatchHighConfidenceTarget, tupleBatchLlmPrompt,
-  parseSuggestedBatchTuplePairs, type TupleBatchProposal, type TupleBatchPrompt } from "../../lib/joinLensBatch";
-import { confirmTupleMapping, type LensTupleMapping } from "../../lib/joinLensConfirm";
+  parseSuggestedBatchTuplePairs, type TupleBatchProposal, type TupleBatchPrompt } from "../lib/joinLensBatch";
+import { confirmTupleMapping, type LensTupleMapping } from "../lib/joinLensConfirm";
 import { mapKeyToken, type MatchingTabSession, type MatchingProposalView } from "./types";
-import type { TupleBatchCommitReceipt } from "../../lib/joinLensBatchCommit";
-import type { JoinNavigationTarget } from "../queryNavigation";
+import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
+import type { JoinNavigationTarget } from "./navigationTypes";
 
 export function basicCandidateId(runId: string, parts: (string | null)[]): string {
   return JSON.stringify([runId, parts]);

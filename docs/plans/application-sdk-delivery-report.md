@@ -2,7 +2,7 @@
 
 Branch: `feature/application-sdk`  
 Baseline branch: `feature/repository-layout` @ `abfe796d254bcdde4992542fe1cb95699f15d221`  
-Final HEAD: `403efa0ac3199401b2d7bbf0d9a69568ef85ce1a`.
+Final tip: `125ed36` (docs pin) atop `403efa0` (acceptance tests). Baseline `abfe796`.
 
 ## Commits (reviewable sequence)
 

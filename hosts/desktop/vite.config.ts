@@ -23,11 +23,9 @@ export default defineConfig(() => ({
   },
   resolve: {
     alias: {
-      "@dwhforge/app": path.resolve(desktopRoot, "../app/src"),
-      "@dwhforge/contracts": path.resolve(
-        desktopRoot,
-        "../../packages/contracts",
-      ),
+      "@dwhforge/ui": path.resolve(repoRoot, "packages/ui/src"),
+      "@dwhforge/application": path.resolve(repoRoot, "packages/application/src"),
+      "@dwhforge/contracts": path.resolve(repoRoot, "packages/contracts"),
     },
   },
   // Test / capture builds share renderer fixture hooks (not production packs).

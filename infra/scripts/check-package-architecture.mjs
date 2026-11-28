@@ -20,7 +20,6 @@ const rules = {
   "@dwhforge/desktop": {
     mayDependOn: [
       "@dwhforge/ui",
-      "@dwhforge/app", // legacy UI package name until hosts/desktop migration
       "@dwhforge/application",
       "@dwhforge/contracts",
       "@dwhforge/node-adapter",
@@ -32,10 +31,6 @@ const rules = {
       "@dwhforge/contracts",
       "@dwhforge/node-adapter",
     ],
-  },
-  // Legacy UI package name during migration (becomes @dwhforge/ui)
-  "@dwhforge/app": {
-    mayDependOn: ["@dwhforge/application", "@dwhforge/contracts"],
   },
 };
 

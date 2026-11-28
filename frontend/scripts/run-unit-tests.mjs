@@ -3,10 +3,7 @@
  * Bundle + run all discovered TS unit tests (no Jest).
  * CI: npm run test:unit
  *
- * Uses the repo-pinned esbuild binary (optionalDependency / npm ci) —
- * never `npx` download of an arbitrary version.
- *
- * Discovers tests under frontend/app/src and packages/application/src (ADR-0055).
+ * Discovers tests under packages/ui/src and packages/application/src (ADR-0055).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -15,10 +12,9 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptsDir = fileURLToPath(new URL(".", import.meta.url));
-const frontendRoot = join(scriptsDir, "..");
-const repoRoot = join(frontendRoot, "..");
-const appRoot = join(frontendRoot, "app");
-const appSrc = join(appRoot, "src");
+const repoRoot = join(scriptsDir, "../..");
+const uiRoot = join(repoRoot, "packages/ui");
+const uiSrc = join(uiRoot, "src");
 const applicationRoot = join(repoRoot, "packages/application");
 const applicationSrc = join(applicationRoot, "src");
 
@@ -39,22 +35,22 @@ function discoverTests(dir, root, out = []) {
 }
 
 const tests = [
-  ...discoverTests(appSrc, appRoot),
+  ...discoverTests(uiSrc, uiRoot),
   ...discoverTests(applicationSrc, applicationRoot),
 ].sort((a, b) => a.rel.localeCompare(b.rel) || a.root.localeCompare(b.root));
 
 if (tests.length === 0) {
-  console.error("No **/*.test.ts found under app/src or packages/application/src");
+  console.error("No **/*.test.ts found under packages/ui/src or packages/application/src");
   process.exit(1);
 }
 
 /** Prefer platform binary; `esbuild/bin/esbuild` is a native ELF/EXE, not JS. */
 const esbuildCandidates = [
-  join(frontendRoot, "node_modules/@esbuild/linux-x64/bin/esbuild"),
-  join(frontendRoot, "node_modules/@esbuild/win32-x64/esbuild.exe"),
-  join(frontendRoot, "node_modules/esbuild/bin/esbuild"),
-  join(frontendRoot, "cli/node_modules/@esbuild/linux-x64/bin/esbuild"),
-  join(frontendRoot, "cli/node_modules/esbuild/bin/esbuild"),
+  join(repoRoot, "node_modules/@esbuild/linux-x64/bin/esbuild"),
+  join(repoRoot, "node_modules/@esbuild/win32-x64/esbuild.exe"),
+  join(repoRoot, "node_modules/esbuild/bin/esbuild"),
+  join(repoRoot, "frontend/node_modules/@esbuild/linux-x64/bin/esbuild"),
+  join(repoRoot, "frontend/node_modules/esbuild/bin/esbuild"),
 ];
 const esbuildCmd = esbuildCandidates.find((p) => existsSync(p));
 if (!esbuildCmd) {
@@ -65,7 +61,7 @@ if (!esbuildCmd) {
 }
 
 const aliases = [
-  `--alias:@dwhforge/app=${join(appRoot, "src")}`,
+  `--alias:@dwhforge/ui=${join(uiRoot, "src")}`,
   `--alias:@dwhforge/application=${join(applicationRoot, "src")}`,
   `--alias:@dwhforge/node-adapter=${join(repoRoot, "packages/node-adapter/src")}`,
   `--alias:@dwhforge/contracts=${join(repoRoot, "packages/contracts")}`,

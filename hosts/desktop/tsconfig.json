@@ -16,8 +16,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@dwhforge/app": ["../app/src/index.ts"],
-      "@dwhforge/app/*": ["../app/src/*"],
+      "@dwhforge/ui": ["../../packages/ui/src/index.ts"],
+      "@dwhforge/ui/*": ["../../packages/ui/src/*"],
       "@dwhforge/application": ["../../packages/application/src/index.ts"],
       "@dwhforge/application/*": ["../../packages/application/src/*"],
       "@dwhforge/contracts": ["../../packages/contracts/index.ts"],

@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(scriptsDir, "..");
-const appRoot = path.join(frontendRoot, "app");
+const repoRoot = path.resolve(frontendRoot, "..");
+const appRoot = path.join(repoRoot, "packages/ui");
 const componentsDir = path.join(appRoot, "src/components");
 
 const suites = [

@@ -16,12 +16,12 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@dwhforge/contracts": ["../../packages/contracts/index.ts"],
-      "@dwhforge/contracts/*": ["../../packages/contracts/*"],
-      "@dwhforge/application": ["../../packages/application/src/index.ts"],
-      "@dwhforge/application/*": ["../../packages/application/src/*"],
-      "@dwhforge/app": ["./src/index.ts"],
-      "@dwhforge/app/*": ["./src/*"]
+      "@dwhforge/contracts": ["../contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../contracts/*"],
+      "@dwhforge/application": ["../application/src/index.ts"],
+      "@dwhforge/application/*": ["../application/src/*"],
+      "@dwhforge/ui": ["./src/index.ts"],
+      "@dwhforge/ui/*": ["./src/*"]
     }
   },
   "include": ["src"],

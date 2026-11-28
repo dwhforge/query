@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const desktopRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../desktop",
+  "../../hosts/desktop",
 );
 const env = { ...process.env, DWH_ELECTRON_BUILD: "1" };
 const r = spawnSync("npx", ["vite", "build"], {

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /** Start Vite + Electron against release dwh-host. */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(scriptsDir, "..");
-const desktopRoot = path.join(frontendRoot, "desktop");
+const repoRoot = path.resolve(frontendRoot, "..");
+const desktopRoot = path.join(repoRoot, "hosts/desktop");
 const PORT = Number(process.env.DWH_VITE_PORT || 1420);
 const DEV_URL = `http://127.0.0.1:${PORT}`;
 
@@ -91,7 +93,14 @@ try {
   process.exit(1);
 }
 
-const electronBin = path.join(frontendRoot, "node_modules", ".bin", "electron");
+const electronBinCandidates = [
+  path.join(repoRoot, "node_modules", ".bin", "electron"),
+  path.join(desktopRoot, "node_modules", ".bin", "electron"),
+  path.join(frontendRoot, "node_modules", ".bin", "electron"),
+];
+const electronBin = electronBinCandidates.find((p) => {
+  try { return fs.existsSync(p); } catch { return false; }
+}) ?? electronBinCandidates[0];
 // --disable-gpu: blank white window on some Linux GPU stacks (viz init error).
 const elec = spawn(
   electronBin,

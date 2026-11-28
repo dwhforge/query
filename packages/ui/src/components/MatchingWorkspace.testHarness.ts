@@ -115,7 +115,7 @@ const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "ts
   const root = createRoot(document.getElementById('root')); window.unmount = () => root.unmount(); root.render(createElement(App));
 ` }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
   alias: {
-    "@dwhforge/app": `${COMPONENT_APP_ROOT}/src`,
+    "@dwhforge/ui": `${COMPONENT_APP_ROOT}/src`,
     "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../packages/contracts`,
   },
   define: { "import.meta.env.DWH_E2E": '"0"', "process.env.NODE_ENV": '"test"' } }).outputFiles[0]!.text;

@@ -1,5 +1,5 @@
 {
-  "name": "@dwhforge/app",
+  "name": "@dwhforge/ui",
   "private": true,
   "version": "0.1.0",
   "license": "BUSL-1.1",
@@ -21,8 +21,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@dwhforge/application": "file:../../packages/application",
-    "@dwhforge/contracts": "file:../../packages/contracts",
+    "@dwhforge/application": "file:../application",
+    "@dwhforge/contracts": "file:../contracts",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.13.12",
     "@xyflow/react": "^12.12.0",

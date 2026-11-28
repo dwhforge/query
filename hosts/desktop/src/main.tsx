@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App, { setHostPlatform } from "@dwhforge/app";
+import App, { setHostPlatform } from "@dwhforge/ui";
 import "./index.css";
 
 const platform = window.dwh;

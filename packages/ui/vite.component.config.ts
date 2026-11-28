@@ -1,6 +1,6 @@
 /**
  * Vite for Playwright component UI specs (no Electron).
- * Always rooted at frontend/app — do not rely on process.cwd().
+ * Always rooted at packages/ui — do not rely on process.cwd().
  */
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -17,7 +17,7 @@ export default defineConfig({
   root: appRoot,
   resolve: {
     alias: {
-      "@dwhforge/app": path.join(appRoot, "src"),
+      "@dwhforge/ui": path.join(appRoot, "src"),
       "@dwhforge/contracts": path.join(
         repoRoot,
         "packages/contracts",

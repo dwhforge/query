@@ -10,12 +10,11 @@ All coding agents (Cursor and others) must follow this.
 | Rust workspace | `backend/` (artifacts in repo-root `target/`) | ADR-0054 |
 | Application SDK / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | **ADR-0055** (in flight: `openspec/changes/application-sdk/`) |
 | Desktop / CLI hosts | `hosts/{desktop,cli}/` | ADR-0055 |
-| Legacy npm workspaces (until migration completes) | `frontend/` (`app`, `desktop`, `cli`) | ADR-0054 |
-| Generated wire TS (until move) | `packages/contracts/` → `packages/contracts/` | ADR-0055 |
+| Generated wire TS | `packages/contracts/` | ADR-0055 |
 | Infra scripts | `infra/scripts/` | ADR-0054 |
 | OpenCode | `integrations/opencode/` | ADR-0053 |
 
-Commands (during migration): `cd frontend && npm …` or root forwarder; target end-state `npm ci` at repo root. Rust: `(cd backend && cargo …)`. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
+Commands: root `npm ci` / `npm run …`. Rust: `(cd backend && cargo …)`. Tooling scripts remain under `frontend/scripts` temporarily. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
 
 ## ADR + OpenSpec (required)
 

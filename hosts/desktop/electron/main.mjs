@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-/** Parent of `electron/` — portable pack root or `frontend/desktop`. */
+/** Parent of `electron/` — portable pack root or `hosts/desktop`. */
 const ROOT = path.resolve(__dirname, "..");
 /** Monorepo root when developing from the workspace layout. */
 const REPO_ROOT = path.resolve(ROOT, "../..");

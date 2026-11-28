@@ -13,7 +13,7 @@ const repoRoot = path.resolve(frontendRoot, "..");
 const cliOut = path.join(repoRoot, "dist/cli/dwhq.mjs");
 const desktopOut = path.join(repoRoot, "dist/desktop/index.html");
 
-function run(cmd, args, cwd = frontendRoot) {
+function run(cmd, args, cwd = repoRoot) {
   const r = spawnSync(cmd, args, {
     cwd,
     stdio: "inherit",
@@ -41,7 +41,7 @@ console.log("=== order A: CLI → Desktop ===");
 run("npm", ["run", "cli:build"]);
 assertExists(cliOut, "cli");
 const cliStampA = stamp(cliOut);
-run("npm", ["run", "build"], frontendRoot);
+run("npm", ["run", "build"], repoRoot);
 assertExists(desktopOut, "desktop");
 assertExists(cliOut, "cli after desktop build");
 if (stamp(cliOut) !== cliStampA) {

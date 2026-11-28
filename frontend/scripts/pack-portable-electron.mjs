@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(scriptsDir, "..");
 const repoRoot = path.resolve(frontendRoot, "..");
-const desktopRoot = path.join(frontendRoot, "desktop");
+const desktopRoot = path.join(repoRoot, "hosts/desktop");
 
 const ver =
   process.argv[2]?.replace(/^v/, "") ||
-  JSON.parse(fs.readFileSync(path.join(frontendRoot, "package.json"), "utf8"))
+  JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"))
     .version;
 
 const platform = process.platform === "win32" ? "windows" : "linux";
@@ -47,7 +47,7 @@ if (!fs.existsSync(path.join(desktopDist, "index.html"))) {
   process.exit(1);
 }
 
-const electronPkg = path.join(frontendRoot, "node_modules", "electron");
+const electronPkg = path.join(repoRoot, "node_modules", "electron");
 const electronBinName = platform === "windows" ? "electron.exe" : "electron";
 const electronBinSrc = path.join(electronPkg, "dist", electronBinName);
 if (!fs.existsSync(electronBinSrc)) {

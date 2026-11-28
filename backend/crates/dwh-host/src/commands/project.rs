@@ -11,8 +11,7 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 pub struct SaveProjectArgs {
     pub path: String,
-    /// Full project document — typed in Rust; TS uses pipeline `Project` until exported.
-    #[ts(type = "import(\"./opaqueWire\").WireProject")]
+    /// Full project document (ADR-0056 Phase 0: strong `Project` wire type from pipeline).
     pub project: Project,
 }
 

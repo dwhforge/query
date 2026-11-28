@@ -8,13 +8,14 @@ use crate::mapping_check::{CheckRun, MappingCheck};
 use crate::model::Workspace;
 use crate::producers::DbtTarget;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use serde_json::Value;
 
 /// On-disk project document version (ADR-0030). Independent of IPC protocol version.
 /// v5 = explicit Load/Source `path_kind` ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
 pub const PROJECT_FORMAT_VERSION: u32 = 5;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     Csv,
@@ -23,23 +24,28 @@ pub enum SourceKind {
     Duckdb,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct SourceDef {
     pub id: String,
     pub name: String,
     pub kind: SourceKind,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub path: Option<String>,
     /// Absolute vs project-relative when `path` is a file ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
     #[serde(default)]
     pub path_kind: crate::file_path::FilePathKind,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub connection_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub connection_string: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub schema: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub table_name: Option<String>,
     /// Hive-style `key=value` partition folders → columns (Parquet sources only).
     #[serde(default)]
@@ -62,20 +68,20 @@ pub fn parquet_hive_partitioning(
 }
 
 /// Saved React Flow node positions (query id → canvas coords).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, TS)]
 pub struct CanvasLayout {
     #[serde(default)]
     pub positions: std::collections::BTreeMap<String, CanvasPosition>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct CanvasPosition {
     pub x: f64,
     pub y: f64,
 }
 
 /// A dependency on another saved DWHQuery project ([ADR-0025](../../../docs/adr/0025-project-references.md)).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct ProjectReference {
     /// Stable within the declaring project. Not derived from `alias`.
     pub id: String,
@@ -89,14 +95,14 @@ pub struct ProjectReference {
 }
 
 /// Remap of an owner connection requirement onto a global connection id.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct ConnectionBinding {
     pub owner_project_uid: String,
     pub owner_connection_id: String,
     pub local_connection_id: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct Project {
     /// Document schema version ([ADR-0030](../../../docs/adr/0030-project-format-version.md)).
     /// Missing on disk → treated as 0 at load; always written as [`PROJECT_FORMAT_VERSION`] on save.
@@ -107,16 +113,20 @@ pub struct Project {
     /// Immutable global identity ([ADR-0025](../../../docs/adr/0025-project-references.md)).
     /// Empty until the owner saves. Not a substitute for query/source/mapping ids.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub project_uid: String,
     /// Other saved projects this file uses. Empty for a local-only project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ProjectReference>>", optional)]
     pub references: Vec<ProjectReference>,
     /// Owner connection id → global connection id. No secrets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ConnectionBinding>>", optional)]
     pub connection_bindings: Vec<ConnectionBinding>,
     /// Absolute path of the open project file — **runtime only**, never written to disk
     /// (derived from Open/Save path). Old files may still contain it; load ignores it.
     #[serde(default, skip_serializing)]
+    #[ts(optional = nullable)]
     pub root_path: Option<String>,
     #[serde(default)]
     pub connections: Vec<ConnectionDef>,
@@ -143,22 +153,28 @@ pub struct Project {
     pub target_dialect: WarehouseDialect,
     /// Legacy: postgres connection when dialect was postgres (folded into destination).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_connection_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub last_dbt_export_path: Option<String>,
     /// Visual pipeline editor layout (ADR-0007).
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub canvas: Option<CanvasLayout>,
     /// Durable mapping quality checks ([ADR-0027](../../../docs/adr/0027-mapping-quality-checks.md);
     /// typed IR [ADR-0029](../../../docs/adr/0029-typed-wire-contract.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<MappingCheck>>", optional)]
     pub mapping_checks: Vec<MappingCheck>,
     /// CheckRun results ([ADR-0027](../../../docs/adr/0027-mapping-quality-checks.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<CheckRun>>", optional)]
     pub mapping_check_runs: Vec<CheckRun>,
     /// Postgres relation import provenance ([ADR-0040](../../../docs/adr/0040-postgres-schema-import.md)).
     /// No row bodies and no credentials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pg_import: Option<crate::pg_import::PgImportRegistry>,
 }
 

@@ -3,9 +3,10 @@
 use crate::dialect::WarehouseDialect;
 use crate::sql_escape::quote_ident;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// How a derived column is authored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum DeriveMode {
     /// Ready-made op; regenerates SQL when engine changes.
@@ -16,7 +17,7 @@ pub enum DeriveMode {
 }
 
 /// Dialect tag on free-SQL derives (unknown = do not auto-assign).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum SqlDialectTag {
     Duckdb,
@@ -42,7 +43,7 @@ impl SqlDialectTag {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum DeriveOpId {
     /// `date_trunc('month', col)` → DATE
@@ -59,7 +60,7 @@ pub enum DeriveOpId {
     TrimCase,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TrimCaseMode {
     #[default]
@@ -71,7 +72,7 @@ pub enum TrimCaseMode {
 }
 
 /// Parameters for a ready-made derive op.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct DeriveOp {
     pub id: DeriveOpId,
     /// Primary input column.
@@ -79,11 +80,14 @@ pub struct DeriveOp {
     pub column: String,
     /// Second column (`col_diff`) or unused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub column_b: Option<String>,
     /// Literal for coalesce, or target type for cast (`varchar`, `integer`, `date`, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub case_mode: Option<TrimCaseMode>,
 }
 

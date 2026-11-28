@@ -9,8 +9,9 @@ pub use dbt::{
 use crate::dialect::WarehouseDialect;
 use crate::model::Workspace;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum DbtTarget {
     #[default]

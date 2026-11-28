@@ -9,6 +9,7 @@ use crate::model::{
 use crate::project::{Project, SourceDef, SourceKind};
 use crate::sql_escape::escape_sql_string;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -39,7 +40,7 @@ pub fn rule_matches(
     name_matches_prefix(name, prefixes)
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MappingDecision {
     #[default]
@@ -78,7 +79,7 @@ pub enum ImportTimeMode {
     RangeScd,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum BindingStatus {
     QueryOnly,
@@ -268,7 +269,7 @@ pub struct PgImportPlan {
     pub discard_confirmed: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct ImportedRelation {
     pub id: String,
     pub connection_id: String,
@@ -276,33 +277,39 @@ pub struct ImportedRelation {
     pub name: String,
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_oid: Option<String>,
     pub schema_fingerprint: String,
     pub source_id: String,
     pub query_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub keymap_id: Option<String>,
     pub mapping_decision: MappingDecision,
     pub binding_status: BindingStatus,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub binding_issues: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub quality_notes: Vec<String>,
     #[serde(default)]
     pub write_back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub view_definition: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub view_definition_available: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct RecordedWorkingQuery {
     pub token: String,
     pub query_id: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct PgImportRegistry {
     pub prefixes: Vec<String>,
     #[serde(default)]
@@ -310,8 +317,10 @@ pub struct PgImportRegistry {
     #[serde(default)]
     pub relations: Vec<ImportedRelation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<RecordedWorkingQuery>>", optional)]
     pub working_queries: Vec<RecordedWorkingQuery>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub applied_tokens: Vec<String>,
 }
 

@@ -812,7 +812,7 @@ export function validateMappingCreatePlan(
   }
   const plannedTargets = plan.authoringContext.target_columns?.length
     ? plan.authoringContext.target_columns
-    : [plan.authoringContext.target_column];
+    : [plan.authoringContext.target_column ?? ""];
   for (const col of plannedTargets) {
     if (!plannedTarget.some((c) => c.toLowerCase() === col.toLowerCase())) {
       return {

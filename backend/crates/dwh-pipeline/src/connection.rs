@@ -2,6 +2,7 @@
 //! Distinct from Sources (objects) and Queries (transforms).
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 fn default_true() -> bool {
     true
@@ -11,7 +12,7 @@ fn default_s3_provider() -> String {
     "config".into()
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionKind {
     Postgres,
@@ -20,7 +21,7 @@ pub enum ConnectionKind {
     Duckdb,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct DuckdbParams {
     /// Absolute or project-relative path to the `.duckdb` database file.
     pub path: String,
@@ -29,29 +30,35 @@ pub struct DuckdbParams {
     pub read_only: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct PostgresParams {
     pub connection_string: String,
 }
 
 /// Maps to DuckDB `CREATE SECRET (TYPE s3, …)`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct S3Params {
     /// `config` (explicit keys) or `credential_chain` (env / profile / IMDS).
     #[serde(default = "default_s3_provider")]
     pub provider: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub region: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub endpoint: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub access_key_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub secret_access_key: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub session_token: Option<String>,
     /// `path` or `vhost`
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub url_style: Option<String>,
     #[serde(default = "default_true")]
     pub use_ssl: bool,
@@ -75,16 +82,19 @@ impl Default for S3Params {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct ConnectionDef {
     pub id: String,
     pub name: String,
     pub kind: ConnectionKind,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub postgres: Option<PostgresParams>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub s3: Option<S3Params>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub duckdb: Option<DuckdbParams>,
 }
 

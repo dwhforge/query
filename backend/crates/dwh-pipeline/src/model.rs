@@ -9,7 +9,7 @@ fn default_pg_schema() -> String {
 }
 
 /// Cross-project object kind ([ADR-0025](../../../docs/adr/0025-project-references.md)).
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ObjectKind {
     Source,
@@ -38,7 +38,15 @@ impl ObjectKind {
 /// Local id (bare string on disk) or a reference to an object in another project.
 ///
 /// External form: `{ "scope": "reference", "reference_id", "kind", "id" }`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// Wire: custom `Serialize`/`Deserialize` below (ADR-0056 Phase 0). The TS type is pinned by hand
+/// so ts-rs does not export a default tagged-enum shape that diverges from JSON.
+/// `kind` is inlined (same union as `ObjectKind`) because a container-level `type` override
+/// does not emit TS imports for dependencies.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, TS)]
+#[ts(
+    type = "string | { scope: \"reference\"; reference_id: string; kind: \"source\" | \"query\" | \"mapping\"; id: string }"
+)]
 pub enum ObjectTarget {
     Local(String),
     External {
@@ -164,7 +172,7 @@ impl<'de> Deserialize<'de> for ObjectTarget {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum JoinType {
     Inner,
@@ -184,7 +192,8 @@ impl JoinType {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+/// Wire: adjacently tagged `{ "type": "<Variant>", "payload": { ... } }` (ADR-0056 Phase 0).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 #[serde(tag = "type", content = "payload")]
 pub enum TransformationStep {
     LoadCsv {
@@ -199,11 +208,13 @@ pub enum TransformationStep {
         path_kind: crate::file_path::FilePathKind,
         /// Project Connection id (`s3`) for remote paths — ADR-0012.
         #[serde(default)]
+        #[ts(optional = nullable)]
         connection_id: Option<String>,
     },
     LoadPostgres {
         /// Preferred: Project Connection id (`postgres`).
         #[serde(default)]
+        #[ts(optional = nullable)]
         connection_id: Option<String>,
         /// Legacy / resolved DSN (filled when connection_id absent).
         #[serde(default)]
@@ -213,11 +224,13 @@ pub enum TransformationStep {
         table_name: String,
         /// dbt `source()` name when it must differ from `schema` (external projects).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         source_alias: Option<String>,
     },
     /// Read a relation from an attached DuckDB database file (read-only source).
     LoadDuckdb {
         #[serde(default)]
+        #[ts(optional = nullable)]
         connection_id: Option<String>,
         /// Path to `.duckdb` when connection_id absent ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
         #[serde(default)]
@@ -229,6 +242,7 @@ pub enum TransformationStep {
         table_name: String,
         /// dbt `source()` name when it must differ from `schema` (external projects).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         source_alias: Option<String>,
     },
     /// Start from another query’s output (`ref` in dbt). Must be the first step.
@@ -248,9 +262,11 @@ pub enum TransformationStep {
         #[serde(default)]
         mode: DeriveMode,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         op: Option<DeriveOp>,
         /// Dialect of `expression` when mode=sql; unknown if not determinable.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         sql_dialect: Option<SqlDialectTag>,
     },
     GroupBy {
@@ -259,7 +275,10 @@ pub enum TransformationStep {
     },
     SortBy { column: String, descending: bool },
     /// Keep first N rows after prior steps (typically after SortBy).
-    Limit { n: u64 },
+    Limit {
+        #[ts(type = "number")]
+        n: u64,
+    },
     Join {
         right_query_id: ObjectTarget,
         join_type: JoinType,
@@ -282,15 +301,19 @@ pub enum TransformationStep {
         column: String,
         /// Fact columns matching KeyMap `from_columns` (ordered).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
         columns: Vec<String>,
         /// Legacy single destination. Prefer `output_bindings`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         output_column: Option<String>,
         /// Map output column → fact destination ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<ApplyKeyMapOutputBinding>>", optional)]
         output_bindings: Vec<ApplyKeyMapOutputBinding>,
         /// Fact event-time column for range SCD maps ([ADR-0028](../../../docs/adr/0028-keymap-stewardship-shapes.md)).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         as_of_column: Option<String>,
         map_id: ObjectTarget,
         #[serde(default)]
@@ -306,7 +329,7 @@ pub struct ApplyKeyMapOutputBinding {
 }
 
 /// Optional effectivity mode for a KeyMap ([ADR-0028](../../../docs/adr/0028-keymap-stewardship-shapes.md)).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyMapTimeMode {
     #[default]
@@ -317,22 +340,26 @@ pub enum KeyMapTimeMode {
 
 /// One From→outputs alias row. Unique by trimmed From **tuple** within a [`KeyMapDef`].
 /// Optional `attrs` hold whitelisted extra columns for Postgres source maps ([ADR-0022](../../../docs/adr/0022-keymap-postgres-live-bind.md)).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct KeyMapEntry {
     /// Legacy / arity-1 convenience From. Prefer `from_parts` when arity > 1.
     #[serde(default)]
     pub from: String,
     /// From tuple aligned to [`KeyMapDef::from_columns_eff`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub from_parts: Vec<String>,
     /// Legacy single To. Prefer `output_values` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub to: String,
     /// Output values aligned to [`KeyMapDef::output_columns_eff`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub output_values: Vec<String>,
     /// Extra editable column values (keys ⊆ `KeyMapDef.editable_columns`). Ignored by ApplyKeyMap join.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(as = "Option<std::collections::BTreeMap<String, String>>", optional)]
     pub attrs: std::collections::BTreeMap<String, String>,
 }
 
@@ -465,7 +492,7 @@ pub fn apply_keymap_output_bindings(
 }
 
 /// Where the From→To table lives (ADR-0020 / ADR-0036). Default = generated dbt seed.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum KeyMapStorage {
     /// Write / sync `seeds/map_*.csv` (git SoT after first export).
@@ -481,9 +508,11 @@ pub enum KeyMapStorage {
         table: String,
         /// Optional Postgres connection for read/write-back (UI / host).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         connection_id: Option<String>,
         /// Database schema when `source` is only the dbt source name (external projects).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         db_schema: Option<String>,
     },
     /// Local workspace query result is the correspondence SoT ([ADR-0036](../../../docs/adr/0036-query-backed-keymap.md)).
@@ -512,9 +541,11 @@ pub struct KeyMapAuthoringContext {
     pub target_query_id: String,
     /// Legacy single target field. Prefer `target_columns` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub target_column: String,
     /// Ordered target-query fields chosen at create (intent, not Apply SoT).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub target_columns: Vec<String>,
 }
 
@@ -531,7 +562,7 @@ impl KeyMapAuthoringContext {
 }
 
 /// Named join-key alias table (project resource).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 pub struct KeyMapDef {
     pub id: String,
     pub name: String,
@@ -547,29 +578,37 @@ pub struct KeyMapDef {
     pub from_column: String,
     /// From columns on the map relation (ordered). Soft-migrate: empty → `[from_column]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub from_columns: Vec<String>,
     /// Legacy single To column on the map relation. Prefer `output_columns`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub to_column: String,
     /// Ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub output_columns: Vec<String>,
     /// Extra columns editable in the KeyMap UI (not From/outputs). Empty = from/outputs only.
     /// Seed export includes these after outputs ([ADR-0028](../../../docs/adr/0028-keymap-stewardship-shapes.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub editable_columns: Vec<String>,
     /// Effectivity mode (default none = classic unique From).
     #[serde(default, skip_serializing_if = "is_time_mode_none")]
+    #[ts(as = "Option<KeyMapTimeMode>", optional)]
     pub time_mode: KeyMapTimeMode,
     /// Map column for range start when `time_mode = range_scd` (default `valid_from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub valid_from_column: Option<String>,
     /// Map column for range end when `time_mode = range_scd` (default `valid_to`; NULL = open).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub valid_to_column: Option<String>,
     /// Optional creation intent from query-based mapping wizard ([ADR-0034](../../../docs/adr/0034-keymap-authoring-context.md)).
     /// Absent on legacy maps. No `format_version` bump (additive optional; old readers may drop on re-save).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub authoring_context: Option<KeyMapAuthoringContext>,
 }
 
@@ -1063,7 +1102,7 @@ fn civil_days_utc(y: i32, m: u32, d: u32) -> Result<i64, String> {
 }
 
 /// Deterministic normalize ops (near-miss Apply → NormalizeKey). Order = nest order.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum NormalizeOp {
     Trim,
@@ -1073,7 +1112,7 @@ pub enum NormalizeOp {
     LtrimZeros,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct QueryDef {
     pub id: String,
     pub name: String,
@@ -1083,7 +1122,7 @@ pub struct QueryDef {
     pub execution: QueryExecution,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct Workspace {
     pub queries: Vec<QueryDef>,
     pub focus_query_id: String,

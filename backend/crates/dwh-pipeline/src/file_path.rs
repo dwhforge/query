@@ -3,10 +3,11 @@
 use crate::model::{TransformationStep, Workspace};
 use crate::project::{Project, SourceDef, SourceKind};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use std::path::{Path, PathBuf};
 
 /// Authoring semantics for a stored file locator. Runtime trusts this flag.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum FilePathKind {
     #[default]

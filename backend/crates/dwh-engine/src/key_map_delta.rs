@@ -6,38 +6,50 @@
 use dwh_pipeline::KeyMapEntry;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use ts_rs::TS;
 
 /// Warehouse row snapshot at first local edit of a From key (row-level concurrency).
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+///
+/// Wire is camelCase and inbound-only (UI → host): `#[serde(default)]` fields are optional in TS
+/// (ADR-0056 Phase 0).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyMapDirtyBaseline {
     pub from_parts: Vec<String>,
     /// false → row must be absent (insert).
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     pub existed: bool,
     /// Legacy single To. Prefer `outputs` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default)]
+    #[ts(as = "Option<String>", optional)]
     pub to: String,
     /// Frozen output column → value at first local edit (name-keyed).
     #[serde(default)]
+    #[ts(as = "Option<BTreeMap<String, String>>", optional)]
     pub outputs: BTreeMap<String, String>,
     /// Editable attrs: JSON `null` ≡ SQL NULL; string (incl. `""`) ≡ that value.
     #[serde(default)]
+    #[ts(as = "Option<BTreeMap<String, Option<String>>>", optional)]
     pub attrs: BTreeMap<String, Option<String>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+/// Wire is camelCase and inbound-only; see [`KeyMapDirtyBaseline`].
+#[derive(Serialize, Deserialize, Debug, Clone, Default, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyMapDirtyDelta {
     pub upserts: Vec<KeyMapEntry>,
     /// Arity-1 deletes (soft-migrated into `deleted_from_parts` when empty parts).
     #[serde(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub deleted_froms: Vec<String>,
     /// From-tuple deletes ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
     #[serde(default)]
+    #[ts(as = "Option<Vec<Vec<String>>>", optional)]
     pub deleted_from_parts: Vec<Vec<String>>,
     /// Per-From baselines frozen for the dirty session (preferred over table content_hash).
     #[serde(default)]
+    #[ts(as = "Option<Vec<KeyMapDirtyBaseline>>", optional)]
     pub baselines: Vec<KeyMapDirtyBaseline>,
 }
 

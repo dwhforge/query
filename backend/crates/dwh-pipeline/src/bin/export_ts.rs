@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 
 use dwh_pipeline::{
-    ApplyKeyMapOutputBinding, CheckDeltaAttribution, CheckRun, KeyMapAuthoringContext,
-    MappingCheck,
+    ApplyKeyMapOutputBinding, CheckDeltaAttribution, CheckRun, KeyMapAuthoringContext, KeyMapDef,
+    KeyMapEntry, MappingCheck, ObjectTarget, PgImportRegistry, Project, TransformationStep,
 };
 use ts_rs::TS;
 
@@ -20,6 +20,14 @@ fn main() {
     CheckDeltaAttribution::export_all_to(&out).expect("export CheckDeltaAttribution");
     KeyMapAuthoringContext::export_all_to(&out).expect("export KeyMapAuthoringContext");
     ApplyKeyMapOutputBinding::export_all_to(&out).expect("export ApplyKeyMapOutputBinding");
+
+    // ADR-0056 Phase 0: strong wire roots (export_all_to pulls transitive deps).
+    Project::export_all_to(&out).expect("export Project");
+    KeyMapDef::export_all_to(&out).expect("export KeyMapDef");
+    KeyMapEntry::export_all_to(&out).expect("export KeyMapEntry");
+    PgImportRegistry::export_all_to(&out).expect("export PgImportRegistry");
+    ObjectTarget::export_all_to(&out).expect("export ObjectTarget");
+    TransformationStep::export_all_to(&out).expect("export TransformationStep");
 
     // Index is finalized by export-ts-host after this bin runs.
     eprintln!("exported pipeline IR → {}", out.display());

@@ -2,9 +2,10 @@
 
 use crate::dialect::WarehouseDialect;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Where transform SQL is authored and what dbt adapter runs the graph.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionEngine {
     #[default]
@@ -37,7 +38,7 @@ impl ExecutionEngine {
 }
 
 /// Where dbt materializes published outputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum DestinationKind {
     #[default]
@@ -54,18 +55,21 @@ impl DestinationKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Destination {
     pub kind: DestinationKind,
     /// Postgres connection when `kind=postgres`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub connection_id: Option<String>,
     /// Path for persistent DuckDB when `kind=duckdb` (default `local.duckdb` in export).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub duckdb_path: Option<String>,
     /// Postgres schema for published marts (duckdb→pg ATTACH and pure postgres engine).
     /// Default `public` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub schema: Option<String>,
 }
 
@@ -110,7 +114,7 @@ impl Destination {
 }
 
 /// Default dbt materialization for published outputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Materialization {
     View,

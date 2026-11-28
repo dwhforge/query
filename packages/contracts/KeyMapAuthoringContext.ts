@@ -14,8 +14,8 @@ source_columns: Array<string>, target_query_id: string,
 /**
  * Legacy single target field. Prefer `target_columns` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
  */
-target_column: string, 
+target_column?: string, 
 /**
  * Ordered target-query fields chosen at create (intent, not Apply SoT).
  */
-target_columns: Array<string>, };
+target_columns?: Array<string>, };

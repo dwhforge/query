@@ -3,9 +3,10 @@
 use crate::destination::ExecutionEngine;
 use crate::model::{QueryDef, TransformationStep};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Where dbt models materialize / `execution=target` preview runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum WarehouseDialect {
     #[default]
@@ -23,7 +24,7 @@ impl WarehouseDialect {
 }
 
 /// Preview/runtime engine for one Query node (does not spread across the graph).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum QueryExecution {
     #[default]

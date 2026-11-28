@@ -1,22 +1,74 @@
 /* eslint-disable */
 /**
- * Generated from Rust via `scripts/export-ts-types.sh` (ADR-0029).
+ * Generated from Rust via `scripts/export-ts-types.sh` (ADR-0029 / ADR-0056).
  * Do not edit by hand — regenerate instead.
  */
+export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
+export type { BindingStatus } from "./BindingStatus";
+export type { CanvasLayout } from "./CanvasLayout";
+export type { CanvasPosition } from "./CanvasPosition";
+export type { CheckAggregateCell } from "./CheckAggregateCell";
 export type { CheckComparability } from "./CheckComparability";
 export type { CheckDeltaAttribution } from "./CheckDeltaAttribution";
-export type { MappingAllowDecision } from "./MappingAllowDecision";
-export type { MappingCheckProjection } from "./MappingCheckProjection";
-export type { MappingCheck } from "./MappingCheck";
 export type { CheckInputRevision } from "./CheckInputRevision";
-export type { CheckAggregateCell } from "./CheckAggregateCell";
 export type { CheckRun } from "./CheckRun";
-export type { KeyMapAuthoringContext } from "./KeyMapAuthoringContext";
+export type { ConnectionBinding } from "./ConnectionBinding";
+export type { ConnectionDef } from "./ConnectionDef";
+export type { ConnectionKind } from "./ConnectionKind";
+export type { DbtTarget } from "./DbtTarget";
+export type { DeriveMode } from "./DeriveMode";
+export type { DeriveOp } from "./DeriveOp";
+export type { DeriveOpId } from "./DeriveOpId";
+export type { Destination } from "./Destination";
+export type { DestinationKind } from "./DestinationKind";
+export type { DuckdbParams } from "./DuckdbParams";
+export type { ExecutionEngine } from "./ExecutionEngine";
+export type { FilePathKind } from "./FilePathKind";
 export type { HostError } from "./HostError";
-export type { SaveProjectArgs } from "./SaveProjectArgs";
-export type { LoadProjectArgs } from "./LoadProjectArgs";
+export type { ImportedRelation } from "./ImportedRelation";
+export type { JoinType } from "./JoinType";
+export type { KeyMapAuthoringContext } from "./KeyMapAuthoringContext";
+export type { KeyMapDef } from "./KeyMapDef";
+export type { KeyMapDirtyBaseline } from "./KeyMapDirtyBaseline";
+export type { KeyMapDirtyDelta } from "./KeyMapDirtyDelta";
+export type { KeyMapEntry } from "./KeyMapEntry";
+export type { KeyMapReadResultDto } from "./KeyMapReadResultDto";
+export type { KeyMapStorage } from "./KeyMapStorage";
+export type { KeyMapTimeMode } from "./KeyMapTimeMode";
 export type { KeyMapWhArgs } from "./KeyMapWhArgs";
 export type { KeyMapWriteResultDto } from "./KeyMapWriteResultDto";
-export type { KeyMapReadResultDto } from "./KeyMapReadResultDto";
-export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
-export type { WireProject, WireKeyMapDef, WireKeyMapEntry, WireKeyMapDirtyDelta, WirePgImportRegistry } from "./opaqueWire";
+export type { LoadProjectArgs } from "./LoadProjectArgs";
+export type { MappingAllowDecision } from "./MappingAllowDecision";
+export type { MappingCheck } from "./MappingCheck";
+export type { MappingCheckProjection } from "./MappingCheckProjection";
+export type { MappingDecision } from "./MappingDecision";
+export type { Materialization } from "./Materialization";
+export type { NormalizeOp } from "./NormalizeOp";
+export type { ObjectTarget } from "./ObjectTarget";
+export type { PgImportRegistry } from "./PgImportRegistry";
+export type { PostgresParams } from "./PostgresParams";
+export type { Project } from "./Project";
+export type { ProjectReference } from "./ProjectReference";
+export type { QueryDef } from "./QueryDef";
+export type { QueryExecution } from "./QueryExecution";
+export type { RecordedWorkingQuery } from "./RecordedWorkingQuery";
+export type { S3Params } from "./S3Params";
+export type { SaveProjectArgs } from "./SaveProjectArgs";
+export type { SourceDef } from "./SourceDef";
+export type { SourceKind } from "./SourceKind";
+export type { SqlDialectTag } from "./SqlDialectTag";
+export type { TransformationStep } from "./TransformationStep";
+export type { TrimCaseMode } from "./TrimCaseMode";
+export type { WarehouseDialect } from "./WarehouseDialect";
+export type { Workspace } from "./Workspace";
+
+/** @deprecated Use `Project`. */
+export type { Project as WireProject } from "./Project";
+/** @deprecated Use `KeyMapDef`. */
+export type { KeyMapDef as WireKeyMapDef } from "./KeyMapDef";
+/** @deprecated Use `KeyMapEntry`. */
+export type { KeyMapEntry as WireKeyMapEntry } from "./KeyMapEntry";
+/** @deprecated Use `KeyMapDirtyDelta`. */
+export type { KeyMapDirtyDelta as WireKeyMapDirtyDelta } from "./KeyMapDirtyDelta";
+/** @deprecated Use `PgImportRegistry`. */
+export type { PgImportRegistry as WirePgImportRegistry } from "./PgImportRegistry";

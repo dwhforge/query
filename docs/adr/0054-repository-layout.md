@@ -4,6 +4,8 @@
 
 **Accepted** (2026-11-27). Updated 2026-11-28 for acceptance layout.
 
+**Supersession note (2026-11-28):** TypeScript npm package layout and `frontend/` workspace shape are superseded by [ADR-0055](0055-application-sdk-and-hosts.md) (`packages/*`, `hosts/*`, root npm workspaces). Rust workspace under `backend/`, artifact paths (`target/`, `dist/desktop`, `dist/cli`), and Cargo `cwd=backend` rules in this ADR remain in force.
+
 ## Context
 
 The repository mixed a Cargo workspace, a single npm package, Electron host files, generated wire contracts, and infra scripts at the monorepo root. That blocked a clean split between a shared React application and a Desktop (Electron) host, and conflicted with DWH Portal monorepo conventions needed for a future browser deployment.

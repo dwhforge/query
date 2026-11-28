@@ -3,17 +3,19 @@
 All coding agents (Cursor and others) must follow this.
 
 
-## Repository layout (ADR-0054)
+## Repository layout
 
-| Area | Path |
-|------|------|
-| Rust workspace | `backend/` (artifacts in repo-root `target/`) |
-| npm workspaces | `frontend/` (`app`, `desktop`, `cli`) |
-| Generated wire TS | `common/contracts/typescript/` |
-| Infra scripts | `infra/scripts/` |
-| OpenCode | `integrations/opencode/` |
+| Area | Path | ADR |
+|------|------|-----|
+| Rust workspace | `backend/` (artifacts in repo-root `target/`) | ADR-0054 |
+| Application SDK / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | **ADR-0055** (in flight: `openspec/changes/application-sdk/`) |
+| Desktop / CLI hosts | `hosts/{desktop,cli}/` | ADR-0055 |
+| Legacy npm workspaces (until migration completes) | `frontend/` (`app`, `desktop`, `cli`) | ADR-0054 |
+| Generated wire TS (until move) | `common/contracts/typescript/` → `packages/contracts/` | ADR-0055 |
+| Infra scripts | `infra/scripts/` | ADR-0054 |
+| OpenCode | `integrations/opencode/` | ADR-0053 |
 
-Commands: `cd frontend && npm …` (or root forwarder); `(cd backend && cargo …)` so `backend/.cargo/config.toml` loads. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
+Commands (during migration): `cd frontend && npm …` or root forwarder; target end-state `npm ci` at repo root. Rust: `(cd backend && cargo …)`. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
 
 ## ADR + OpenSpec (required)
 
@@ -43,6 +45,8 @@ Product decisions and behavior contracts are not optional context.
 6. Do not contradict **Accepted** ADRs.
 
 ### Active OpenSpec changes
+
+- [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md).
 
 - [Unified Matching Workspace](openspec/changes/unified-matching-workspace/tasks.md) — [ADR-0051](docs/adr/0051-unified-matching-workspace.md). Delivered Basic/Advanced live and Lens Candidates contracts merged into capability specs; residual acceptance remains open. One existing Matching tab/review/decision ledger; JOIN-bound atomic Mapping + Apply; Suggest Right remains modal. See [report](openspec/changes/unified-matching-workspace/report.md).
 

@@ -55,6 +55,12 @@ openspec/
 
 Active changes:
 
+- [Application SDK and Hosts](changes/application-sdk/proposal.md) —
+  [ADR-0055](../docs/adr/0055-application-sdk-and-hosts.md). Extract
+  `@dwhforge/application`, contracts, node-adapter, UI; Desktop/CLI hosts;
+  root npm workspaces; architecture CI. MCP/browser not implemented.
+
+
 - [Join Lens No match focus](changes/join-lens-no-match-focus/proposal.md) —
   completed; persistent left context, right-pane Suggest, unmatched-only center,
   All rows label, and responsive mapping picker. Contract merged into

@@ -61,7 +61,12 @@ Phase 0 did not change Matching Commit or Mapping Save Host command shapes; RPC 
 
 ## Commits
 
-(Filled after git commit in this session.)
+| SHA | Summary |
+|-----|---------|
+| `b547670` | docs: review clarifications + Phase 0 baseline |
+| `9208a48` | fix: HostClient decoded payloads |
+| `9fa5904` | feat: strong ts-rs contracts for opaque wire families |
+| Tip | `9fa5904` (Phase 0 complete on branch; this report may land as a follow-up docs commit) |
 
 ## Phase 1 authorization
 

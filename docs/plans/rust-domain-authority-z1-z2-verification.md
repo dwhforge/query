@@ -38,33 +38,36 @@
 | Generated contracts freshness (`npm run types:check`) | **PASS** | |
 | TypeScript — application / ui / desktop | **PASS** | `npm run typecheck` |
 | TypeScript — node-adapter | **PASS** | |
-| TypeScript — CLI sources | **N/A harness** | Gate is `cli:build` + `cli:test` |
+| TypeScript — CLI sources | **PASS** | `npm run typecheck -w @dwhforge/cli` (Z2 correction) |
 | Application unit tests | **PASS** | After cancel-banner assertion update |
 | UI component Playwright suites | **PASS** | After runner cwd fix |
 | Rust pipeline lib tests | **PASS** | 170 |
 | Rust host lib tests | **PASS** | 33 |
 | CLI integration | **PASS** | `npm run cli:test` |
 | Desktop production build | **PASS** | `dist/desktop/` |
-| Electron E2E | **PARTIAL** | Launch fixed; full suite aborted mid-run (contended with live `electron:dev`). Early suites green; matching-residual timeouts observed before abort. Re-run required offline from interactive Desktop. |
+| Electron Matching E2E (no Desktop) | **PASS** | `matching-advanced` + `matching-residual` (17) + `join-batch-save` (5). Root cause of prior timeouts: JOIN Find Matches routed to DatasetMatchingWorkspace (ADR-0051 fix) + SetView Details backdrop / `matching-save` span. |
 | OpenCode integration | **PASS** | 7 |
 
 ## Environmental / residual blockers
 
 1. **Do not run Electron E2E while `electron:dev` is open** — preview-lane holds and Host contention produce “Preview superseded” and long pauses.
 2. **Nested `frontend/node_modules`** — Playwright copies under `frontend/` were removed; prefer deleting the leftover island (ADR-0055).
-3. **CLI typecheck** — no workspace script; `cli:build` + `cli:test` is the gate.
-4. **X-009** — UI write-refusal messaging still local; Host remains authoritative.
-5. **X-005–007** — Matching / Join / Preview Host DTOs deferred to Z3 (not started).
-6. **`pg-import` Electron suite** — skips unless `DWH_PG_DSN` is set.
+3. **X-009** — UI write-refusal messaging still local; Host remains authoritative.
+4. **X-005–007** — Z3 in progress (Z3a/Z3b done; fuzzy/join/preview remain).
+5. **`pg-import` Electron suite** — skips unless `DWH_PG_DSN` is set.
 
-## Exception analysis (Z2)
+## Exception analysis (Z2 + Z3 start)
 
 | Id | Action this slice |
 |----|-------------------|
-| X-004 | CLOSED wire duplication (GENERATE + ELIMINATE) |
+| X-004 | CLOSED wire duplication (GENERATE + ELIMINATE); ScanHit∘Snapshot flatten |
+| X-005 | PARTIAL — caps + MatchingPlan/RetrieveResult generated |
 | X-009 | Unchanged MOVE debt (messaging only) |
 | Serialization | Newly required nullable plan fields filled with `null` in the wizard; no new hand mappers |
 
-## Next authorized slice
+## Z3 progress
 
-Re-run Electron E2E to green without interactive Desktop, then Z3 (Matching/Join/Preview DTOs). Do not begin Phase 1.
+- **Z3a:** `MatchingCapsDto`, `MATCHING_CAPS` constants, `KeyMapReadResult` → `KeyMapReadResultDto`.
+- **Z3b:** `MatchingPlan` + `MatchingRetrieveResult` (+ nested) exported; `DatasetMatchingPlan` aliases `MatchingPlan`.
+- Command registry: keep string Host dispatch; typed Args/Result via `export_ts_host` (no parallel TS registry).
+- Do not begin Phase 1.

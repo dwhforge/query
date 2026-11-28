@@ -85,12 +85,21 @@ function buildEnrichment(snapshot: MatchingJoinSnapshot): TrialEnrichment {
   // acquisition registry). The shared projection consumes candidate ids directly.
   const allowlistByProposal: TrialEnrichment["allowlistByProposal"] = {};
   for (const [proposalId, cids] of Object.entries(snapshot.retrieval.llmCandidateIdsByProposal)) {
-    allowlistByProposal[proposalId] = [...cids];
+    allowlistByProposal[proposalId] = [...(cids ?? [])];
+  }
+  const scoresByProposal: TrialEnrichment["scoresByProposal"] = {};
+  for (const [proposalId, scores] of Object.entries(snapshot.retrieval.candidateScoresByProposal)) {
+    if (!scores) continue;
+    scoresByProposal[proposalId] = scores.map((s) => ({
+      candidateId: s.candidateId,
+      score: s.score ?? null,
+      fieldScores: s.fieldScores,
+    }));
   }
   return {
     sourceValuesByKey,
     targetByTargetId,
-    scoresByProposal: snapshot.retrieval.candidateScoresByProposal,
+    scoresByProposal,
     allowlistByProposal,
   };
 }
@@ -524,7 +533,7 @@ export function advancedRankAllowlist(
   );
   const out: Record<string, string[]> = {};
   for (const [pid, cids] of Object.entries(run.snapshot.retrieval.llmCandidateIdsByProposal)) {
-    out[pid] = cids.map((cid) => targetByCandidate.get(cid)).filter(Boolean) as string[];
+    out[pid] = (cids ?? []).map((cid) => targetByCandidate.get(cid)).filter(Boolean) as string[];
   }
   return out;
 }

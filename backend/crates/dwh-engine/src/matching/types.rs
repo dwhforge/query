@@ -1,9 +1,11 @@
 //! Matching session contracts (ADR-0044). Pure data — no DuckDB.
+//! Host/wire shapes are ts-rs exported (ADR-0056 Z3).
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Role of a comparison field pair in the plan.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingFieldRole {
     /// Strict nonblank equality after plan normalization; never relaxed by expansion.
@@ -15,7 +17,7 @@ pub enum MatchingFieldRole {
 }
 
 /// One source↔target comparison in the structured plan.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingPlanComparison {
     pub source_field: String,
@@ -24,7 +26,7 @@ pub struct MatchingPlanComparison {
 }
 
 /// Behaviour when multiple candidates remain after hard constraints.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingAmbiguityPolicy {
     LeaveForManual,
@@ -32,7 +34,7 @@ pub enum MatchingAmbiguityPolicy {
 }
 
 /// Processing scope label (never silently the Lens display sample).
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingScopeKind {
     Selected,
@@ -41,7 +43,7 @@ pub enum MatchingScopeKind {
 }
 
 /// Structured execution contract. Chat may populate; UI edits are authoritative.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingPlan {
     pub source_ref: String,
@@ -62,13 +64,15 @@ pub struct MatchingPlan {
     pub ambiguity: MatchingAmbiguityPolicy,
     pub scope: MatchingScopeKind,
     /// Semantic revision — comparison/key/identity/outputs. Invalidates proposals.
+    #[ts(type = "number")]
     pub semantic_revision: u64,
     /// UI revision — display/sort/label. Does not invalidate proposals.
+    #[ts(type = "number")]
     pub ui_revision: u64,
 }
 
 /// Registered, host-verified target candidate for a task/session.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingCandidate {
     pub candidate_id: String,
@@ -78,11 +82,12 @@ pub struct MatchingCandidate {
     /// Outputs aligned to plan `outputs` — host SoT for materialization.
     pub output_values: Vec<String>,
     /// Evidence freshness token for this candidate snapshot.
+    #[ts(type = "number")]
     pub evidence_revision: u64,
 }
 
 /// How a proposal was produced.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingProvenance {
     Fuzzy,
@@ -91,7 +96,7 @@ pub enum MatchingProvenance {
     CarriedOver,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingProposalState {
     Proposed,
@@ -106,7 +111,7 @@ pub enum MatchingProposalState {
 }
 
 /// Host-held proposal. Outputs are not trusted from the renderer.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingProposal {
     pub proposal_id: String,
@@ -115,18 +120,21 @@ pub struct MatchingProposal {
     pub map_key: Vec<String>,
     /// Affected source row count sharing this key.
     pub affected_source_rows: u32,
+    #[ts(optional)]
     pub proposed_candidate_id: Option<String>,
     pub alternative_candidate_ids: Vec<String>,
     pub state: MatchingProposalState,
     pub provenance: MatchingProvenance,
+    #[ts(type = "number")]
     pub semantic_plan_revision: u64,
+    #[ts(type = "number")]
     pub evidence_revision: u64,
     /// Search was truncated / bounded.
     #[serde(default)]
     pub search_incomplete: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingDecisionKind {
     ConfirmProposed,
@@ -137,19 +145,21 @@ pub enum MatchingDecisionKind {
 }
 
 /// User draft decision keyed by map key.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingDecision {
     pub map_key: Vec<String>,
     pub kind: MatchingDecisionKind,
     /// Required for ConfirmProposed / ChooseAlternative (registered candidate).
+    #[ts(optional)]
     pub candidate_id: Option<String>,
     pub proposal_id: String,
+    #[ts(type = "number")]
     pub expected_semantic_revision: u64,
 }
 
 /// Snapshot of one map row used for merge (baseline or live).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingMapRowSnapshot {
     pub from_parts: Vec<String>,

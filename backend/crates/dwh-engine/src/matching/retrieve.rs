@@ -11,19 +11,21 @@ use super::types::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use ts_rs::TS;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingRunMode {
     Trial,
     Mass,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingSourceRow {
     pub map_key: Vec<String>,
     #[serde(default)]
+    #[ts(type = "Record<string, string>")]
     pub fields: HashMap<String, String>,
     #[serde(default = "one")]
     pub affected_source_rows: u32,
@@ -33,16 +35,17 @@ fn one() -> u32 {
     1
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingTargetRow {
     pub target_id: String,
     #[serde(default)]
+    #[ts(type = "Record<string, string>")]
     pub fields: HashMap<String, String>,
     pub output_values: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingRetrieveRequest {
     pub session_id: String,
@@ -62,7 +65,7 @@ fn default_llm_budget() -> u32 {
     MAX_LLM_CALLS_PER_RUN as u32
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingRunMetrics {
     pub mode: MatchingRunMode,
@@ -72,7 +75,9 @@ pub struct MatchingRunMetrics {
     pub candidates_scored: u32,
     pub llm_calls: u32,
     pub llm_retries: u32,
+    #[ts(type = "number")]
     pub duration_ms: u64,
+    #[ts(optional)]
     pub stop_reason: Option<String>,
     pub key_cap: u32,
     pub shortlist_per_key: u32,
@@ -81,7 +86,7 @@ pub struct MatchingRunMetrics {
     pub local_universe: u32,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingRetrieveResult {
     pub candidates: Vec<MatchingCandidate>,
@@ -95,11 +100,12 @@ pub struct MatchingRetrieveResult {
     pub candidate_scores_by_proposal: HashMap<String, Vec<MatchingCandidateScore>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingCandidateScore {
     pub candidate_id: String,
     /// Mean of soft signals only; unknown when the plan has no soft signals.
+    #[ts(type = "number | null")]
     pub score: Option<f64>,
     /// Aligned to plan.comparisons. Hard/reference fields are unscored (null).
     pub field_scores: Vec<Option<f64>>,

@@ -96,23 +96,8 @@ export type JoinKeyFuzzySuggest = {
   tuple_report?: JoinTupleReport | null;
 };
 
-export type DatasetMatchingPlan = {
-  sourceRef: string;
-  targetRef: string;
-  mapKeyFields: string[];
-  targetIdentityFields: string[];
-  outputs: string[];
-  comparisons: {
-    sourceField: string;
-    targetField: string;
-    role: "hard_constraint" | "soft_signal" | "reference_context";
-  }[];
-  normalization: string[];
-  ambiguity: "leave_for_manual" | "prefer_best_soft";
-  scope: "full" | "selected" | "cohort";
-  semanticRevision: number;
-  uiRevision: number;
-};
+/** Generated Matching plan (ADR-0056 Z3). Alias keeps Dataset Matching call sites stable. */
+export type { MatchingPlan as DatasetMatchingPlan, MatchingPlan } from "@dwhforge/contracts";
 
 /** Generated Host read_key_map result (ADR-0056 Z3). */
 export type { KeyMapReadResultDto as KeyMapReadResult } from "@dwhforge/contracts";
@@ -125,49 +110,8 @@ export type KeyMapSaveResult = {
   contentHash?: string;
 };
 
-export type MatchingRetrieveResult = {
-  candidates: {
-    candidateId: string;
-    sessionId: string;
-    targetId: string;
-    outputValues: string[];
-    evidenceRevision: number;
-  }[];
-  proposals: {
-    proposalId: string;
-    sessionId: string;
-    mapKey: string[];
-    affectedSourceRows: number;
-    proposedCandidateId?: string | null;
-    alternativeCandidateIds: string[];
-    state: string;
-    provenance: string;
-    semanticPlanRevision: number;
-    evidenceRevision: number;
-    searchIncomplete?: boolean;
-  }[];
-  metrics: {
-    mode: string;
-    keysRequested: number;
-    keysProcessed: number;
-    keysUnprocessed: number;
-    candidatesScored: number;
-    llmCalls: number;
-    llmRetries: number;
-    durationMs: number;
-    stopReason?: string | null;
-    keyCap: number;
-    shortlistPerKey: number;
-    llmPerKey: number;
-    maxLlmCalls: number;
-    localUniverse: number;
-  };
-  llmCandidateIdsByProposal: Record<string, string[]>;
-  candidateScoresByProposal?: Record<
-    string,
-    { candidateId: string; score: number | null; fieldScores: (number | null)[] }[]
-  >;
-};
+/** Generated matching_retrieve result (ADR-0056 Z3). */
+export type { MatchingRetrieveResult } from "@dwhforge/contracts";
 
 export type MatchingLookupPage = { text: string; offset: number };
 

@@ -11,8 +11,8 @@ use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
 use dwh_host::error::HostError;
 use dwh_engine::{
     KeyMapDirtyBaseline, KeyMapDirtyDelta, LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST,
-    LOCAL_TARGET_UNIVERSE_ROWS, MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS,
-    RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
+    LOCAL_TARGET_UNIVERSE_ROWS, MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingPlan,
+    MatchingRetrieveResult, PARALLEL_LLM_REQUESTS, RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
 };
 use std::path::Path;
 use ts_rs::TS;
@@ -73,9 +73,11 @@ fn main() {
     PgImportDiagnoseArgs::export_all_to(&out).expect("export PgImportDiagnoseArgs");
     PgImportScanHit::export_all_to(&out).expect("export PgImportScanHit");
 
-    // ADR-0056 Z3: Matching Host DTOs (caps first; remaining slices follow).
+    // ADR-0056 Z3: Matching Host DTOs.
     MatchingCapsDto::export_all_to(&out).expect("export MatchingCapsDto");
     append_matching_caps_constants(&out);
+    MatchingPlan::export_all_to(&out).expect("export MatchingPlan");
+    MatchingRetrieveResult::export_all_to(&out).expect("export MatchingRetrieveResult");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

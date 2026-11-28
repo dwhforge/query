@@ -2,7 +2,12 @@
 import type { HostClient } from "../ports/hostClient";
 import { normalizeHostReject } from "./hostRpc";
 
-export type Invoker = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+/**
+ * Host invoke helper. `args` is a structured object (including generated
+ * contract DTOs such as SaveProjectArgs / KeyMapWhArgs) — not an unchecked
+ * `Record` erase of domain payloads (ADR-0056 Phase 0.1).
+ */
+export type Invoker = <T>(command: string, args?: object) => Promise<T>;
 
 /**
  * Application-facing invoke over a HostClient that already returns **decoded**
@@ -11,7 +16,7 @@ export type Invoker = <T>(command: string, args?: Record<string, unknown>) => Pr
  * dialogs, Electron, or global platform state.
  */
 export function createInvoker(client: HostClient): Invoker {
-  return async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return async function invoke<T>(command: string, args?: object): Promise<T> {
     try {
       return await client.invoke<T>(command, args ?? {});
     } catch (error: unknown) {

@@ -1,4 +1,10 @@
-/** KeyMap dirty delta shapes used on the Host wire (ADR-0022 / ADR-0029). */
+/**
+ * Application KeyMap dirty-delta draft shapes (ADR-0022 / ADR-0029).
+ *
+ * Field names already match the camelCase Host wire. For Host RPC, convert with
+ * `toWireKeyMapDirtyDelta` / `keyMapWhArgs` — do not assert Application drafts
+ * as `@dwhforge/contracts` types (ADR-0056 Phase 0.1).
+ */
 
 import type { KeyMapEntry } from "../models/pipeline";
 

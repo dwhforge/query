@@ -93,18 +93,20 @@ function activeHostClient(): HostClient {
   if (bridgeHostClient) return bridgeHostClient;
   const platform = getHostPlatform();
   return {
-    async invoke<T>(
-      command: string,
-      args?: Record<string, unknown>,
-    ): Promise<T> {
-      const reply = await platform.invoke(command, args);
+    async invoke<T>(command: string, args?: object): Promise<T> {
+      const reply = await platform.invoke(
+        command,
+        (args ?? {}) as Record<string, unknown>,
+      );
       return unpackInvokeReply<T>(reply as InvokeReply<T> | T);
     },
   };
 }
-import type { KeyMapWhArgs } from "../types/generated/KeyMapWhArgs";
 import type { LoadProjectArgs } from "../types/generated/LoadProjectArgs";
-import type { SaveProjectArgs } from "../types/generated/SaveProjectArgs";
+import {
+  keyMapWhArgs,
+  saveProjectArgs,
+} from "@dwhforge/application";
 
 export type { InvokeReply };
 
@@ -247,7 +249,7 @@ function bridge() {
 /** IPC → dwh-host via decoded HostClient (ADR-0056); e2e holds stay UI-only. */
 async function invoke<T>(
   cmd: string,
-  args?: Record<string, unknown>,
+  args?: object,
 ): Promise<T> {
   const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
   let e2eBridge: typeof import("./e2eBridge") | null = null;
@@ -753,21 +755,16 @@ export function writeKeyMap(
   delta?: KeyMapDirtyDelta | null,
   importRegistry?: import("./pgImport").PgImportRegistry | null,
 ): Promise<KeyMapWriteResult> {
-  const args = {
-    keyMap: keyMap as KeyMapWhArgs["keyMap"], // Application model → Rust wire (ADR-0056 boundary cast)
-    connectionString,
-    expectedContentHash: expectedContentHash ?? undefined,
-    delta: delta
-      ? {
-          upserts: delta.upserts,
-          deletedFroms: delta.deletedFroms,
-          deletedFromParts: delta.deletedFromParts ?? [],
-          baselines: delta.baselines ?? [],
-        }
-      : undefined,
-    importRegistry: (importRegistry ?? undefined) as KeyMapWhArgs["importRegistry"],
-  } satisfies KeyMapWhArgs;
-  return invoke("write_key_map", args as Record<string, unknown>);
+  return invoke(
+    "write_key_map",
+    keyMapWhArgs({
+      keyMap,
+      connectionString,
+      expectedContentHash,
+      delta,
+      importRegistry,
+    }),
+  );
 }
 
 export function readKeyMap(
@@ -784,15 +781,17 @@ export function readKeyMap(
     fromExact?: string[][];
   },
 ): Promise<KeyMapReadResult> {
-  const args = {
-    keyMap: keyMap as KeyMapWhArgs["keyMap"], // Application model → Rust wire (ADR-0056 boundary cast)
-    connectionString,
-    limit: opts?.limit,
-    offset: opts?.offset,
-    fromPrefix: opts?.fromPrefix,
-    fromExact: opts?.fromExact,
-  } satisfies KeyMapWhArgs;
-  return invoke("read_key_map", args as Record<string, unknown>);
+  return invoke(
+    "read_key_map",
+    keyMapWhArgs({
+      keyMap,
+      connectionString,
+      limit: opts?.limit,
+      offset: opts?.offset,
+      fromPrefix: opts?.fromPrefix,
+      fromExact: opts?.fromExact,
+    }),
+  );
 }
 
 export interface ExportResult {
@@ -1005,12 +1004,7 @@ export function commitPgImport(args: {
 }
 
 export function saveProject(path: string, project: Project): Promise<Project> {
-  const args = {
-    path,
-    // Application model → Rust wire (ADR-0056 boundary cast; Rust validates on save).
-    project: project as SaveProjectArgs["project"],
-  } satisfies SaveProjectArgs;
-  return invoke<Project>("save_project", args as Record<string, unknown>);
+  return invoke<Project>("save_project", saveProjectArgs(path, project));
 }
 
 export type ReferenceState =

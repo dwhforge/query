@@ -8,5 +8,9 @@
  * envelopes and surface structured failures as thrown errors.
  */
 export interface HostClient {
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  /**
+   * Args may be generated contract DTOs (SaveProjectArgs, KeyMapWhArgs, …).
+   * Adapters serialize them as JSON; prefer structured objects over erased maps.
+   */
+  invoke<T>(command: string, args?: object): Promise<T>;
 }

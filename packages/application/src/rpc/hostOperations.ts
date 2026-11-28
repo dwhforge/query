@@ -10,6 +10,12 @@ import type {
   Workspace,
 } from "../models/pipeline";
 import type { HostClient } from "../ports/hostClient";
+import {
+  saveProjectArgs,
+  toWireConnectionDef,
+  toWireSourceDef,
+  toWireWorkspace,
+} from "../wire/toWire";
 import { createInvoker, type Invoker } from "./createInvoker";
 
 export type ProjectRefContext = {
@@ -89,16 +95,17 @@ export function createHostOperations(client: HostClient): HostOperations {
       return invoke<Project>("load_project", { path, remember });
     },
     saveProject(path, project) {
-      return invoke<Project>("save_project", { path, project });
+      return invoke<Project>("save_project", saveProjectArgs(path, project));
     },
     saveProjectTool(path, project) {
-      return invoke<Project>("save_project_tool", { path, project });
+      // Same wire document as save_project; Host command differs for last-opened policy.
+      return invoke<Project>("save_project_tool", saveProjectArgs(path, project));
     },
     previewWorkspace(workspace, connections = [], sources = [], projectRef, opts) {
       return invoke<PreviewResult>("preview_workspace", {
-        workspace,
-        connections,
-        sources,
+        workspace: toWireWorkspace(workspace),
+        connections: connections.map(toWireConnectionDef),
+        sources: sources.map(toWireSourceDef),
         ...refArgs(projectRef),
         rowLimit: opts?.rowLimit,
         fullPreview: opts?.fullPreview === true,
@@ -106,19 +113,19 @@ export function createHostOperations(client: HostClient): HostOperations {
     },
     describeWorkspace(workspace, connections = [], sources = [], projectRef) {
       return invoke<PreviewResult>("describe_workspace", {
-        workspace,
-        connections,
-        sources,
+        workspace: toWireWorkspace(workspace),
+        connections: connections.map(toWireConnectionDef),
+        sources: sources.map(toWireSourceDef),
         ...refArgs(projectRef),
       });
     },
     joinDiagnostics(workspace, hostQueryId, joinStepIndex, connections = [], sources = [], projectRef) {
       return invoke("join_diagnostics", {
-        workspace,
+        workspace: toWireWorkspace(workspace),
         hostQueryId,
         joinStepIndex,
-        connections,
-        sources,
+        connections: connections.map(toWireConnectionDef),
+        sources: sources.map(toWireSourceDef),
         ...refArgs(projectRef),
       });
     },

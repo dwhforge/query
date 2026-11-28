@@ -2,7 +2,7 @@
 
 **Base (Z3 tip):** `909111481d10c346f2a8575c2239c4d10aa77589`  
 **Matching/provenance slice:** `952ef4c9caf5f3359daf39d38d0ec751d075369e`  
-**Thin-DTO / root_path IPC follow-up:** recorded after commit (see Gates SHA below)
+**Thin-DTO / root_path IPC follow-up:** `6f04b8e98ed54753da4c7b4e2667151ba7c57a48`
 
 ## Delivered
 
@@ -31,7 +31,7 @@
 | `wire_contract_fixtures` / `wire_contract_shared_fixtures` | 5+5 OK |
 | Matching `commitSave` unit tests | OK (`matching commitSave materialize ok`) |
 
-**Tested SHA:** fill after commit of thin-DTO / `root_path` IPC follow-up.
+**Tested SHA:** `6f04b8e98ed54753da4c7b4e2667151ba7c57a48`
 
 ## Non-claims
 

@@ -5,7 +5,8 @@ import { fromPartsEff, outputValuesEff, tupleKey } from "./keyMap";
 export type RowId = string;
 
 /** Missing attr key ≡ SQL NULL. Present `""` ≡ empty string. */
-export type AttrMap = Record<string, string>;
+/** Matches generated KeyMapEntry.attrs index signature. */
+export type AttrMap = { [key: string]: string | undefined };
 
 export type RowSnapshot = {
   fromParts: string[];

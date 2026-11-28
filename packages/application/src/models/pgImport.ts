@@ -1,8 +1,17 @@
-/** ADR-0040 wire types. Field names match the Rust fold. */
+/**
+ * Postgres import types (ADR-0040).
+ * Registry / relation wire shapes from `@dwhforge/contracts` (Z1).
+ * Plan/scan/commit DTOs remain handwritten until Z2 GENERATE.
+ */
+export type {
+  BindingStatus,
+  ImportedRelation,
+  MappingDecision,
+  PgImportRegistry,
+  RecordedWorkingQuery,
+} from "@dwhforge/contracts";
 
-export type MappingDecision = "follow_rule" | "force" | "exclude";
 export type ImportTimeMode = "static" | "range_scd";
-export type BindingStatus = "query_only" | "confirmed" | "problem" | "broken";
 
 export interface ImportColumn {
   name: string;
@@ -38,7 +47,7 @@ export interface PlannedRelation {
   view_definition?: string | null;
   view_definition_available?: boolean | null;
   schema_fingerprint: string;
-  mapping_decision: MappingDecision;
+  mapping_decision: import("@dwhforge/contracts").MappingDecision;
   confirmed?: ConfirmedBinding | null;
   quality_notes: string[];
 }
@@ -71,32 +80,4 @@ export interface PlannedWorkingQuery {
   left_on: string[];
   right_on: string[];
   extra_equalities: { left: string; right: string }[];
-}
-
-export interface ImportedRelation {
-  id: string;
-  connection_id: string;
-  schema: string;
-  name: string;
-  kind: string;
-  catalog_oid?: string | null;
-  schema_fingerprint: string;
-  source_id: string;
-  query_id: string;
-  keymap_id?: string | null;
-  mapping_decision: MappingDecision;
-  binding_status: BindingStatus;
-  binding_issues?: string[];
-  quality_notes?: string[];
-  write_back?: boolean;
-  view_definition?: string | null;
-  view_definition_available?: boolean | null;
-}
-
-export interface PgImportRegistry {
-  prefixes: string[];
-  rule_schemas?: string[];
-  relations: ImportedRelation[];
-  working_queries?: { token: string; query_id: string }[];
-  applied_tokens?: string[];
 }

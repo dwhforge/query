@@ -47,19 +47,7 @@ export {
   isHostConflict,
   type InvokeReply,
 } from "./rpc/hostRpc";
-export {
-  toWireProject,
-  toWireKeyMapDef,
-  toWireKeyMapEntry,
-  toWireKeyMapDirtyDelta,
-  toWirePgImportRegistry,
-  toWireWorkspace,
-  toWireTransformationStep,
-  toWireConnectionDef,
-  toWireSourceDef,
-  saveProjectArgs,
-  keyMapWhArgs,
-} from "./wire/toWire";
+export { saveProjectArgs, keyMapWhArgs } from "./rpc/hostArgs";
 export {
   evaluateSet,
   compareSetEvaluations,

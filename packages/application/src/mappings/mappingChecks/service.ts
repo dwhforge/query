@@ -788,7 +788,7 @@ export function dirtyDeltaFromFrozenRemap(
         attrs[col] = prev.attrs?.[col] ?? null;
       }
       for (const [k, v] of Object.entries(prev.attrs ?? {})) {
-        attrs[k] = v;
+        attrs[k] = v ?? null;
       }
       baselines.push({
         fromParts: fromPartsEff(prev),
@@ -816,7 +816,7 @@ export function dirtyDeltaFromFrozenRemap(
 function dirtyDeltaHasLocalChanges(delta: KeyMapDirtyDelta): boolean {
   return (
     delta.upserts.length > 0 ||
-    delta.deletedFroms.length > 0 ||
+    (delta.deletedFroms ?? []).length > 0 ||
     (delta.deletedFromParts?.length ?? 0) > 0
   );
 }
@@ -890,7 +890,7 @@ export function unrelatedDraftBlocksConfirm(args: {
     for (const u of delta.upserts) {
       draftFroms.add(entryFromKey(u));
     }
-    for (const f of delta.deletedFroms) {
+    for (const f of delta.deletedFroms ?? []) {
       draftFroms.add(f.trim());
     }
     for (const parts of delta.deletedFromParts ?? []) {

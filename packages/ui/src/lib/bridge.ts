@@ -104,9 +104,20 @@ function activeHostClient(): HostClient {
 }
 import type { LoadProjectArgs } from "../types/generated/LoadProjectArgs";
 import {
+  createHostOperations,
   keyMapWhArgs,
-  saveProjectArgs,
+  projectRefContext as appProjectRefContext,
+  type HostOperations,
+  type PreviewWorkspaceOpts as AppPreviewWorkspaceOpts,
+  type ProjectRefContext,
 } from "@dwhforge/application";
+
+export type { ProjectRefContext };
+
+/** Shared Application Host ops for save/load/preview/describe (ADR-0056 Z1). */
+function hostOps(): HostOperations {
+  return createHostOperations(activeHostClient());
+}
 
 export type { InvokeReply };
 
@@ -223,23 +234,8 @@ export function matchingDatasetCompare(runId: string, otherRunId: string): Promi
   return invoke<DatasetMatchingComparison>("matching_dataset_compare", { runId, otherRunId });
 }
 
-/** Root project identity for ADR-0025 reference lowering. */
-export type ProjectRefContext = {
-  projectFile?: string;
-  projectUid?: string;
-  references?: ProjectReference[];
-  connectionBindings?: ConnectionBinding[];
-  executionEngine?: WarehouseDialect;
-};
-
 export function projectRefContext(project: Project): ProjectRefContext {
-  return {
-    projectFile: project.root_path,
-    projectUid: project.project_uid,
-    references: project.references ?? [],
-    connectionBindings: project.connection_bindings ?? [],
-    executionEngine: project.execution_engine ?? project.target_dialect,
-  };
+  return appProjectRefContext(project);
 }
 
 function bridge() {
@@ -281,12 +277,7 @@ async function invoke<T>(
   }
 }
 
-export type PreviewWorkspaceOpts = {
-  /** Output row LIMIT. Default sample = 50. Ignored when `fullPreview`. */
-  rowLimit?: number;
-  /** No output row LIMIT (ADR-0041 Load full). */
-  fullPreview?: boolean;
-};
+export type PreviewWorkspaceOpts = AppPreviewWorkspaceOpts;
 
 export function previewWorkspace(
   workspace: Workspace,
@@ -295,18 +286,7 @@ export function previewWorkspace(
   projectRef?: ProjectRefContext,
   opts?: PreviewWorkspaceOpts,
 ): Promise<PreviewResult> {
-  return invoke<PreviewResult>("preview_workspace", {
-    workspace,
-    connections,
-    sources,
-    projectFile: projectRef?.projectFile,
-    projectUid: projectRef?.projectUid,
-    references: projectRef?.references ?? [],
-    connectionBindings: projectRef?.connectionBindings ?? [],
-    executionEngine: projectRef?.executionEngine,
-    rowLimit: opts?.rowLimit,
-    fullPreview: opts?.fullPreview === true,
-  });
+  return hostOps().previewWorkspace(workspace, connections, sources, projectRef, opts);
 }
 
 /** Schema only (`LIMIT 0`) — no sample rows. */
@@ -316,16 +296,7 @@ export function describeWorkspace(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<PreviewResult> {
-  return invoke<PreviewResult>("describe_workspace", {
-    workspace,
-    connections,
-    sources,
-    projectFile: projectRef?.projectFile,
-    projectUid: projectRef?.projectUid,
-    references: projectRef?.references ?? [],
-    connectionBindings: projectRef?.connectionBindings ?? [],
-    executionEngine: projectRef?.executionEngine,
-  });
+  return hostOps().describeWorkspace(workspace, connections, sources, projectRef);
 }
 
 /** Interrupt the DuckDB query currently running on the host. */
@@ -1004,7 +975,7 @@ export function commitPgImport(args: {
 }
 
 export function saveProject(path: string, project: Project): Promise<Project> {
-  return invoke<Project>("save_project", saveProjectArgs(path, project));
+  return hostOps().saveProject(path, project);
 }
 
 export type ReferenceState =

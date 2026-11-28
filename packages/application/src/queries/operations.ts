@@ -106,7 +106,10 @@ export function deriveQuery(project: Project, input: { queryId: string }): Query
   }
   const id = newQueryId(name, project.workspace.queries.map(q => q.id));
   const query: QueryDef = {
-    id, name, steps: [{ type: "FromQuery", payload: { query_id: source.id } }],
+    id,
+    name,
+    steps: [{ type: "FromQuery", payload: { query_id: source.id } }],
+    execution: "local",
   };
   return success(project, withQueries(project, [...project.workspace.queries, query]),
     { queryId: id, stepIndex: 0 });

@@ -1,8 +1,20 @@
-/** ADR-0040 wire types. Field names match the Rust fold. */
+/** ADR-0040 — registry/relation from contracts (Z1); plan/scan DTOs until Z2. */
 
-export type MappingDecision = "follow_rule" | "force" | "exclude";
+import type {
+  BindingStatus,
+  ImportedRelation,
+  MappingDecision,
+  PgImportRegistry,
+} from "@dwhforge/contracts";
+
+export type {
+  BindingStatus,
+  ImportedRelation,
+  MappingDecision,
+  PgImportRegistry,
+};
+
 export type ImportTimeMode = "static" | "range_scd";
-export type BindingStatus = "query_only" | "confirmed" | "problem" | "broken";
 
 export interface ImportColumn {
   name: string;
@@ -71,34 +83,6 @@ export interface PlannedWorkingQuery {
   left_on: string[];
   right_on: string[];
   extra_equalities: { left: string; right: string }[];
-}
-
-export interface ImportedRelation {
-  id: string;
-  connection_id: string;
-  schema: string;
-  name: string;
-  kind: string;
-  catalog_oid?: string | null;
-  schema_fingerprint: string;
-  source_id: string;
-  query_id: string;
-  keymap_id?: string | null;
-  mapping_decision: MappingDecision;
-  binding_status: BindingStatus;
-  binding_issues?: string[];
-  quality_notes?: string[];
-  write_back?: boolean;
-  view_definition?: string | null;
-  view_definition_available?: boolean | null;
-}
-
-export interface PgImportRegistry {
-  prefixes: string[];
-  rule_schemas?: string[];
-  relations: ImportedRelation[];
-  working_queries?: { token: string; query_id: string }[];
-  applied_tokens?: string[];
 }
 
 export interface PgScanHit {

@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { parseTargetKey } from "../../lib/projectRefs";
 
+import { emptyKeyMap } from "../../lib/keyMap";
 import { targetKey, externalTarget, type NormalizeOp, type ObjectTarget } from "../../types/pipeline";
 
 import type { StepEditorProps } from "./QueryStepEditor";
@@ -234,6 +235,7 @@ export function MappingStepEditor(props: Pick<StepEditorProps, "step" | "index" 
               const mid = targetKey(selectedStep.payload.map_id);
               const map =
                 maps.find((m) => m.id === mid) ?? {
+                  ...emptyKeyMap(mid),
                   id: mid,
                   name: mid,
                   entries: selectedStep.payload.entries ?? [],

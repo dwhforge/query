@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { emptyProject, migrateProject, type Project, type Workspace } from "../../models/pipeline";
+import { emptyProject, type Project, type Workspace } from "../../models/pipeline";
 import { buildApplyReviewState, confirmApplyReview } from "../keyMap";
 import { confirmTupleMapping } from "../../lib/joinLensConfirm";
 import { planBatchTupleMapping, planTupleMapping } from "./tupleMapping";
@@ -106,7 +106,7 @@ for (let n = 1; n <= 6; n++) {
       rightOn.map((column, i) => ({ map_column: `to_${i + 1}_${column}`, destination_column: leftOn[i]! })));
   }
   assert.deepEqual(steps[1], project.workspace.queries[0]!.steps[0], "batch must not rewrite Join ON");
-  const reopened = migrateProject(JSON.parse(JSON.stringify(folded.project)) as Project);
+  const reopened = JSON.parse(JSON.stringify(folded.project)) as Project;
   assert.deepEqual(reopened.workspace.key_maps![0]!.entries.map((e) => e.from_parts), selections.map((s) => s.fromParts));
   assert.deepEqual(reopened.workspace.key_maps![0]!.entries.map((e) => e.output_values), selections.map((s) => s.outputValues));
 

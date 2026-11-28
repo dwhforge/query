@@ -95,7 +95,7 @@ function dirtyDeletesEntry(
   const parts = fromPartsEff(entry).map((p) => p.trim());
   if (parts.length <= 1) {
     const from = parts[0] ?? entry.from.trim();
-    return delta.deletedFroms.some((d) => d.trim() === from);
+    return (delta.deletedFroms ?? []).some((d) => d.trim() === from);
   }
   return (delta.deletedFromParts ?? []).some(
     (d) => tupleKey(d) === tupleKey(parts),
@@ -254,13 +254,10 @@ export function applyKeyMapOntoProject(
 
 export function normalizeKeyMapForEditor(map: KeyMapDef): KeyMapDef {
   return {
-    storage: { kind: "seed" },
-    from_column: "from",
+    ...map,
     from_columns: map.from_columns?.length
       ? map.from_columns
-      : [map.from_column ?? "from"],
-    to_column: "to",
-    ...map,
+      : [map.from_column],
     output_columns: outputColumnsEff(map),
   };
 }
@@ -482,7 +479,7 @@ export function dirtyDeltaHasChanges(
   if (!delta) return false;
   return (
     delta.upserts.length > 0 ||
-    delta.deletedFroms.length > 0 ||
+    (delta.deletedFroms ?? []).length > 0 ||
     (delta.deletedFromParts?.length ?? 0) > 0
   );
 }

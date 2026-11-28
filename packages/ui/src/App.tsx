@@ -298,7 +298,6 @@ import {
 import {
   connectionById,
   emptyProject,
-  migrateProject,
   newQueryId,
   newSourceId,
   projectDestination,
@@ -903,7 +902,7 @@ function App() {
     projectUid: project.project_uid, queryId: activeQueryId, stepIndex: selectedStepIndex,
     view: `${tabKey(centerTab)}:${bottomTab}`, mode: joinLensOn ? "lens" : "preview",
     workspace: project.workspace,
-    connections: project.connections, sources: project.sources, projectFile: project.root_path,
+    connections: project.connections, sources: project.sources, projectFile: project.root_path ?? undefined,
   });
   queryContextRef.current = queryContext;
   const contextIsCurrent = (captured: QueryContext) =>
@@ -1186,7 +1185,7 @@ function App() {
       projectUid: projectRef.current.project_uid, queryId: query.id, stepIndex,
       view: `${tabKey(QUERY_TAB)}:${view ?? bottomTab}`, mode: (lens ?? joinLensOn) ? "lens" : "preview",
       workspace: projectRef.current.workspace,
-      connections: projectRef.current.connections, sources: projectRef.current.sources, projectFile: projectRef.current.root_path,
+      connections: projectRef.current.connections, sources: projectRef.current.sources, projectFile: projectRef.current.root_path ?? undefined,
     }, true);
     setCenterTab(QUERY_TAB);
     setSelectedKeyMapId(null);
@@ -1754,7 +1753,7 @@ function App() {
       setSourceSchemaError(null);
       return;
     }
-    const conn = connectionById(project, source.connection_id);
+    const conn = connectionById(project, source.connection_id ?? undefined);
     const dsn =
       conn?.postgres?.connection_string ?? source.connection_string ?? "";
     if (!dsn.trim()) {
@@ -1916,8 +1915,8 @@ function App() {
       step = {
         type: "LoadPostgres",
         payload: {
-          connection_id: source.connection_id,
-          connection_string: source.connection_string,
+          connection_id: source.connection_id ?? undefined,
+          connection_string: source.connection_string ?? undefined,
           schema: source.schema || "public",
           table_name: source.table_name,
         },
@@ -1936,7 +1935,7 @@ function App() {
       finalName = `${name}_${i}`;
     }
     const id = newQueryId(finalName, queries.map((q) => q.id));
-    const q: QueryDef = { id, name: finalName, steps: [step], source_id: source.id };
+    const q: QueryDef = { id, name: finalName, steps: [step] };
     setProject((p) => {
       const nextQueries = [...p.workspace.queries, q];
       return {
@@ -2206,23 +2205,21 @@ function App() {
   }
 
   function handleSetTargetDialect(d: WarehouseDialect) {
-    // Legacy: set both engine and destination on the *current* project only.
+    // Explicit user selection on the current project only.
     // App defaults live in File → Options… (ADR-0021).
-    setProject((p) =>
-      migrateProject({
-        ...p,
-        execution_engine: d,
-        destination:
-          d === "postgres"
-            ? {
-                kind: "postgres",
-                connection_id:
-                  p.destination?.connection_id ?? p.target_connection_id,
-              }
-            : { kind: "duckdb", duckdb_path: "local.duckdb" },
-        target_dialect: d,
-      }),
-    );
+    setProject((p) => ({
+      ...p,
+      execution_engine: d,
+      destination:
+        d === "postgres"
+          ? {
+              kind: "postgres",
+              connection_id:
+                p.destination?.connection_id ?? p.target_connection_id,
+            }
+          : { kind: "duckdb", duckdb_path: "local.duckdb" },
+      target_dialect: d,
+    }));
   }
 
   async function rememberRecentProject(path: string) {
@@ -2242,57 +2239,51 @@ function App() {
   }
 
   function handleSetExecutionEngine(e: ExecutionEngine) {
-    setProject((p) =>
-      migrateProject({
-        ...p,
-        execution_engine: e,
-        target_dialect: e,
-      }),
-    );
+    setProject((p) => ({
+      ...p,
+      execution_engine: e,
+      target_dialect: e,
+    }));
   }
 
   function handleSetDestinationKind(d: DestinationKind) {
     setProject((p) => {
-      const m = migrateProject(p);
-      const pgConns = m.connections.filter((c) => c.kind === "postgres");
-      return migrateProject({
-        ...m,
+      const pgConns = (p.connections ?? []).filter((c) => c.kind === "postgres");
+      return {
+        ...p,
         destination:
           d === "postgres"
             ? {
                 kind: "postgres",
                 connection_id:
-                  m.destination?.connection_id ??
-                  m.target_connection_id ??
+                  p.destination?.connection_id ??
+                  p.target_connection_id ??
                   pgConns[0]?.id,
-                schema: m.destination?.schema ?? "public",
+                schema: p.destination?.schema ?? "public",
               }
             : {
                 kind: "duckdb",
-                duckdb_path: m.destination?.duckdb_path ?? "local.duckdb",
+                duckdb_path: p.destination?.duckdb_path ?? "local.duckdb",
               },
         target_connection_id:
           d === "postgres"
-            ? m.destination?.connection_id ??
-              m.target_connection_id ??
+            ? p.destination?.connection_id ??
+              p.target_connection_id ??
               pgConns[0]?.id
             : undefined,
-      });
+      };
     });
   }
 
   function handleSetDestinationConnection(id: string | undefined) {
-    setProject((p) => {
-      const m = migrateProject(p);
-      return migrateProject({
-        ...m,
-        destination: {
-          kind: "postgres",
-          connection_id: id,
-        },
-        target_connection_id: id,
-      });
-    });
+    setProject((p) => ({
+      ...p,
+      destination: {
+        kind: "postgres",
+        connection_id: id,
+      },
+      target_connection_id: id,
+    }));
   }
 
   async function handleLoadDemo(id: DemoId | string) {
@@ -4458,7 +4449,7 @@ function App() {
         hasDrafts={lifecycle.hasUnsavedEditorDrafts()} onChoose={switchChoice} />}
       <AppMenu
         projectName={project.name}
-        projectPath={project.root_path}
+        projectPath={project.root_path ?? undefined}
         targetDialect={projectDialect(project)}
         executionEngine={projectEngine(project)}
         destinationKind={projectDestination(project).kind}
@@ -5777,7 +5768,7 @@ function App() {
                       const hasDirty =
                         !!dirty &&
                         (dirty.upserts.length > 0 ||
-                          dirty.deletedFroms.length > 0 ||
+                          (dirty.deletedFroms ?? []).length > 0 ||
                           (dirty.deletedFromParts?.length ?? 0) > 0);
                       return {
                         ...s,
@@ -5943,7 +5934,7 @@ function App() {
             pipeline={{ queries: queries,
                 activeQueryId: activeQueryId,
                 focusQueryId: focusQueryId,
-                positions: project.canvas?.positions,
+                positions: project.canvas?.positions as CanvasPositions | undefined,
                 onPositionsChange: persistCanvasPositions,
                 onSelect: selectQuery,
                 onSetFocus: setFocusQueryId,

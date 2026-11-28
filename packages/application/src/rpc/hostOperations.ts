@@ -1,6 +1,7 @@
 /**
- * Host RPC operations used by Application workflows (ADR-0055).
+ * Host RPC operations used by Application workflows (ADR-0055 / ADR-0056 Z1).
  * Construct via createHostOperations(hostClient) — no global platform.
+ * Desktop bridge and CLI should reuse these for save/load/preview/describe.
  */
 import type {
   ConnectionDef,
@@ -10,12 +11,7 @@ import type {
   Workspace,
 } from "../models/pipeline";
 import type { HostClient } from "../ports/hostClient";
-import {
-  saveProjectArgs,
-  toWireConnectionDef,
-  toWireSourceDef,
-  toWireWorkspace,
-} from "../wire/toWire";
+import { saveProjectArgs } from "./hostArgs";
 import { createInvoker, type Invoker } from "./createInvoker";
 
 export type ProjectRefContext = {
@@ -28,7 +24,7 @@ export type ProjectRefContext = {
 
 export function projectRefContext(project: Project): ProjectRefContext {
   return {
-    projectFile: project.root_path,
+    projectFile: project.root_path ?? undefined,
     projectUid: project.project_uid,
     references: project.references ?? [],
     connectionBindings: project.connection_bindings ?? [],
@@ -98,14 +94,13 @@ export function createHostOperations(client: HostClient): HostOperations {
       return invoke<Project>("save_project", saveProjectArgs(path, project));
     },
     saveProjectTool(path, project) {
-      // Same wire document as save_project; Host command differs for last-opened policy.
       return invoke<Project>("save_project_tool", saveProjectArgs(path, project));
     },
     previewWorkspace(workspace, connections = [], sources = [], projectRef, opts) {
       return invoke<PreviewResult>("preview_workspace", {
-        workspace: toWireWorkspace(workspace),
-        connections: connections.map(toWireConnectionDef),
-        sources: sources.map(toWireSourceDef),
+        workspace,
+        connections,
+        sources,
         ...refArgs(projectRef),
         rowLimit: opts?.rowLimit,
         fullPreview: opts?.fullPreview === true,
@@ -113,19 +108,19 @@ export function createHostOperations(client: HostClient): HostOperations {
     },
     describeWorkspace(workspace, connections = [], sources = [], projectRef) {
       return invoke<PreviewResult>("describe_workspace", {
-        workspace: toWireWorkspace(workspace),
-        connections: connections.map(toWireConnectionDef),
-        sources: sources.map(toWireSourceDef),
+        workspace,
+        connections,
+        sources,
         ...refArgs(projectRef),
       });
     },
     joinDiagnostics(workspace, hostQueryId, joinStepIndex, connections = [], sources = [], projectRef) {
       return invoke("join_diagnostics", {
-        workspace: toWireWorkspace(workspace),
+        workspace,
         hostQueryId,
         joinStepIndex,
-        connections: connections.map(toWireConnectionDef),
-        sources: sources.map(toWireSourceDef),
+        connections,
+        sources,
         ...refArgs(projectRef),
       });
     },

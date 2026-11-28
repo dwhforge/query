@@ -188,7 +188,7 @@ export type AdvancedExecutionContext = {
   workspace: MatchingAcquireJoinArgs["workspace"];
   connections: MatchingAcquireJoinArgs["connections"];
   sources: MatchingAcquireJoinArgs["sources"];
-  projectFile?: string;
+  projectFile?: string | null;
   projectUid?: string;
   references?: MatchingAcquireJoinArgs["references"];
   connectionBindings?: MatchingAcquireJoinArgs["connectionBindings"];

@@ -1,3 +1,4 @@
+import { DEFAULT_KEY_MAP_SKELETON } from "@dwhforge/contracts";
 import type {
   ConnectionDef,
   KeyMapDef,
@@ -372,15 +373,20 @@ export function findApplyKeyMapIdForJoin(
 
 export function emptyKeyMap(name = "Key map"): KeyMapDef {
   const id = `map_${slugify(name)}_${Date.now().toString(36)}`;
+  const skeleton: KeyMapDef = {
+    id: "",
+    name: "",
+    entries: [...DEFAULT_KEY_MAP_SKELETON.entries],
+    storage: { ...DEFAULT_KEY_MAP_SKELETON.storage },
+    from_column: DEFAULT_KEY_MAP_SKELETON.from_column,
+    to_column: DEFAULT_KEY_MAP_SKELETON.to_column,
+    output_columns: [...DEFAULT_KEY_MAP_SKELETON.output_columns],
+  };
   return {
+    ...skeleton,
     id,
     name,
-    entries: [],
-    storage: { kind: "seed" },
-    from_column: "from",
-    from_columns: ["from"],
-    to_column: "to",
-    output_columns: ["to"],
+    from_columns: [DEFAULT_KEY_MAP_SKELETON.from_column],
   };
 }
 

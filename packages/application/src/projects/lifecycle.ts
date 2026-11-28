@@ -1,6 +1,6 @@
+import { DEFAULT_EXECUTION_ENGINE } from "@dwhforge/contracts";
 import {
   emptyProject,
-  migrateProject,
   syncSourcesFromQueries,
   type Project,
   type ProjectDefaults,
@@ -24,7 +24,7 @@ export function projectFingerprint(project: Project): string {
 
 /** Labs are independent projects (ADR-0045); no previous project fields spread. */
 export function labProject(id: string, workspace: Workspace, previous: Project, defaults: ProjectDefaults): Project {
-  let engine = defaults.default_execution_engine ?? defaults.default_target_dialect ?? "duckdb";
+  let engine = defaults.default_execution_engine ?? defaults.default_target_dialect ?? DEFAULT_EXECUTION_ENGINE;
   let destination = defaults.default_destination_kind ?? engine;
   if (id === "keymap_pg" || id === "keymap_pg_dual") {
     engine = "postgres";
@@ -39,7 +39,8 @@ export function labProject(id: string, workspace: Workspace, previous: Project, 
   const project = emptyProject(`demo_${id}`, {
     ...defaults, default_execution_engine: engine, default_destination_kind: destination,
   });
-  return migrateProject({
+  // Labs are new documents — no TS migrateProject; Rust owns load/save migration.
+  return {
     ...project,
     connections: previous.connections,
     sources: syncSourcesFromQueries([], workspace.queries),
@@ -49,7 +50,7 @@ export function labProject(id: string, workspace: Workspace, previous: Project, 
       destination: { kind: "postgres" as const, connection_id:
         previous.connections.find((c) => c.id === "conn_postgres")?.id ?? "conn_postgres" },
     } : {}),
-  });
+  };
 }
 
 export type SwitchDecision = "save" | "discard" | "cancel";

@@ -52,7 +52,7 @@ if (process.env.DWH_E2E_SKIP_UI_BUILD === "1" && fs.existsSync(indexHtml)) {
 } else {
   console.log("building UI (dist/desktop/) with DWH_E2E=1…");
   run("npm", ["run", "build"], {
-    cwd: frontendRoot,
+    cwd: repoRoot,
     shell: true,
     env: {
       ...process.env,

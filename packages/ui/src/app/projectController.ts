@@ -1,4 +1,4 @@
-import { migrateProject, type Project, type ProjectDefaults, type Workspace } from "../types/pipeline";
+import { type Project, type ProjectDefaults, type Workspace } from "../types/pipeline";
 import { isQualityInspectionQuery, stripQualityInspectionQueries } from "../lib/mappingQuality";
 import { ensureLabCheck } from "../lib/mappingCheck";
 import { dirtyDeltaHasChanges, type KeyMapTabSession } from "./keyMap";
@@ -182,14 +182,17 @@ export class ProjectController {
   applyLoaded(loaded: Project, pathHint?: string, labId?: string) {
     this.generation++;
     const currentConnections = this.ports.project().connections;
-    const next = migrateProject({ ...loaded,
+    // Host load already ran Rust migrate_project_document; overlay session connections/path only.
+    const next: Project = {
+      ...loaded,
       connections: currentConnections.length ? currentConnections : loaded.connections ?? [],
-      sources: loaded.sources ?? [], root_path: loaded.root_path ?? pathHint,
-    });
+      sources: loaded.sources ?? [],
+      root_path: loaded.root_path ?? pathHint,
+    };
     this.baseline = labId ? null : documentFingerprint(next);
     this.ports.update(() => next);
     this.ports.reset(next, labId);
-    void this.ports.refreshExport(next.last_dbt_export_path);
+    void this.ports.refreshExport(next.last_dbt_export_path ?? undefined);
     this.ports.error(null);
     const exportPath = next.last_dbt_export_path;
     if (!exportPath) return;

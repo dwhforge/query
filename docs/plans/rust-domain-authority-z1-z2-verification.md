@@ -53,7 +53,7 @@
 1. **Do not run Electron E2E while `electron:dev` is open** — preview-lane holds and Host contention produce “Preview superseded” and long pauses.
 2. **Nested `frontend/node_modules`** — Playwright copies under `frontend/` were removed; prefer deleting the leftover island (ADR-0055).
 3. **X-009** — UI write-refusal messaging still local; Host remains authoritative.
-4. **X-005–007** — Z3 in progress (Z3a/Z3b done; fuzzy/join/preview remain).
+4. **X-005–007** — Z3 wire GENERATE completed; see [Z3 verification](rust-domain-authority-z3-verification.md). Session View residuals → X-016–X-020.
 5. **`pg-import` Electron suite** — skips unless `DWH_PG_DSN` is set.
 
 ## Exception analysis (Z2 + Z3 start)
@@ -61,17 +61,10 @@
 | Id | Action this slice |
 |----|-------------------|
 | X-004 | CLOSED wire duplication (GENERATE + ELIMINATE); ScanHit∘Snapshot flatten |
-| X-005 | PARTIAL — caps + MatchingPlan/RetrieveResult generated |
+| X-005 | Was PARTIAL at Z2 tip; **CLOSED (wire)** in Z3 — [verification](rust-domain-authority-z3-verification.md) |
 | X-009 | Unchanged MOVE debt (messaging only) |
 | Serialization | Newly required nullable plan fields filled with `null` in the wizard; no new hand mappers |
 
 ## Z3 progress
 
-- **Z3a:** `MatchingCapsDto`, `MATCHING_CAPS` constants, `KeyMapReadResult` → `KeyMapReadResultDto`.
-- **Z3b:** `MatchingPlan` + `MatchingRetrieveResult` (+ nested) exported; `DatasetMatchingPlan` aliases `MatchingPlan`.
-- **Z3c:** Fuzzy / JoinTuple / `JoinKeyFuzzySuggest` + `PreviewResult`/`ColumnMetadata` generated; `hostTypes` and `pipeline.ts` re-export.
-- **Z3d:** MatchingJoinSnapshot/AcquireArgs/Verified/LookupResult exported; verify/lookup `json!` structified; host tests 11/11 (`--test-threads=1`).
-- **Z3f:** Join prepare/status/progress + diagnostics generated; `joinHost.ts` re-exports + format helpers.
-- Command registry: keep string Host dispatch; typed Args/Result via `export_ts_host` (no parallel TS registry).
-- Remaining Z3: Dataset matching, explain/near-miss, session-embedded draft aliases.
-- Do not begin Phase 1.
+Superseded by [rust-domain-authority-z3-verification.md](rust-domain-authority-z3-verification.md) @ `9f2f1b2` (Z3a–g closed; string Host dispatch retained; View residuals X-016–X-020). Do not begin Phase 1 from this Z1/Z2 note.

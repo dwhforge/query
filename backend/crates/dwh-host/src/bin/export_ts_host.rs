@@ -3,7 +3,10 @@
 use std::path::PathBuf;
 
 use dwh_host::commands::keymap::{KeyMapReadResultDto, KeyMapWhArgs, KeyMapWriteResultDto};
-use dwh_host::commands::matching::MatchingCapsDto;
+use dwh_host::commands::matching::{
+    MatchingAcquireJoinArgs, MatchingCapsDto, MatchingJoinLookupResult, MatchingJoinSnapshot,
+    MatchingJoinVerified, MatchingLookupPage,
+};
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
 };
@@ -13,8 +16,9 @@ use dwh_engine::{
     JoinDiagnostics, JoinKeyFuzzySuggest, JoinPrepareProgress, JoinPrepareResult,
     JoinPrepareStatus, JoinTupleReport, KeyMapDirtyBaseline, KeyMapDirtyDelta,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
-    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingPlan, MatchingRetrieveResult,
-    PARALLEL_LLM_REQUESTS, PreviewResult, RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
+    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingJoinAcquisition, MatchingJoinScope,
+    MatchingPlan, MatchingRetrieveResult, PARALLEL_LLM_REQUESTS, PreviewResult,
+    RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
 };
 use std::path::Path;
 use ts_rs::TS;
@@ -89,6 +93,13 @@ fn main() {
     JoinPrepareStatus::export_all_to(&out).expect("export JoinPrepareStatus");
     JoinPrepareProgress::export_all_to(&out).expect("export JoinPrepareProgress");
     JoinDiagnostics::export_all_to(&out).expect("export JoinDiagnostics");
+    MatchingJoinSnapshot::export_all_to(&out).expect("export MatchingJoinSnapshot");
+    MatchingAcquireJoinArgs::export_all_to(&out).expect("export MatchingAcquireJoinArgs");
+    MatchingJoinVerified::export_all_to(&out).expect("export MatchingJoinVerified");
+    MatchingJoinLookupResult::export_all_to(&out).expect("export MatchingJoinLookupResult");
+    MatchingLookupPage::export_all_to(&out).expect("export MatchingLookupPage");
+    MatchingJoinAcquisition::export_all_to(&out).expect("export MatchingJoinAcquisition");
+    MatchingJoinScope::export_all_to(&out).expect("export MatchingJoinScope");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

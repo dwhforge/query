@@ -256,9 +256,9 @@ export async function runAdvancedMatching(
   const { runId, evidenceRevision } = advancedRunIdentity(session);
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
-    projectFile: ctx.execution.projectFile, projectUid: ctx.execution.projectUid,
+    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
     references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
-    executionEngine: ctx.execution.executionEngine,
+    executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b!.hostQueryId, joinIndex: b!.joinStepIndex, sessionId: session.id,
     runId, evidenceRevision,
     plan: advancedPlanToWire(plan, ctx.targetRef),
@@ -295,7 +295,12 @@ export async function lookupAdvancedMatching(session: MatchingTabSession, propos
   if (!run || !b || !proposal || session.commitLifecycle || !ctx.isContextCurrent(session)) throw new Error("Lookup requires a current unlocked Advanced run.");
   const revision = advancedReviewRevision(session);
   const snapshot = run.snapshot;
-  const result = await ctx.lookup({ ...ctx.execution, queryId: b.hostQueryId, joinIndex: b.joinStepIndex,
+  const result = await ctx.lookup({
+    workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
+    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
+    references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
+    executionEngine: ctx.execution.executionEngine ?? undefined,
+    queryId: b.hostQueryId, joinIndex: b.joinStepIndex,
     sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision, plan: snapshot.plan,
     mode: snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial", scope: snapshot.acquisition.scope,
     allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
@@ -449,9 +454,9 @@ export async function commitAdvancedMatching(
   const snapshotMode: "trial" | "mass" = snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial";
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
-    projectFile: ctx.execution.projectFile, projectUid: ctx.execution.projectUid,
+    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
     references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
-    executionEngine: ctx.execution.executionEngine,
+    executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b.hostQueryId, joinIndex: b.joinStepIndex, sessionId: session.id,
     runId: snapshot.runId, evidenceRevision: snapshot.evidenceRevision,
     plan: snapshot.plan,

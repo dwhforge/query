@@ -64,7 +64,7 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
   - [x] Z3a — `MatchingCapsDto` + `MATCHING_CAPS` constants; `KeyMapReadResult` → generated DTO; no parallel TS caps
   - [x] Z3b — MatchingPlan + MatchingRetrieveResult (+ nested wire types); DatasetMatchingPlan aliases MatchingPlan
   - [x] Z3c — Fuzzy + JoinTuple + Suggest (+ PreviewResult/ColumnMetadata)
-  - [ ] Z3d — Advanced acquire/verify/lookup (structify residual `json!`)
+  - [x] Z3d — Advanced acquire/verify/lookup (structify verify/lookup results; export snapshot/args)
   - [ ] Z3e — Dataset matching
   - [x] Z3f — Join prepare/diagnostics DTOs (helpers retained in joinHost.ts)
   - [ ] Z3g — explain/near-miss/blame

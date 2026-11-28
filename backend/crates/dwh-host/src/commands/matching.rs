@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
 /// Narrow live JOIN RPC. All execution context is typed, like join_fuzzy.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingAcquireJoinArgs {
     pub workspace: dwh_pipeline::Workspace,
@@ -25,65 +25,77 @@ pub struct MatchingAcquireJoinArgs {
     #[serde(default)]
     pub sources: Vec<dwh_pipeline::SourceDef>,
     #[serde(default)]
+    #[ts(optional)]
     pub project_file: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub project_uid: Option<String>,
     #[serde(default)]
     pub references: Vec<dwh_pipeline::ProjectReference>,
     #[serde(default)]
     pub connection_bindings: Vec<dwh_pipeline::ConnectionBinding>,
     #[serde(default)]
+    #[ts(optional)]
     pub execution_engine: Option<dwh_pipeline::WarehouseDialect>,
     pub query_id: String,
+    #[ts(type = "number")]
     pub join_index: usize,
     pub session_id: String,
     pub run_id: String,
+    #[ts(type = "number")]
     pub evidence_revision: u64,
     pub plan: MatchingPlan,
     pub mode: dwh_engine::MatchingRunMode,
     pub scope: dwh_engine::MatchingJoinScope,
     #[serde(default)]
+    #[ts(optional)]
     pub source_parts: Option<Vec<String>>,
     #[serde(default)]
     pub allow_expand: bool,
     #[serde(default = "live_llm_budget")]
     pub llm_budget_remaining: u32,
     #[serde(default)]
+    #[ts(optional)]
     pub verification: Option<MatchingJoinVerification>,
     #[serde(default)]
+    #[ts(optional)]
     pub lookup: Option<MatchingJoinLookup>,
 }
 
 fn live_llm_budget() -> u32 { MAX_LLM_CALLS_PER_RUN as u32 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinSnapshot {
     pub session_id: String,
     pub run_id: String,
+    #[ts(type = "number")]
     pub evidence_revision: u64,
     pub plan: MatchingPlan,
     pub acquisition: dwh_engine::MatchingJoinAcquisition,
     pub retrieval: dwh_engine::MatchingRetrieveResult,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinVerification {
+    #[ts(type = "number")]
     pub expected_semantic_revision: u64,
     pub expected_snapshot: MatchingJoinSnapshot,
     pub decisions: Vec<MatchingJoinVerifyDecision>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinVerifyDecision {
     #[serde(default)]
+    #[ts(optional)]
     pub manual_lookup: Option<MatchingLookupPage>,
     pub candidate_id: String,
     pub source_parts: Vec<String>,
     pub output_values: Vec<String>,
     pub run_id: String,
+    #[ts(type = "number")]
     pub evidence_revision: u64,
 }
 
@@ -110,7 +122,7 @@ pub fn matching_acquire_join(
 /// Reacquisition + contextual reranking validates actual current selected evidence.
 pub fn matching_verify_join_candidates(
     fresh: MatchingJoinSnapshot, verification: MatchingJoinVerification,
-) -> Result<Value, RpcError> {
+) -> Result<MatchingJoinVerified, RpcError> {
     let stale = || RpcError::from(HostError::validation("Stale, forged or changed Advanced evidence; refresh and review again"));
     if verification.decisions.is_empty() { return Err(stale()); }
     validate_join_snapshot(&fresh, &verification.expected_snapshot, verification.expected_semantic_revision)?;
@@ -122,8 +134,8 @@ pub fn matching_verify_join_candidates(
         let target = fresh.acquisition.target_rows.iter().find(|r| r.target_id == candidate.target_id).ok_or_else(stale)?;
         let proposal = fresh.retrieval.proposals.iter().find(|p| p.map_key == source.map_key).ok_or_else(stale)?;
         let scored = if let Some(page) = &decision.manual_lookup {
-            matching_lookup_page(&fresh, &decision.source_parts, page)?["candidates"]
-                .as_array().ok_or_else(stale)?.iter().any(|c| c["candidateId"] == decision.candidate_id)
+            matching_lookup_page(&fresh, &decision.source_parts, page)?
+                .candidates.iter().any(|c| c.candidate_id == decision.candidate_id)
         } else {
             fresh.retrieval.candidate_scores_by_proposal.get(&proposal.proposal_id)
                 .map_or(false, |scores| scores.iter().any(|s| s.candidate_id == candidate.candidate_id))
@@ -134,26 +146,87 @@ pub fn matching_verify_join_candidates(
             || source.map_key.iter().chain(target.output_values.iter()).any(|s| s.trim().is_empty()) {
             return Err(stale());
         }
-        materialized.push(serde_json::json!({"sourceParts": source.map_key,
-            "outputValues": target.output_values, "candidateId": candidate.candidate_id}));
+        materialized.push(MatchingJoinMaterialized {
+            source_parts: source.map_key.clone(),
+            output_values: target.output_values.clone(),
+            candidate_id: candidate.candidate_id.clone(),
+        });
     }
-    Ok(serde_json::json!({"sessionId": fresh.session_id, "runId": fresh.run_id,
-        "evidenceRevision": fresh.evidence_revision, "materialized": materialized}))
+    Ok(MatchingJoinVerified {
+        session_id: fresh.session_id,
+        run_id: fresh.run_id,
+        evidence_revision: fresh.evidence_revision,
+        materialized,
+    })
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingLookupPage {
     pub text: String,
+    #[ts(type = "number")]
     pub offset: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinLookup {
     pub expected_snapshot: MatchingJoinSnapshot,
     pub source_parts: Vec<String>,
     pub page: MatchingLookupPage,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingJoinMaterialized {
+    pub source_parts: Vec<String>,
+    pub output_values: Vec<String>,
+    pub candidate_id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingJoinVerified {
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub materialized: Vec<MatchingJoinMaterialized>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingJoinLookupCandidate {
+    pub candidate_id: String,
+    pub target_id: String,
+    pub output_values: Vec<String>,
+    pub identity_parts: Vec<String>,
+    #[ts(type = "Record<string, string>")]
+    pub fields: std::collections::HashMap<String, String>,
+    pub occurrences: u32,
+    #[ts(type = "number | null")]
+    pub score: Option<f64>,
+    pub field_scores: Vec<Option<f64>>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingJoinLookupResult {
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub source_parts: Vec<String>,
+    pub page: MatchingLookupPage,
+    #[ts(type = "number")]
+    pub total: usize,
+    #[ts(type = "number")]
+    pub page_size: usize,
+    #[ts(type = "number")]
+    pub universe_count: usize,
+    #[ts(type = "number")]
+    pub universe_cap: usize,
+    pub candidates: Vec<MatchingJoinLookupCandidate>,
 }
 
 fn validate_join_snapshot(fresh: &MatchingJoinSnapshot, expected: &MatchingJoinSnapshot, semantic_revision: u64) -> Result<(), RpcError> {
@@ -180,7 +253,7 @@ fn validate_join_snapshot(fresh: &MatchingJoinSnapshot, expected: &MatchingJoinS
     Ok(())
 }
 
-fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], page: &MatchingLookupPage) -> Result<Value, RpcError> {
+fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], page: &MatchingLookupPage) -> Result<MatchingJoinLookupResult, RpcError> {
     if page.text.chars().count() > 200 || page.offset > LOCAL_TARGET_UNIVERSE_ROWS || page.offset % 20 != 0 {
         return Err(HostError::validation("Lookup text/page exceeds bounded search limits").into());
     }
@@ -194,21 +267,36 @@ fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], p
         let score = dwh_engine::matching_pair_evidence(&fresh.plan, source, &target)
             .map_err(|e| HostError::validation(e))?;
         if let Some(score) = score {
-            rows.push(serde_json::json!({"candidateId": score.candidate_id, "targetId": t.target_id,
-                "outputValues": t.output_values, "identityParts": t.identity_values, "fields": t.fields,
-                "occurrences": t.occurrences, "score": score.score, "fieldScores": score.field_scores}));
+            rows.push(MatchingJoinLookupCandidate {
+                candidate_id: score.candidate_id,
+                target_id: t.target_id.clone(),
+                output_values: t.output_values.clone(),
+                identity_parts: t.identity_values.clone(),
+                fields: t.fields.clone(),
+                occurrences: t.occurrences,
+                score: score.score,
+                field_scores: score.field_scores,
+            });
         }
     }
-    rows.sort_by(|a,b| a["candidateId"].as_str().cmp(&b["candidateId"].as_str()));
+    rows.sort_by(|a, b| a.candidate_id.cmp(&b.candidate_id));
     let total = rows.len();
-    let rows: Vec<_> = rows.into_iter().skip(page.offset).take(20).collect();
-    Ok(serde_json::json!({"sessionId": fresh.session_id, "runId": fresh.run_id,
-        "evidenceRevision": fresh.evidence_revision, "sourceParts": source_parts,
-        "page": page, "total": total, "pageSize": 20, "universeCount": fresh.acquisition.target_rows.len(),
-        "universeCap": fresh.acquisition.target_row_cap, "candidates": rows}))
+    let candidates: Vec<_> = rows.into_iter().skip(page.offset).take(20).collect();
+    Ok(MatchingJoinLookupResult {
+        session_id: fresh.session_id.clone(),
+        run_id: fresh.run_id.clone(),
+        evidence_revision: fresh.evidence_revision,
+        source_parts: source_parts.to_vec(),
+        page: page.clone(),
+        total,
+        page_size: 20,
+        universe_count: fresh.acquisition.target_rows.len(),
+        universe_cap: fresh.acquisition.target_row_cap,
+        candidates,
+    })
 }
 
-pub fn matching_lookup_join_candidates(fresh: MatchingJoinSnapshot, lookup: MatchingJoinLookup) -> Result<Value, RpcError> {
+pub fn matching_lookup_join_candidates(fresh: MatchingJoinSnapshot, lookup: MatchingJoinLookup) -> Result<MatchingJoinLookupResult, RpcError> {
     validate_join_snapshot(&fresh, &lookup.expected_snapshot, lookup.expected_snapshot.plan.semantic_revision)?;
     matching_lookup_page(&fresh, &lookup.source_parts, &lookup.page)
 }

@@ -28,23 +28,11 @@ export type KeyMapSaveResult = {
   contentHash?: string;
 };
 
-export type MatchingLookupPage = { text: string; offset: number };
-
-export type MatchingJoinVerifyDecision = {
-  manualLookup?: MatchingLookupPage;
-  candidateId: string;
-  sourceParts: string[];
-  outputValues: string[];
-  runId: string;
-  evidenceRevision: number;
-};
-
-export type MatchingJoinVerified = {
-  sessionId: string;
-  runId: string;
-  evidenceRevision: number;
-  materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[];
-};
+export type {
+  MatchingLookupPage,
+  MatchingJoinVerifyDecision,
+  MatchingJoinVerified,
+} from "@dwhforge/contracts";
 
 export type DatasetApprovedMappingPage = {
   rows: { mapKey: string; outputs: string; targetIdentity: string }[];

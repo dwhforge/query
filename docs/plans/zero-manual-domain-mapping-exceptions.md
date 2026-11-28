@@ -87,7 +87,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Drift risk; dual edit on field add |
 | Recommendation | **GENERATE** |
 | Acceptance | Contracts freshness; TS imports generated types; no hostTypes duplicate |
-| Z3 status | **PARTIAL** — Z3a–c: caps, plan/retrieve, fuzzy/JoinTuple/Suggest generated and consumed via `hostTypes` re-exports. Remaining: acquire/verify/lookup structify, dataset matching (see tasks Z3) |
+| Z3 status | **PARTIAL** — Z3a–d: caps, plan/retrieve, fuzzy/JoinTuple, Advanced acquire/verify/lookup generated. Remaining: dataset matching (see tasks Z3) |
 
 ### X-006 — Join diagnostics / prepare / explain
 

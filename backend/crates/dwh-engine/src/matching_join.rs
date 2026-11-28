@@ -10,28 +10,31 @@ use dwh_pipeline::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingJoinScope {
     Unmatched,
     All,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingJoinTarget {
     pub target_id: String,
     pub identity_values: Vec<String>,
+    #[ts(type = "Record<string, string>")]
     pub fields: HashMap<String, String>,
     pub output_values: Vec<String>,
     pub occurrences: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingJoinAcquisition {
     pub query_id: String,
+    #[ts(type = "number")]
     pub join_index: usize,
     pub right_query_id: String,
     pub scope: MatchingJoinScope,
@@ -39,8 +42,11 @@ pub struct MatchingJoinAcquisition {
     pub target_fields: Vec<String>,
     pub source_rows: Vec<MatchingSourceRow>,
     pub target_rows: Vec<MatchingJoinTarget>,
+    #[ts(type = "number")]
     pub source_key_cap: usize,
+    #[ts(type = "number")]
     pub target_row_cap: usize,
+    #[ts(type = "number")]
     pub target_occurrences: usize,
     // Success means the complete explicitly requested scope fits; excess is refused.
     pub complete: bool,

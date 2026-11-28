@@ -2395,13 +2395,14 @@ impl HostState {
                     a.project_file.as_deref(), a.project_uid.as_deref(), &a.references,
                     &a.connection_bindings, a.execution_engine)?;
                 let fresh = commands::matching::matching_acquire_join(&db, &a, &ws, &sources)?;
-                if let Some(l) = lookup {
-                    commands::matching::matching_lookup_join_candidates(fresh, l)
+                let typed = if let Some(l) = lookup {
+                    serde_json::to_value(commands::matching::matching_lookup_join_candidates(fresh, l)?)
                 } else if let Some(v) = verification {
-                    commands::matching::matching_verify_join_candidates(fresh, v)
+                    serde_json::to_value(commands::matching::matching_verify_join_candidates(fresh, v)?)
                 } else {
-                    serde_json::to_value(fresh).map_err(|e| RpcError::from(e.to_string()))
-                }
+                    serde_json::to_value(fresh)
+                };
+                typed.map_err(|e| RpcError::from(e.to_string()))
             }
             "join_key_fuzzy_suggest" | "matching_verify_join_tuples" => {
                 let a: JoinDiagArgs = serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;

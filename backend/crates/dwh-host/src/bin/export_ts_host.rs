@@ -45,6 +45,10 @@ fn main() {
     let mut index = String::from(
         "/* eslint-disable */\n/**\n * Generated from Rust via `scripts/export-ts-types.sh` (ADR-0029 / ADR-0056).\n * Do not edit by hand — regenerate instead.\n */\n",
     );
+    // Rust-owned constants / Serde default fixtures (written by export-ts).
+    if out.join("constants.ts").is_file() {
+        index.push_str("export {\n  PROJECT_FORMAT_VERSION,\n  DEFAULT_FROM_COLUMN,\n  DEFAULT_FILE_PATH_KIND,\n  DEFAULT_EXECUTION_ENGINE,\n  DEFAULT_QUERY_EXECUTION,\n  DEFAULT_MATERIALIZATION,\n  DEFAULT_DBT_TARGET,\n  DEFAULT_DERIVE_MODE,\n  DEFAULT_KEY_MAP_STORAGE,\n  DEFAULT_DESTINATION,\n  DEFAULT_S3_PARAMS,\n  DEFAULT_KEY_MAP_SKELETON,\n} from \"./constants\";\n");
+    }
     for name in &names {
         index.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));
     }

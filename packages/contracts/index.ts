@@ -3,6 +3,20 @@
  * Generated from Rust via `scripts/export-ts-types.sh` (ADR-0029 / ADR-0056).
  * Do not edit by hand — regenerate instead.
  */
+export {
+  PROJECT_FORMAT_VERSION,
+  DEFAULT_FROM_COLUMN,
+  DEFAULT_FILE_PATH_KIND,
+  DEFAULT_EXECUTION_ENGINE,
+  DEFAULT_QUERY_EXECUTION,
+  DEFAULT_MATERIALIZATION,
+  DEFAULT_DBT_TARGET,
+  DEFAULT_DERIVE_MODE,
+  DEFAULT_KEY_MAP_STORAGE,
+  DEFAULT_DESTINATION,
+  DEFAULT_S3_PARAMS,
+  DEFAULT_KEY_MAP_SKELETON,
+} from "./constants";
 export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
 export type { BindingStatus } from "./BindingStatus";
 export type { CanvasLayout } from "./CanvasLayout";

@@ -6,4 +6,4 @@ export type QueryDef = { id: string, name: string, steps: Array<TransformationSt
 /**
  * Preview engine for this node only (ADR-0014). Default `local` (DuckDB).
  */
-execution: QueryExecution, };
+execution?: QueryExecution, };

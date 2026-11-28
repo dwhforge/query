@@ -6,8 +6,8 @@ export type SourceDef = { id: string, name: string, kind: SourceKind, path?: str
 /**
  * Absolute vs project-relative when `path` is a file ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
  */
-path_kind: FilePathKind, connection_id?: string | null, connection_string?: string | null, schema?: string | null, table_name?: string | null, 
+path_kind?: FilePathKind, connection_id?: string | null, connection_string?: string | null, schema?: string | null, table_name?: string | null, 
 /**
  * Hive-style `key=value` partition folders → columns (Parquet sources only).
  */
-hive_partitioning: boolean, };
+hive_partitioning?: boolean, };

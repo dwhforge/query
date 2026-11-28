@@ -34,6 +34,7 @@ pub struct SourceDef {
     pub path: Option<String>,
     /// Absolute vs project-relative when `path` is a file ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
     #[serde(default)]
+    #[ts(as = "Option<crate::file_path::FilePathKind>", optional)]
     pub path_kind: crate::file_path::FilePathKind,
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -49,6 +50,7 @@ pub struct SourceDef {
     pub table_name: Option<String>,
     /// Hive-style `key=value` partition folders → columns (Parquet sources only).
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     pub hive_partitioning: bool,
 }
 

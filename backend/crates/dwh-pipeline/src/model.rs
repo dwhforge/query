@@ -200,11 +200,13 @@ pub enum TransformationStep {
         path: String,
         /// Absolute vs project-relative ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
         #[serde(default)]
+        #[ts(as = "Option<crate::file_path::FilePathKind>", optional)]
         path_kind: crate::file_path::FilePathKind,
     },
     LoadParquet {
         path: String,
         #[serde(default)]
+        #[ts(as = "Option<crate::file_path::FilePathKind>", optional)]
         path_kind: crate::file_path::FilePathKind,
         /// Project Connection id (`s3`) for remote paths — ADR-0012.
         #[serde(default)]
@@ -218,6 +220,7 @@ pub enum TransformationStep {
         connection_id: Option<String>,
         /// Legacy / resolved DSN (filled when connection_id absent).
         #[serde(default)]
+        #[ts(as = "Option<String>", optional)]
         connection_string: String,
         #[serde(default = "default_pg_schema")]
         schema: String,
@@ -234,8 +237,10 @@ pub enum TransformationStep {
         connection_id: Option<String>,
         /// Path to `.duckdb` when connection_id absent ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
         #[serde(default)]
+        #[ts(as = "Option<String>", optional)]
         path: String,
         #[serde(default)]
+        #[ts(as = "Option<crate::file_path::FilePathKind>", optional)]
         path_kind: crate::file_path::FilePathKind,
         #[serde(default = "default_pg_schema")]
         schema: String,
@@ -1119,6 +1124,7 @@ pub struct QueryDef {
     pub steps: Vec<TransformationStep>,
     /// Preview engine for this node only (ADR-0014). Default `local` (DuckDB).
     #[serde(default)]
+    #[ts(as = "Option<QueryExecution>", optional)]
     pub execution: QueryExecution,
 }
 

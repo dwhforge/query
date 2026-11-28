@@ -16,7 +16,7 @@ export type TransformationStep = { "type": "LoadCsv", "payload": { path: string,
 /**
  * Absolute vs project-relative ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
  */
-path_kind: FilePathKind, } } | { "type": "LoadParquet", "payload": { path: string, path_kind: FilePathKind, 
+path_kind?: FilePathKind, } } | { "type": "LoadParquet", "payload": { path: string, path_kind?: FilePathKind, 
 /**
  * Project Connection id (`s3`) for remote paths — ADR-0012.
  */
@@ -28,7 +28,7 @@ connection_id?: string | null,
 /**
  * Legacy / resolved DSN (filled when connection_id absent).
  */
-connection_string: string, schema: string, table_name: string, 
+connection_string?: string, schema: string, table_name: string, 
 /**
  * dbt `source()` name when it must differ from `schema` (external projects).
  */
@@ -36,7 +36,7 @@ source_alias?: string, } } | { "type": "LoadDuckdb", "payload": { connection_id?
 /**
  * Path to `.duckdb` when connection_id absent ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
  */
-path: string, path_kind: FilePathKind, schema: string, table_name: string, 
+path?: string, path_kind?: FilePathKind, schema: string, table_name: string, 
 /**
  * dbt `source()` name when it must differ from `schema` (external projects).
  */

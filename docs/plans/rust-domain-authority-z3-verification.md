@@ -1,7 +1,7 @@
 # ADR-0056 Z3 verification
 
 **Base reviewed:** `d5159745ef41a449a85e7f050a371e4955ba10a0`  
-**Implementation tip:** recorded after commit on `feature/moving_to_rust` (Z3e–g + model/transform analysis)
+**Implementation:** `9f2f1b2ec9c4685ec2135a87e1ea10f635b2d442` (Z3e–g + model/transform analysis)
 
 ## Scope delivered
 

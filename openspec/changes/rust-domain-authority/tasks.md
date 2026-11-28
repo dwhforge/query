@@ -61,6 +61,13 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter — [report](../../../docs/plans/rust-domain-authority-z1-report.md)
 - [x] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs; bridge consumes generated Scan/Diagnose/Commit args; ScanHit composes PgRelationSnapshot via flatten — [report](../../../docs/plans/rust-domain-authority-z1-z2-verification.md)
 - [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
+  - [x] Z3a — `MatchingCapsDto` + `MATCHING_CAPS` constants; `KeyMapReadResult` → generated DTO; no parallel TS caps
+  - [ ] Z3b — MatchingPlan + retrieve/accept/commit DTOs
+  - [ ] Z3c — Fuzzy + JoinTuple + Suggest
+  - [ ] Z3d — Advanced acquire/verify/lookup (structify residual `json!`)
+  - [ ] Z3e — Dataset matching
+  - [ ] Z3f–h — Join prepare/diagnostics, explain/near-miss, PreviewResult
+  - [ ] Command registry: keep string dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry)
 - [ ] **Z4** Annotation polish + identity allocation decision
 
 ## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)

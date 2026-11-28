@@ -114,11 +114,8 @@ export type DatasetMatchingPlan = {
   uiRevision: number;
 };
 
-export type KeyMapReadResult = {
-  entries: import("../models/pipeline").KeyMapEntry[];
-  content_hash: string;
-  total_count?: number | null;
-};
+/** Generated Host read_key_map result (ADR-0056 Z3). */
+export type { KeyMapReadResultDto as KeyMapReadResult } from "@dwhforge/contracts";
 
 /** Structured outcome of Save (local AST always written; external sync varies). */
 export type KeyMapSaveResult = {

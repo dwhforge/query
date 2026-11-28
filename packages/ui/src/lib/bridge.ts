@@ -1264,20 +1264,12 @@ export function keyMapFuzzySuggest(
   });
 }
 
-/** ADR-0044 Matching caps — prefer over hardcoding; SoT in dwh-engine matching/caps.rs */
-export type MatchingCaps = {
-  trialUniqueKeys: number;
-  massRunUniqueKeys: number;
-  retrievalShortlistPerKey: number;
-  llmCandidatesPerKey: number;
-  localTargetUniverseRows: number;
-  parallelLlmRequests: number;
-  llmRetriesPerRequest: number;
-  maxLlmCallsPerRun: number;
-};
+/** ADR-0044 / ADR-0056 Z3 — generated MatchingCapsDto. */
+export type { MatchingCapsDto as MatchingCaps } from "@dwhforge/contracts";
+import type { MatchingCapsDto } from "@dwhforge/contracts";
 
-export function matchingCaps(): Promise<MatchingCaps> {
-  return invoke<MatchingCaps>("matching_caps", {});
+export function matchingCaps(): Promise<MatchingCapsDto> {
+  return invoke<MatchingCapsDto>("matching_caps", {});
 }
 
 /** ADR-0051: re-exported from Application (ADR-0055). */

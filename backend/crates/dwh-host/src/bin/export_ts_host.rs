@@ -3,13 +3,54 @@
 use std::path::PathBuf;
 
 use dwh_host::commands::keymap::{KeyMapReadResultDto, KeyMapWhArgs, KeyMapWriteResultDto};
+use dwh_host::commands::matching::MatchingCapsDto;
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
 };
 use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
 use dwh_host::error::HostError;
-use dwh_engine::{KeyMapDirtyBaseline, KeyMapDirtyDelta};
+use dwh_engine::{
+    KeyMapDirtyBaseline, KeyMapDirtyDelta, LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST,
+    LOCAL_TARGET_UNIVERSE_ROWS, MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS,
+    RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
+};
+use std::path::Path;
 use ts_rs::TS;
+
+/// Append Rust matching caps into `constants.ts` (written earlier by export-ts).
+fn append_matching_caps_constants(out: &Path) {
+    let path = out.join("constants.ts");
+    let existing = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        String::from("/* eslint-disable */\n/** Generated constants — do not edit. */\n")
+    });
+    if existing.contains("MATCHING_CAPS") {
+        return;
+    }
+    let block = format!(
+        r#"
+/** ADR-0044 Matching run caps — SoT in dwh-engine matching/caps.rs (ADR-0056 Z3). */
+export const MATCHING_CAPS = {{
+  trialUniqueKeys: {trial},
+  massRunUniqueKeys: {mass},
+  retrievalShortlistPerKey: {shortlist},
+  llmCandidatesPerKey: {llm_cand},
+  localTargetUniverseRows: {universe},
+  parallelLlmRequests: {parallel},
+  llmRetriesPerRequest: {retries},
+  maxLlmCallsPerRun: {max_llm},
+}} as const;
+"#,
+        trial = TRIAL_UNIQUE_KEYS,
+        mass = MASS_RUN_UNIQUE_KEYS,
+        shortlist = RETRIEVAL_SHORTLIST_PER_KEY,
+        llm_cand = LLM_CANDIDATES_PER_KEY,
+        universe = LOCAL_TARGET_UNIVERSE_ROWS,
+        parallel = PARALLEL_LLM_REQUESTS,
+        retries = LLM_RETRIES_PER_REQUEST,
+        max_llm = MAX_LLM_CALLS_PER_RUN,
+    );
+    std::fs::write(&path, existing + &block).expect("append MATCHING_CAPS");
+}
 
 fn main() {
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../packages/contracts");
@@ -31,6 +72,10 @@ fn main() {
     PgImportCommitArgs::export_all_to(&out).expect("export PgImportCommitArgs");
     PgImportDiagnoseArgs::export_all_to(&out).expect("export PgImportDiagnoseArgs");
     PgImportScanHit::export_all_to(&out).expect("export PgImportScanHit");
+
+    // ADR-0056 Z3: Matching Host DTOs (caps first; remaining slices follow).
+    MatchingCapsDto::export_all_to(&out).expect("export MatchingCapsDto");
+    append_matching_caps_constants(&out);
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)
@@ -56,7 +101,7 @@ fn main() {
     );
     // Rust-owned constants / Serde default fixtures (written by export-ts).
     if out.join("constants.ts").is_file() {
-        index.push_str("export {\n  PROJECT_FORMAT_VERSION,\n  DEFAULT_FROM_COLUMN,\n  DEFAULT_FILE_PATH_KIND,\n  DEFAULT_EXECUTION_ENGINE,\n  DEFAULT_QUERY_EXECUTION,\n  DEFAULT_MATERIALIZATION,\n  DEFAULT_DBT_TARGET,\n  DEFAULT_DERIVE_MODE,\n  DEFAULT_KEY_MAP_STORAGE,\n  DEFAULT_DESTINATION,\n  DEFAULT_S3_PARAMS,\n  DEFAULT_KEY_MAP_SKELETON,\n} from \"./constants\";\n");
+        index.push_str("export {\n  PROJECT_FORMAT_VERSION,\n  DEFAULT_FROM_COLUMN,\n  DEFAULT_FILE_PATH_KIND,\n  DEFAULT_EXECUTION_ENGINE,\n  DEFAULT_QUERY_EXECUTION,\n  DEFAULT_MATERIALIZATION,\n  DEFAULT_DBT_TARGET,\n  DEFAULT_DERIVE_MODE,\n  DEFAULT_KEY_MAP_STORAGE,\n  DEFAULT_DESTINATION,\n  DEFAULT_S3_PARAMS,\n  DEFAULT_KEY_MAP_SKELETON,\n  MATCHING_CAPS,\n} from \"./constants\";\n");
     }
     for name in &names {
         index.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));

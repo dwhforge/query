@@ -16,3 +16,15 @@ export const DEFAULT_DESTINATION = {"kind":"duckdb","duckdb_path":"local.duckdb"
 export const DEFAULT_S3_PARAMS = {"provider":"config","region":"us-east-1","endpoint":null,"access_key_id":null,"secret_access_key":null,"session_token":null,"url_style":"path","use_ssl":true,"verify_ssl":true} as const;
 /** Rust `KeyMapDef::new("", "")` skeleton (empty id/name — overlay before use). */
 export const DEFAULT_KEY_MAP_SKELETON = {"id":"","name":"","entries":[],"storage":{"kind":"seed"},"from_column":"from","to_column":"to","output_columns":["to"]} as const;
+
+/** ADR-0044 Matching run caps — SoT in dwh-engine matching/caps.rs (ADR-0056 Z3). */
+export const MATCHING_CAPS = {
+  trialUniqueKeys: 20,
+  massRunUniqueKeys: 200,
+  retrievalShortlistPerKey: 40,
+  llmCandidatesPerKey: 10,
+  localTargetUniverseRows: 10000,
+  parallelLlmRequests: 2,
+  llmRetriesPerRequest: 1,
+  maxLlmCallsPerRun: 220,
+} as const;

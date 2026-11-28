@@ -16,6 +16,7 @@ export {
   DEFAULT_DESTINATION,
   DEFAULT_S3_PARAMS,
   DEFAULT_KEY_MAP_SKELETON,
+  MATCHING_CAPS,
 } from "./constants";
 export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
 export type { BindingStatus } from "./BindingStatus";
@@ -62,6 +63,7 @@ export type { MappingCheck } from "./MappingCheck";
 export type { MappingCheckProjection } from "./MappingCheckProjection";
 export type { MappingDecision } from "./MappingDecision";
 export type { MappingKeyDiagnosis } from "./MappingKeyDiagnosis";
+export type { MatchingCapsDto } from "./MatchingCapsDto";
 export type { Materialization } from "./Materialization";
 export type { NormalizeOp } from "./NormalizeOp";
 export type { ObjectKind } from "./ObjectKind";

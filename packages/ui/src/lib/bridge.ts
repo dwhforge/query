@@ -84,10 +84,23 @@ export function setBridgeHostClient(client: HostClient | null): void {
   bridgeHostClient = client;
 }
 
+/**
+ * HostClient that always returns decoded payloads (ADR-0056).
+ * Explicit clients are assumed decoded; Electron platform still resolves
+ * ADR-0029 envelopes — unwrap once here before Application/bridge callers.
+ */
 function activeHostClient(): HostClient {
   if (bridgeHostClient) return bridgeHostClient;
   const platform = getHostPlatform();
-  return { invoke: (command, args) => platform.invoke(command, args) };
+  return {
+    async invoke<T>(
+      command: string,
+      args?: Record<string, unknown>,
+    ): Promise<T> {
+      const reply = await platform.invoke(command, args);
+      return unpackInvokeReply<T>(reply as InvokeReply<T> | T);
+    },
+  };
 }
 import type { KeyMapWhArgs } from "../types/generated/KeyMapWhArgs";
 import type { LoadProjectArgs } from "../types/generated/LoadProjectArgs";
@@ -231,11 +244,7 @@ function bridge() {
   return getHostPlatform();
 }
 
-function platformOrClientInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<InvokeReply<T> | T> {
-  return activeHostClient().invoke<InvokeReply<T> | T>(cmd, args);
-}
-
-/** IPC → dwh-host JSON-RPC (ADR-0029: structured HostError via ok:false envelope). */
+/** IPC → dwh-host via decoded HostClient (ADR-0056); e2e holds stay UI-only. */
 async function invoke<T>(
   cmd: string,
   args?: Record<string, unknown>,
@@ -252,7 +261,7 @@ async function invoke<T>(
     await previewHold?.pending;
   }
   try {
-    const reply = await platformOrClientInvoke<T>(cmd, args);
+    const decoded = await activeHostClient().invoke<T>(cmd, args);
     if (joinHold) {
       // Hold a real host response, not the host lane itself.
       joinHold.start();
@@ -260,7 +269,7 @@ async function invoke<T>(
       if (joinHold.error) throw new Error(joinHold.error);
       if ("result" in joinHold) return joinHold.result as T;
     }
-    return unpackInvokeReply(reply);
+    return decoded;
   } catch (e: unknown) {
     throw normalizeHostReject(e);
   } finally {
@@ -745,7 +754,7 @@ export function writeKeyMap(
   importRegistry?: import("./pgImport").PgImportRegistry | null,
 ): Promise<KeyMapWriteResult> {
   const args = {
-    keyMap,
+    keyMap: keyMap as KeyMapWhArgs["keyMap"], // Application model → Rust wire (ADR-0056 boundary cast)
     connectionString,
     expectedContentHash: expectedContentHash ?? undefined,
     delta: delta
@@ -756,7 +765,7 @@ export function writeKeyMap(
           baselines: delta.baselines ?? [],
         }
       : undefined,
-    importRegistry: importRegistry ?? undefined,
+    importRegistry: (importRegistry ?? undefined) as KeyMapWhArgs["importRegistry"],
   } satisfies KeyMapWhArgs;
   return invoke("write_key_map", args as Record<string, unknown>);
 }
@@ -776,7 +785,7 @@ export function readKeyMap(
   },
 ): Promise<KeyMapReadResult> {
   const args = {
-    keyMap,
+    keyMap: keyMap as KeyMapWhArgs["keyMap"], // Application model → Rust wire (ADR-0056 boundary cast)
     connectionString,
     limit: opts?.limit,
     offset: opts?.offset,
@@ -996,7 +1005,11 @@ export function commitPgImport(args: {
 }
 
 export function saveProject(path: string, project: Project): Promise<Project> {
-  const args = { path, project } satisfies SaveProjectArgs;
+  const args = {
+    path,
+    // Application model → Rust wire (ADR-0056 boundary cast; Rust validates on save).
+    project: project as SaveProjectArgs["project"],
+  } satisfies SaveProjectArgs;
   return invoke<Project>("save_project", args as Record<string, unknown>);
 }
 

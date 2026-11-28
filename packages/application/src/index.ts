@@ -40,6 +40,7 @@ export { createInvoker, type Invoker } from "./rpc/createInvoker";
 export {
   HostRpcError,
   unpackInvokeReply,
+  isTransportEnvelope,
   normalizeHostReject,
   isHostRpcError,
   isHostCancelled,

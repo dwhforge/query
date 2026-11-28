@@ -29,3 +29,10 @@ Both implementations:
 
 Extract a shared framing helper or switch Electron main to `HostProcess` behind
 an explicit option once portable + e2e gates are green on `feature/application-sdk`.
+
+## ADR-0056 Phase 0 note
+
+Renderer/Application now assume **decoded** HostClient payloads. Electron main
+still resolves ADR-0029 envelopes to the renderer; `packages/ui` `activeHostClient`
+unwraps once. CLI/`HostProcess` already returns decoded results. Unifying main
+onto Node Adapter remains deferred (portable/e2e debt).

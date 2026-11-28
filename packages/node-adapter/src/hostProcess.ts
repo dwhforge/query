@@ -1,6 +1,12 @@
 /**
- * Rust Host child-process lifecycle + framed JSON RPC (ADR-0055).
+ * Rust Host child-process lifecycle + framed JSON RPC (ADR-0055 / ADR-0056).
  * No business workflows. Single-owner; start() is not re-entrant.
+ *
+ * `call` / successful replies return **decoded application payloads** (the
+ * Host frame `result`). Transport envelopes are unwrapped here; failures
+ * reject with `HostTransportError` (+ optional `errorDetail`). Domain
+ * payloads that contain an `ok` field (e.g. parse_export `{ok,log}`) are
+ * returned as values — not re-interpreted as envelopes.
  *
  * Lifecycle:
  * - constructed → idle

@@ -63,17 +63,31 @@ export function normalizeHostReject(e: unknown): HostRpcError {
 }
 
 /**
- * Unpack the envelope Electron main resolves for `dwh:invoke`.
- * Shared by bridge + unit tests (ADR-0029).
+ * True when `reply` is an ADR-0029 transport envelope, not a domain payload.
+ *
+ * Domain results may contain an `ok` field (e.g. `{ ok, log }` from parse/build
+ * export). Those are NOT envelopes: envelopes always carry `result` on success
+ * or `message` / `errorDetail` / `error_detail` on failure (ADR-0056).
+ */
+export function isTransportEnvelope(reply: unknown): reply is InvokeReply<unknown> {
+  if (!reply || typeof reply !== "object") return false;
+  const rec = reply as Record<string, unknown>;
+  if (typeof rec.ok !== "boolean") return false;
+  if (rec.ok === true) return "result" in rec;
+  return "message" in rec || "errorDetail" in rec || "error_detail" in rec;
+}
+
+/**
+ * Unpack an ADR-0029 transport envelope.
+ * For **adapters only** (Electron platform → HostClient). Application
+ * `createInvoker` assumes the client already returns decoded payloads.
+ * Domain payloads that happen to include `ok` must pass through unchanged.
  */
 export function unpackInvokeReply<T>(reply: InvokeReply<T> | T): T {
-  if (reply && typeof reply === "object" && "ok" in (reply as object)) {
-    const env = reply as InvokeReply<T>;
-    if (env.ok) return env.result;
-    throw normalizeHostReject({
-      message: env.message,
-      errorDetail: env.errorDetail ?? env.error_detail ?? null,
-    });
-  }
-  return reply as T;
+  if (!isTransportEnvelope(reply)) return reply as T;
+  if (reply.ok) return reply.result as T;
+  throw normalizeHostReject({
+    message: reply.message,
+    errorDetail: reply.errorDetail ?? reply.error_detail ?? null,
+  });
 }

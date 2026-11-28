@@ -2,6 +2,7 @@ import {
   HostRpcError,
   isHostCancelled,
   isHostConflict,
+  isTransportEnvelope,
   normalizeHostReject,
   unpackInvokeReply,
 } from "./hostRpc";
@@ -57,6 +58,18 @@ assert(nestedDomain.log === "dbt failed", "nested domain payload");
 assert(unpackInvokeReply(null) === null, "null passthrough");
 assert(unpackInvokeReply(42) === 42, "primitive passthrough");
 assert(unpackInvokeReply("x") === "x", "string passthrough");
+
+// Top-level domain {ok,log} is not a transport envelope (ADR-0056).
+const domainFail = { ok: false as const, log: "dbt failed", code: 1 };
+assert(!isTransportEnvelope(domainFail), "domain ok:false is not envelope");
+assert(
+  unpackInvokeReply(domainFail).ok === false &&
+    unpackInvokeReply(domainFail).log === "dbt failed",
+  "domain {ok,log} passthrough",
+);
+const domainOk = { ok: true as const, log: "ok" };
+assert(!isTransportEnvelope(domainOk), "domain ok:true without result");
+assert(unpackInvokeReply(domainOk).ok === true, "domain ok:true passthrough");
 
 try {
   unpackInvokeReply({

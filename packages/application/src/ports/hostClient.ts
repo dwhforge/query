@@ -1,4 +1,12 @@
-/** Platform-independent Host RPC port (ADR-0055). No dialogs or Electron APIs. */
+/**
+ * Platform-independent Host RPC port (ADR-0055 / ADR-0056).
+ * No dialogs or Electron APIs.
+ *
+ * `invoke` MUST return a **decoded application payload** — never a transport
+ * envelope (`{ ok, result }` / `{ ok: false, message, errorDetail }`).
+ * Concrete adapters (Node HostProcess, Electron platform wrapper) unwrap
+ * envelopes and surface structured failures as thrown errors.
+ */
 export interface HostClient {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }

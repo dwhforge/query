@@ -95,6 +95,7 @@ Prefer mechanical moves of already-pure modules; decompose bridge/platform and A
 - ADR-0054 §3–7 TypeScript layout superseded by this ADR; artifact paths `dist/desktop`, `dist/cli`, `target/` unchanged.
 - Architecture dependency checks run in CI (not docs-only).
 - CLI depends on `@dwhforge/application` + `@dwhforge/node-adapter` + `@dwhforge/contracts`, not `@dwhforge/ui`.
+- **Domain authority:** [ADR-0056](0056-rust-domain-authority.md) supersedes this ADR **only** where Application SDK responsibilities assigned authoritative domain semantics to TypeScript. Package layout, hosts, and dependency direction from this ADR remain.
 
 
 
@@ -123,5 +124,6 @@ MCP/browser/HTTP/Docker, Matching algorithm or UI redesign, RPC protocol change,
 
 ## References
 
-- [ADR-0054](0054-repository-layout.md), [ADR-0029](0029-typed-wire-contract.md), [ADR-0032](0032-ui-host-decomposition.md), [ADR-0052](0052-external-harness-tool-boundary.md), [ADR-0053](0053-opencode-harness-adapter.md)
+- [ADR-0054](0054-repository-layout.md), [ADR-0029](0029-typed-wire-contract.md), [ADR-0032](0032-ui-host-decomposition.md), [ADR-0052](0052-external-harness-tool-boundary.md), [ADR-0053](0053-opencode-harness-adapter.md), [ADR-0056](0056-rust-domain-authority.md)
 - OpenSpec change `openspec/changes/application-sdk/`
+- Domain migration OpenSpec: `openspec/changes/rust-domain-authority/`

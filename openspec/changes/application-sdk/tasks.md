@@ -55,3 +55,4 @@ Baseline: `abfe796d254bcdde4992542fe1cb95699f15d221`
 - Electron main RPC not unified onto Node Adapter
 - `setHostPlatform` remains for Desktop renderer bootstrap
 - Matching / KeyMap / mappingCreate / mappingChecks / join+preview controllers moved to Application (UI shims + React hooks); residual chrome stays in UI by design
+- Authoritative domain semantics migration tracked under [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md) / [`../rust-domain-authority/`](../rust-domain-authority/) — not in this layout change

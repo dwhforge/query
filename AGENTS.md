@@ -8,13 +8,29 @@ All coding agents (Cursor and others) must follow this.
 | Area | Path | ADR |
 |------|------|-----|
 | Rust workspace | `backend/` (artifacts in repo-root `target/`) | ADR-0054 |
-| Application SDK / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | **ADR-0055** (in flight: `openspec/changes/application-sdk/`) |
+| Application SDK / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | **ADR-0055** (layout; in flight: `openspec/changes/application-sdk/`) |
 | Desktop / CLI hosts | `hosts/{desktop,cli}/` | ADR-0055 |
-| Generated wire TS | `packages/contracts/` | ADR-0055 |
+| Generated wire TS | `packages/contracts/` | ADR-0055 / ADR-0029 |
+| Domain semantics (authoritative) | `backend/crates/{dwh-pipeline,dwh-engine,dwh-host}/` | **ADR-0056** |
 | Infra scripts | `infra/scripts/` | ADR-0054 |
 | OpenCode | `integrations/opencode/` | ADR-0053 |
 
 Commands: root `npm ci` / `npm run …`. Rust: `(cd backend && cargo …)`. Tooling scripts remain under `frontend/scripts` temporarily. Artifacts: `dist/desktop/`, `dist/cli/`, repo-root `target/`.
+
+## Architectural responsibility (ADR-0056)
+
+**Primary criterion for logic placement is architectural responsibility**, not function size, computational complexity, implementation convenience, or RPC granularity.
+
+| Owner | Responsibility |
+|-------|----------------|
+| **Rust** (`dwh-pipeline` / `dwh-engine`; Host commands in `dwh-host`) | Domain models, identity, validation, state-transition legality, graph mutations, mapping semantics, matching decision eligibility, semantic metrics, computation, transactional persistence, authoritative concurrency |
+| **TypeScript Application SDK** | Application sequencing, context composition, external integrations, cancellation orchestration, interoperability |
+| **Hosts / node-adapter** | Transport, process lifecycle, protocol adaptation; CLI security opt-ins |
+| **React UI** | Presentation, draft controls, tabs, layout, user interaction — not authoritative business rules |
+
+Draft validity ≠ executable validity ≠ durable mutation validity (Rust defines these). Prefer coarse typed domain commands; do not sync-RPC on every keystroke. Reuse existing Rust; do not duplicate domain rules in UI/CLI/Application. Do not restructure packages/hosts for domain moves. Do not wholesale-port TypeScript to Rust — migrate by reviewed vertical slices ([audit](docs/plans/rust-domain-migration-audit.md), OpenSpec [`rust-domain-authority`](openspec/changes/rust-domain-authority/)).
+
+ADR-0056 supersedes ADR-0055 **only** where Application was treated as authoritative for domain semantics; package/host layout from ADR-0055 remains.
 
 ## ADR + OpenSpec (required)
 
@@ -36,16 +52,18 @@ Product decisions and behavior contracts are not optional context.
 
 ### Short checklist
 
-1. Before non-trivial work: read **ADRs**, **`openspec/specs/`**, and any active OpenSpec change.
+1. Before non-trivial work: read **ADRs** (including **ADR-0056** ownership), **`openspec/specs/`**, and any active OpenSpec change.
 2. New product decision → **ADR**.
 3. Behavior change → update change **proposal / specs / tasks**; stay in scope.
 4. Review order: proposal → specs → design → tasks.
 5. Change finished → **merge into `openspec/specs/`**.
-6. Do not contradict **Accepted** ADRs.
+6. Do not contradict **Accepted** ADRs. Place new domain rules in **Rust**, not Application/UI, unless ADR-0056 assigns them elsewhere.
 
 ### Active OpenSpec changes
 
-- [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md).
+- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Migrate authoritative domain semantics to Rust by vertical slice; strong contracts; no repo restructure / no wholesale TS rewrite. See [audit](docs/plans/rust-domain-migration-audit.md).
+
+- [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md). Domain authority follow-on: ADR-0056.
 
 - [Unified Matching Workspace](openspec/changes/unified-matching-workspace/tasks.md) — [ADR-0051](docs/adr/0051-unified-matching-workspace.md). Delivered Basic/Advanced live and Lens Candidates contracts merged into capability specs; residual acceptance remains open. One existing Matching tab/review/decision ledger; JOIN-bound atomic Mapping + Apply; Suggest Right remains modal. See [report](openspec/changes/unified-matching-workspace/report.md).
 

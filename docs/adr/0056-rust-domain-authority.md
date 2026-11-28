@@ -1,0 +1,60 @@
+# ADR-0056 — Rust domain authority and TypeScript application orchestration
+
+**Status:** Accepted (2026-11-28)  
+**Baseline:** `feature/moving_to_rust` @ `bf7d018e9c8b016328ff58083e710e68bc8f2377` (same tree as `feature/application-sdk` @ that SHA)  
+**Related:** ADR-0055 (Application SDK and Hosts), ADR-0029 (typed wire contracts), ADR-0032 (UI/Host decomposition), ADR-0036 (query-backed mapping dependencies), ADR-0044 (Matching), ADR-0047 (demo write restrictions).  
+**OpenSpec:** [`openspec/changes/rust-domain-authority/`](../../openspec/changes/rust-domain-authority/)  
+**Audit:** [`docs/plans/rust-domain-migration-audit.md`](../plans/rust-domain-migration-audit.md)
+
+## Context
+
+The repository now distinguishes reusable TypeScript packages from executable hosts. Extraction into `packages/application` exposed domain rules that historically lived in the UI. Rust already owns the persisted pipeline model, query execution, matching computation and many mapping and matching validation rules. Keeping independently authoritative implementations in both languages risks divergence, inconsistent CLI/Desktop/MCP behavior and unsafe mutation paths. The current opaque wire aliases also weaken static guarantees at the boundary.
+
+## Decision
+
+Logic placement is determined by architectural responsibility, not function size, language convenience, computational expense or RPC granularity. Rust is the authoritative implementation of DWHQuery domain semantics, including small pure functions. TypeScript owns application orchestration, interoperability and interface adaptation; React owns presentation and user interaction. Transport boundaries expose cohesive operations, not every internal function.
+
+| Responsibility | Owner |
+|---|---|
+| Domain models, identity, validation, state-transition legality, graph mutations, mapping semantics, matching decision eligibility and semantic metrics | Rust |
+| Computation, execution, transactional persistence, authoritative concurrency checks | Rust |
+| Application sequencing, context composition, external integrations, cancellation orchestration | TypeScript Application SDK |
+| Transport, process lifecycle, protocol adaptation | Host / Node adapter |
+| User interaction, draft controls, tabs, layout, presentation and formatting | UI |
+| Authentication, authorization and exposure policies | Interface/application boundary, enforced at relevant trusted execution boundaries |
+
+The existing packages/hosts layout remains. `dwh-pipeline` owns portable pipeline/project domain rules; `dwh-engine` owns execution-dependent rules, matching and data operations; `dwh-host` exposes typed commands and coordinates backend capabilities. Reuse existing crates; no new crate is required by this decision. Do not put reusable domain rules into RPC handlers merely to relocate them from TypeScript.
+
+## Authority and local editing
+
+A UI draft may be incomplete: e.g. a JOIN with no chosen keys. Distinguish draft validity, executable validity and durable mutation validity. Rust defines these distinctions; do not require a draft to pass compilation on every keystroke. TypeScript may stage local edits, present provisional feedback and cache derived projections. Such feedback must not be an independent authoritative business-rule implementation. Existing local checks may remain temporarily during migration, with explicit parity tests, limited scope and a removal or non-authoritative designation. A stale or malformed proposal must not bypass authoritative Rust validation by entering through CLI, MCP or raw Host RPC. Preserve unrelated broken-query isolation in focused preview.
+
+Domain revisions and conflict decisions are Rust-owned; UI request-generation counters and cancellation tokens remain application concerns. A definition fingerprint is not proof of immutable external data. Never claim same-data comparability without verified acquisition evidence.
+
+## RPC and runtime
+
+Prefer coarse, typed domain commands. A command can invoke many private domain functions. Avoid synchronous RPC on each keystroke, per-row calls, sending full candidate registries repeatedly or repeatedly transferring a complete project when a patch suffices. Use existing snapshot ownership unless measured evidence justifies a stateful Rust editing session. Consider batching, debouncing, compact deltas, explicit revision checks and cached projections. No new server, process, network hop or serialization layer is implied by this ADR. Do not add a general remote RPC escape hatch. Future MCP uses Streamable HTTP and the Application SDK, not CLI subprocesses.
+
+HostClient returns decoded application payloads; concrete transport adapters unwrap envelopes and preserve structured errors. Payloads containing `ok` are not transport envelopes. Application services take explicit context and dependencies; no mutable global client for headless callers.
+
+## Contracts
+
+Rust is authoritative for known wire representations. Extend existing ts-rs generation and verify against Serde. Eliminate opaque placeholders for Project, KeyMapDef, KeyMapEntry, KeyMapDirtyDelta and PgImportRegistry and their necessary dependencies. Contracts must not depend on Application or UI. Reuse generated types where semantically identical; explicitly distinguish wire input/output, persisted document, runtime state and application view models where different. Preserve legacy project compatibility, skipped/default/nullable fields, custom ObjectTarget and tagged transformation serialization. Static types do not replace runtime validation at untrusted boundaries. Arbitrary data cells and genuinely dynamic JSON may use appropriately bounded generic types.
+
+## Migration policy
+
+Audit at operation level. Reuse existing Rust functions where semantics match; reconcile differences before deleting TypeScript code. Prioritize correctness and shared authoritative rules before broad moves. Migrate by vertical capability, preserving behavior and tests. Keep storage-specific guarantees (seed, source, query, ref, SCD) distinct; do not turn planning into implicit publication. Preserve CLI security opt-ins and desktop IPC isolation. Do not introduce new product features or restructure directories.
+
+## Acceptance criteria
+
+- Each migrated domain rule has one authoritative implementation and tests at that owner.
+- Actual Desktop and CLI paths use the same domain commands when relevant; direct Host callers cannot bypass domain invariants.
+- Draft behavior, persistence, revision and error semantics remain compatible.
+- Generated known contracts are strongly typed and CI verifies freshness and representative Rust/TS serialized fixtures.
+- Architecture gates check actual imports and prevent reverse dependencies.
+- Paired baseline/final measurements cover RPC counts and bytes, startup, preview, JOIN, matching, mapping save, latency and memory; regressions investigated.
+- Existing Rust, TS, UI, CLI, OpenCode and Electron acceptance gates pass or documented blockers prevent acceptance. Portable test launches actual packaged Electron outside source tree and checks a real query.
+
+## Consequences
+
+Application SDK becomes thinner over time; it remains useful as reusable orchestration and interoperability. Rust domain code grows where ownership requires it, not as a blanket TypeScript rewrite. Temporary dual implementations must have explicit scope and exit conditions. This decision supersedes ADR-0055 only where it assigns authoritative domain semantics to TypeScript; package layout and host composition remain valid.

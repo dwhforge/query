@@ -55,10 +55,17 @@ openspec/
 
 Active changes:
 
+- [Rust domain authority](changes/rust-domain-authority/proposal.md) —
+  [ADR-0056](../docs/adr/0056-rust-domain-authority.md) (**Accepted**).
+  Authoritative domain semantics in Rust; Application orchestrates; UI presents.
+  Strong contracts; vertical-slice migration; no repo restructure / no wholesale
+  TS rewrite. Audit: [rust-domain-migration-audit.md](../docs/plans/rust-domain-migration-audit.md).
+
 - [Application SDK and Hosts](changes/application-sdk/proposal.md) —
   [ADR-0055](../docs/adr/0055-application-sdk-and-hosts.md). Extract
   `@dwhforge/application`, contracts, node-adapter, UI; Desktop/CLI hosts;
   root npm workspaces; architecture CI. MCP/browser not implemented.
+  Domain ownership follow-on: ADR-0056 / `changes/rust-domain-authority/`.
 
 
 - [Join Lens No match focus](changes/join-lens-no-match-focus/proposal.md) —

@@ -65,7 +65,11 @@ See updated OpenSpec `tasks.md` and Phase 0 report: RPC wrapper consolidation be
 
 ## Commits
 
-(Filled after git commit.)
+| SHA | Summary |
+|-----|---------|
+| `b45ea31` | feat: convert Application drafts to typed wire contracts |
+| `f1f523b` | test: add shared wire fixtures and Phase 0.1 baselines |
+| Tip | `f1f523b` |
 
 ## Out of scope (honored)
 

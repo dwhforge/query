@@ -71,7 +71,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Runtime cost | Duplicate maintenance eliminated for wire types |
 | Recommendation | **GENERATE** + **ELIMINATE** duplicates + **MOVE** refusal |
 | Acceptance | Single generated types; Host refuses illegal writes without UI |
-| Z2 status | **CLOSED** for GENERATE/ELIMINATE wire duplicates. Residual: `importWriteRefusal` / `writeBackBlock` messaging (see X-009) |
+| Z2 status | **CLOSED** for GENERATE/ELIMINATE wire duplicates (incl. bridge args + ScanHit∘Snapshot flatten). Residual: `importWriteRefusal` / `writeBackBlock` messaging (see X-009) |
 
 ### X-005 — Matching / fuzzy / dataset Host types
 

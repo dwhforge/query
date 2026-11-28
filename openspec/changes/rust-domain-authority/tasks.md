@@ -59,8 +59,8 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [x] ADR-0056 + AGENTS.md + OpenSpec updated with zero-mapping principle
 - [x] Owner review of audit / exceptions / plan (approved @ `433c5d3` + Z1 plan corrections)
 - [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter — [report](../../../docs/plans/rust-domain-authority-z1-report.md)
-- [ ] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs
-- [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins
+- [x] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs; bridge consumes generated Scan/Diagnose/Commit args; ScanHit composes PgRelationSnapshot via flatten — [report](../../../docs/plans/rust-domain-authority-z1-z2-verification.md)
+- [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
 - [ ] **Z4** Annotation polish + identity allocation decision
 
 ## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)

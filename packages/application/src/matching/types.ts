@@ -2,6 +2,12 @@
 import type { JoinNavigationTarget } from "./navigationTypes";
 import type { JoinTupleReport } from "./hostTypes";
 import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
+import type {
+  MatchingFieldRole,
+  MatchingPlan,
+  MatchingPlanComparison,
+  MatchingScopeKind,
+} from "@dwhforge/contracts";
 
 export type MatchingTuple = (string | null)[];
 export type MatchingEdge = {
@@ -29,32 +35,9 @@ export type MatchingBasicRun = {
   report: JoinTupleReport;
 };
 
-export type MatchingScopeKind = "selected" | "cohort" | "full";
-
-export type MatchingFieldRole =
-  | "hard_constraint"
-  | "soft_signal"
-  | "reference_context";
-
-export type MatchingPlanComparison = {
-  sourceField: string;
-  targetField: string;
-  role: MatchingFieldRole;
-};
-
-export type MatchingPlanDraft = {
-  sourceRef: string;
-  targetRef: string;
-  mapKeyFields: string[];
-  targetIdentityFields: string[];
-  comparisons: MatchingPlanComparison[];
-  normalization: string[];
-  outputs: string[];
-  ambiguity: "leave_for_manual" | "prefer_best_soft";
-  scope: MatchingScopeKind;
-  semanticRevision: number;
-  uiRevision: number;
-};
+/** Plan shape is the generated MatchingPlan (ADR-0056 Z3); draft alias for session shell. */
+export type { MatchingScopeKind, MatchingFieldRole, MatchingPlanComparison };
+export type MatchingPlanDraft = MatchingPlan;
 
 export type MatchingProvenance = "fuzzy" | "llm" | "manual" | "fixture" | "carried_over";
 

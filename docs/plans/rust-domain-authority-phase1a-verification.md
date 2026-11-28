@@ -2,7 +2,7 @@
 
 **Baseline:** `0081d3f982dfd4ca0c7b3b798ae641a20e4466f7`  
 **Prior reviewed HEAD:** `b99d56052608bad02e4e43ea8445d3e5a9ffced6`  
-**Correction slice:** *(pin SHA after land)*  
+**Correction slice:** `f5969a9a90cdf13afc609b72d51a56453b87343f`  
 **Policy:** [ADR-0057](../adr/0057-canonical-domain-no-dual-representation.md), [ADR-0030](../adr/0030-project-format-version.md) — CURRENT format only; no automatic migration.
 
 ## Commits
@@ -13,7 +13,7 @@
 | KeyMap canonicalize (format v6) | `49b74e2` | Superseded: migration removed |
 | Write authority (partial) | `d1362fc` | Partial |
 | Canonical runtime contracts | `755b873` / `b99d560` | Accepted models; migration retained (corrected below) |
-| No-legacy + Source bind + SCD | *(this)* | Refuse ≠6; import≠universal auth; SCD production gate + full-set |
+| No-legacy + Source bind + SCD | `f5969a9` | Refuse ≠6; import≠universal auth; SCD production gate + full-set |
 
 ## format_version
 

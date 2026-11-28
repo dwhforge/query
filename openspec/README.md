@@ -58,8 +58,9 @@ Active changes:
 - [Rust domain authority](changes/rust-domain-authority/proposal.md) —
   [ADR-0056](../docs/adr/0056-rust-domain-authority.md) (**Accepted**).
   Authoritative domain semantics in Rust; Application orchestrates; UI presents.
-  Strong contracts; vertical-slice migration; no repo restructure / no wholesale
-  TS rewrite. Audit: [rust-domain-migration-audit.md](../docs/plans/rust-domain-migration-audit.md).
+  **Zero manual domain mapping** (ts-rs → direct TS consumption). Phase 1
+  suspended pending [model-boundary audit](../docs/plans/zero-manual-domain-mapping-audit.md).
+  No repo restructure / no wholesale TS rewrite.
 
 - [Application SDK and Hosts](changes/application-sdk/proposal.md) —
   [ADR-0055](../docs/adr/0055-application-sdk-and-hosts.md). Extract

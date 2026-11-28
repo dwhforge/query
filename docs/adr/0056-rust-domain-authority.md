@@ -4,7 +4,8 @@
 **Baseline:** `feature/moving_to_rust` @ `bf7d018e9c8b016328ff58083e710e68bc8f2377` (same tree as `feature/application-sdk` @ that SHA)  
 **Related:** ADR-0055 (Application SDK and Hosts), ADR-0029 (typed wire contracts), ADR-0032 (UI/Host decomposition), ADR-0036 (query-backed mapping dependencies), ADR-0044 (Matching), ADR-0047 (demo write restrictions).  
 **OpenSpec:** [`openspec/changes/rust-domain-authority/`](../../openspec/changes/rust-domain-authority/)  
-**Audit:** [`docs/plans/rust-domain-migration-audit.md`](../plans/rust-domain-migration-audit.md)
+**Domain migration audit:** [`docs/plans/rust-domain-migration-audit.md`](../plans/rust-domain-migration-audit.md)  
+**Zero manual mapping audit:** [`docs/plans/zero-manual-domain-mapping-audit.md`](../plans/zero-manual-domain-mapping-audit.md) (supersedes Phase 0.1 “retain converters” posture for equivalent models)
 
 ## Context
 
@@ -39,7 +40,19 @@ HostClient returns decoded application payloads; concrete transport adapters unw
 
 ## Contracts
 
-Rust is authoritative for known wire representations. Extend existing ts-rs generation and verify against Serde. Eliminate opaque placeholders for Project, KeyMapDef, KeyMapEntry, KeyMapDirtyDelta and PgImportRegistry and their necessary dependencies. Contracts must not depend on Application or UI. Reuse generated types where semantically identical; explicitly distinguish wire input/output, persisted document, runtime state and application view models where different. Preserve legacy project compatibility, skipped/default/nullable fields, custom ObjectTarget and tagged transformation serialization. Static types do not replace runtime validation at untrusted boundaries. Arbitrary data cells and genuinely dynamic JSON may use appropriately bounded generic types.
+Rust is authoritative for known wire representations. Extend existing **ts-rs** generation (`10.x` + `serde-compat` in this repo) and verify against Serde. Maximize automatic generation for domain models, nested structures, enums/unions, request/response DTOs, domain results, structured errors, optional/nullable fields and transitive exports. Prefer Rust-side `#[ts(…)]` annotations and precise **directional DTOs** over handwritten TypeScript equivalents. Do not introduce a new code-generation framework without a demonstrated ts-rs limitation. Contracts must not depend on Application or UI.
+
+### Zero manual domain model mapping
+
+TypeScript consumers (Application, UI, CLI, future MCP) SHALL use Rust-generated contracts **directly** wherever structures are semantically equivalent. Do not maintain independently defined TypeScript copies of Rust domain models. Do not introduce manual conversion layers merely to accommodate historical TypeScript definitions.
+
+**Target:** `Rust domain models → generated contracts → direct TypeScript consumption.`
+
+Incomplete editor state may use derived `Partial`/form-local types or Rust-generated draft/input contracts — not a second full IR hierarchy. Presentation, workflow, selection, cancellation and external-integration models remain legitimate in TypeScript when they **compose** generated contracts and do not redefine authoritative DWHQuery domain semantics.
+
+Any remaining domain mapper requires an exception analysis (location, semantic difference, generation limitation, domain ownership, alternative, runtime cost, recommendation, acceptance tests). Conversions that perform normalization, canonicalization, identity allocation, validation, migration or authoritative state transitions must be evaluated for **move into Rust**, not retained solely because they live in TypeScript today. Modules such as Application `wire/toWire.ts` are **not** assumed permanent; the architectural target is their elimination for equivalent models.
+
+Preserve legacy project compatibility, skipped/default/nullable fields, custom ObjectTarget and tagged transformation serialization. Static types do not replace runtime validation at untrusted boundaries. Do not weaken known structured contracts to `unknown`, `any` or unchecked generic objects. Arbitrary data cells and genuinely dynamic JSON may use appropriately bounded generic types.
 
 ## Migration policy
 

@@ -5,7 +5,9 @@ Phase 0 tip: `db7ebf0`. Phase 0.1 starts from that tip.
 ADR: [0056](../../../docs/adr/0056-rust-domain-authority.md).  
 Reports: [phase0](../../../docs/plans/rust-domain-authority-phase0-report.md), [phase0.1](../../../docs/plans/rust-domain-authority-phase0.1-report.md).
 
-**Architecture approved.** Phase 0 + 0.1 contract integration implemented. Phase 1 only after acceptance, one vertical slice at a time. Do not start Phase 2.
+**Architecture approved.** Phase 0 + 0.1 shipped. **Zero manual domain mapping** audit delivered for review — supersedes retaining `toWire` as the default. **Phase 1a+ domain migration SUSPENDED** until the model-boundary audit is accepted. Do not start Phase 2.
+
+Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.md), [exceptions](../../../docs/plans/zero-manual-domain-mapping-exceptions.md), [plan](../../../docs/plans/zero-manual-domain-mapping-plan.md).
 
 ## 0. Decision + audit lock
 
@@ -49,14 +51,26 @@ Reports: [phase0](../../../docs/plans/rust-domain-authority-phase0-report.md), [
 - [x] Phase 0.1 integration report + usable baseline JSON
 - [x] No new crate/service; layout frozen
 
-## 2. Phase 1 — reuse existing Rust (after Phase 0.1 acceptance)
+## 1.5 Zero manual domain mapping (gate before Phase 1)
 
-- [ ] **1a** KeyMap validate/SCD/dirty-delta authority
+- [x] Model-boundary audit (generated vs handwritten vs mappers vs ts-rs limits)
+- [x] Exception register (ELIMINATE / GENERATE / MOVE / RETAIN)
+- [x] Ordered plan (Z1 Wire-as-document → delete toWire; Z2–Z4 generate/move; Z5 resume Phase 1)
+- [x] ADR-0056 + AGENTS.md + OpenSpec updated with zero-mapping principle
+- [ ] Owner review of audit / exceptions / plan
+- [ ] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**
+- [ ] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs
+- [ ] **Z3** Generate Matching / Join / Preview Host DTOs
+- [ ] **Z4** Annotation polish + identity allocation decision
+
+## 2. Phase 1 — reuse existing Rust (AFTER zero-mapping audit acceptance + preferably Z1)
+
+- [ ] **1a** KeyMap validate/SCD/dirty-delta authority — **SUSPENDED** pending audit review
 - [ ] **1b** Batched matching accept+plan (shared registries/indexes once; plan ≠ save)
 - [ ] **1c** Authoring graph-deps + caps
 - [ ] **1d** Tuple mapping plan authority
 - [ ] Close UI sole-authority gates for migrated rules
-- [ ] Continue RPC surface narrowing with each vertical slice (not a broad SDK refactor)
+- [ ] Continue RPC surface narrowing with each vertical slice (not a broad SDK refactor); new RPCs ship with ts-rs types only
 
 ## 3. Phase 2 — do not start
 

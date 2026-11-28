@@ -30,6 +30,8 @@ Commands: root `npm ci` / `npm run …`. Rust: `(cd backend && cargo …)`. Tool
 
 Draft validity ≠ executable validity ≠ durable mutation validity (Rust defines these). Prefer coarse typed domain commands; do not sync-RPC on every keystroke. Reuse existing Rust; do not duplicate domain rules in UI/CLI/Application. Do not restructure packages/hosts for domain moves. Do not wholesale-port TypeScript to Rust — migrate by reviewed vertical slices ([audit](docs/plans/rust-domain-migration-audit.md), OpenSpec [`rust-domain-authority`](openspec/changes/rust-domain-authority/)).
 
+**Zero manual domain model mapping:** TypeScript MUST consume `@dwhforge/contracts` (ts-rs from Rust) directly for equivalent domain structures. Do not maintain parallel TypeScript IR copies or conversion modules “for convenience.” Prefer Rust `#[ts]` annotations / directional DTOs over handwritten models. Residual mappers require an exception register entry ([zero-manual audit](docs/plans/zero-manual-domain-mapping-audit.md)). Phase 1 domain migration is **suspended** until that audit is reviewed. Target: Rust models → generated contracts → direct TS use.
+
 ADR-0056 supersedes ADR-0055 **only** where Application was treated as authoritative for domain semantics; package/host layout from ADR-0055 remains.
 
 ## ADR + OpenSpec (required)
@@ -61,7 +63,7 @@ Product decisions and behavior contracts are not optional context.
 
 ### Active OpenSpec changes
 
-- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Migrate authoritative domain semantics to Rust by vertical slice; strong contracts; no repo restructure / no wholesale TS rewrite. See [audit](docs/plans/rust-domain-migration-audit.md).
+- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Zero manual domain mapping ([audit](docs/plans/zero-manual-domain-mapping-audit.md)); Phase 1 suspended pending review. Strong contracts; no repo restructure / no wholesale TS rewrite. See also [domain migration audit](docs/plans/rust-domain-migration-audit.md).
 
 - [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md). Domain authority follow-on: ADR-0056.
 

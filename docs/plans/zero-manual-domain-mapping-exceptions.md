@@ -1,0 +1,233 @@
+# Zero Manual Domain Mapping — Exception / decision register
+
+Every remaining domain mapper is a **potential architectural ownership violation** until analyzed.  
+Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mapping-audit.md).
+
+**Legend:** ELIMINATE | GENERATE | MOVE DOMAIN OPERATION TO RUST | RETAIN WITH JUSTIFICATION
+
+---
+
+## Mapper / duplicate register
+
+### X-001 — Application Project IR (`pipeline.ts`)
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/models/pipeline.ts` (interfaces: Project, Workspace, QueryDef, TransformationStep, KeyMapDef, …) |
+| Source | Handwritten TypeScript draft IR (Application) |
+| Target | Intended: `@dwhforge/contracts` (Rust SoT) |
+| Semantic difference | Draft optionality vs wire requiredness (storage, from_column, path_kind, execution_engine, …); extra `QueryDef.source_id`; PreviewResult TS-only |
+| Generation limitation | None for durable IR — already generated. Draft incompleteness ≠ need for a second full hierarchy |
+| Domain ownership | Durable IR, defaults, migration → **Rust**. Editor incompleteness → UI form Partial or generated draft DTO |
+| Alternative | Wire-as-document; `Partial<>` / omit-helpers for incomplete forms; optional Rust `Draft*` only if Host accepts drafts |
+| Runtime cost | Today: recursive `toWire*` copy on save/preview. After: identity or leaf defaults |
+| Recommendation | **ELIMINATE** parallel interfaces |
+| Acceptance | Application compiles on contracts; no field dual-maintenance; fixtures green |
+
+### X-002 — `toWire.ts` conversion module
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/wire/toWire.ts` (`toWireProject`, `toWireKeyMapDef`, `toWireTransformationStep`, `saveProjectArgs`, `keyMapWhArgs`, …) |
+| Source | Application draft models |
+| Target | Generated contracts / SaveProjectArgs / KeyMapWhArgs |
+| Semantic difference | Exists only because of X-001 optionality drift + duplicated serde defaults |
+| Generation limitation | N/A — mapping is not a generator limit |
+| Domain ownership | Default fills (`seed`, `"from"`, `path_kind`, migrate) are **domain/serde** → Rust inbound |
+| Alternative | Remove module after Wire-as-document; Host serde defaults absorb missing fields |
+| Runtime cost | Full-tree allocation/copy per save/preview today |
+| Recommendation | **ELIMINATE** (do not assume retention) |
+| Acceptance | Module deleted; callers pass contract-typed values; behavior parity tests |
+
+### X-003 — `dirtyDelta.ts` parallel types
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/mappings/dirtyDelta.ts` |
+| Source | Application (required `deletedFroms`, baseline `existed`/`to`) |
+| Target | `contracts/KeyMapDirtyDelta` / `KeyMapDirtyBaseline` (more optional) |
+| Semantic difference | Requiredness only — same camelCase wire names |
+| Generation limitation | None |
+| Domain ownership | Wire shape → Rust. Editor “must send deletes list” is form invariant, not a second type |
+| Alternative | Use contracts; enforce non-empty deletes in editor logic if needed |
+| Runtime cost | Trivial today (`toWireKeyMapDirtyDelta`) |
+| Recommendation | **ELIMINATE** |
+| Acceptance | Single type; KeyMap WH args typecheck |
+
+### X-004 — Application + UI `pgImport` type copies
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/models/pgImport.ts`; `packages/ui/src/lib/pgImport.ts` |
+| Source | Handwritten TS |
+| Target | Partial contracts (`PgImportRegistry`, …) + unexported Host plan/scan |
+| Semantic difference | Registry optionality; plan/scan/diagnose not in contracts; UI adds refuse helpers |
+| Generation limitation | Plan/scan structs exist in Rust without `TS` / export |
+| Domain ownership | Registry + write-back refusal → **Rust**. UI messaging only |
+| Alternative | **GENERATE** plan/scan/commit DTOs; **ELIMINATE** TS duplicates; **MOVE** refusal to Host |
+| Runtime cost | Duplicate maintenance; bridge may send untyped Project |
+| Recommendation | **GENERATE** + **ELIMINATE** duplicates + **MOVE** refusal |
+| Acceptance | Single generated types; Host refuses illegal writes without UI |
+
+### X-005 — Matching / fuzzy / dataset Host types
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/matching/hostTypes.ts`; bridge dataset types; engine matching Rust without TS |
+| Source | Handwritten TS ≈ Rust structs/`Value` |
+| Target | Should be generated Host/engine DTOs |
+| Semantic difference | Intended isomorphic; currently manually maintained |
+| Generation limitation | Types lack `TS` derive; some responses are ad-hoc `json!` |
+| Domain ownership | Matching wire → **Rust** |
+| Alternative | Struct responses + `#[derive(TS)]` + export_ts_host |
+| Runtime cost | Drift risk; dual edit on field add |
+| Recommendation | **GENERATE** |
+| Acceptance | Contracts freshness; TS imports generated types; no hostTypes duplicate |
+
+### X-006 — Join diagnostics / prepare / explain
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/diagnostics/joinHost.ts`; bridge explain/near-miss interfaces |
+| Source | Handwritten TS |
+| Target | Host `api.rs` local structs / Value |
+| Semantic difference | Intended isomorphic |
+| Generation limitation | Not exported |
+| Domain ownership | Execution/metrics DTOs → **Rust** |
+| Alternative | **GENERATE** |
+| Recommendation | **GENERATE** |
+| Acceptance | Generated types used by Application + UI |
+
+### X-007 — PreviewResult / ColumnMetadata
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/models/pipeline.ts` |
+| Source | Handwritten |
+| Target | Host preview JSON |
+| Semantic difference | Presentation-adjacent but structured Host result |
+| Generation limitation | No Rust DTO exported |
+| Domain ownership | Preview payload shape → **Rust** Host DTO |
+| Alternative | **GENERATE** `PreviewResultDto` |
+| Recommendation | **GENERATE** |
+| Acceptance | Contracts; Desktop/CLI typechecked |
+
+### X-008 — `migrateProject` / `emptyProject` defaults
+
+| Field | Content |
+|-------|---------|
+| Location | `pipeline.ts` migrate/empty; mirrored in `toWireProject` |
+| Source | TypeScript |
+| Target | Document readiness for Host |
+| Semantic difference | Overlaps Rust `migrate_project_document` / serde defaults |
+| Generation limitation | N/A |
+| Domain ownership | Format migration + durable defaults → **Rust** |
+| Alternative | Load/save always via Host migration; TS only constructs UI empty shells calling Host or using Wire + minimal ids |
+| Runtime cost | Dual migration drift |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** (authoritative); thin TS factory OK for empty ids if non-authoritative |
+| Acceptance | Legacy load tests only on Rust path; TS migrate shrinks or deletes |
+
+### X-009 — UI KeyMap / PG write gates
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/ui/src/lib/keyMapQuery.ts`, `pgImport.ts` (`importWriteRefusal`, `writeBackBlock`) |
+| Source | TypeScript (comments claim mirror Rust) |
+| Target | Host write paths |
+| Semantic difference | Eligibility rules duplicated |
+| Generation limitation | N/A |
+| Domain ownership | **Rust** must enforce; TS may message |
+| Alternative | Rely on Host errors; delete sole-authority UI checks |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** (+ demote UI) |
+| Acceptance | CLI/raw RPC cannot bypass; UI tests expect Host refusal |
+
+### X-010 — Bridge preview without toWire
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/ui/src/lib/bridge.ts` preview/describe/join/fuzzy/matching (raw drafts) |
+| Source | Application draft Project/Workspace |
+| Target | Host |
+| Semantic difference | hostOperations converts; bridge often does not → dual paths |
+| Generation limitation | N/A |
+| Domain ownership | Same wire as Host expects |
+| Alternative | Single Application Host façade with contract types |
+| Recommendation | **ELIMINATE** dual path |
+| Acceptance | Desktop and CLI same typed construction |
+
+### X-011 — MatchingTabSession / KeyMap editor session
+
+| Field | Content |
+|-------|---------|
+| Location | `matching/types.ts`, `mappings/keyMap/types.ts` |
+| Source | Application workflow |
+| Target | N/A (session) |
+| Semantic difference | Session ledger ≠ Project document; embeds KeyMapDef/tuples |
+| Generation limitation | N/A |
+| Domain ownership | Workflow → TS; embedded maps → **contracts** |
+| Alternative | Compose `KeyMapDef` from contracts inside session |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (workflow); embed generated types |
+| Acceptance | No parallel KeyMapDef fields |
+
+### X-012 — Workbench / cancellation / layout / CLI publicProject
+
+| Field | Content |
+|-------|---------|
+| Location | `ui/app/workbench/tabs.ts`, abortable, App layout, CLI `publicProject` |
+| Source | TS presentation / orchestration |
+| Target | User/agent UX |
+| Semantic difference | Not domain SoT |
+| Generation limitation | N/A |
+| Domain ownership | TS/UI/CLI interface |
+| Alternative | Keep; project summary may map from contracts without redefining IR |
+| Recommendation | **RETAIN WITH JUSTIFICATION** |
+| Acceptance | No domain defaults/validation owned here |
+
+### X-013 — Transport envelope / Invoker erase
+
+| Field | Content |
+|-------|---------|
+| Location | `hostRpc.ts` unpack; HostClient `invoke` |
+| Source | ADR-0029 envelope / JSON |
+| Target | Decoded payload |
+| Semantic difference | Transport vs domain |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (adapter) |
+| Acceptance | Domain `{ok,log}` not mistaken for envelope |
+
+### X-014 — Identity allocation (`newQueryId`, UUID)
+
+| Field | Content |
+|-------|---------|
+| Location | `pipeline.ts` `newId` / `emptyProject` crypto.randomUUID |
+| Source | TS |
+| Target | Document ids |
+| Semantic difference | Convenience vs authoritative identity policy |
+| Domain ownership | If identity rules are domain → Rust; if client-generated UUIDs are accepted by design → TS OK |
+| Alternative | Document as interface allocation **or** Host allocate |
+| Recommendation | **RETAIN WITH JUSTIFICATION** pending product rule; escalate to **MOVE** if Rust must own uniqueness |
+| Acceptance | Explicit ADR/OpenSpec note |
+
+### X-015 — MappingCheck projection optional attrs
+
+| Field | Content |
+|-------|---------|
+| Location | Rust `MappingCheckProjection` attrs vecs without full `#[ts(optional)]` |
+| Source | Generated TS marks some skip-able fields required |
+| Target | Wire may omit |
+| Generation limitation | serde-compat gap |
+| Alternative | Add Rust `#[ts(as=Option, optional)]` |
+| Recommendation | **GENERATE** (annotation fix) |
+| Acceptance | Fixture omit attrs; TS optional |
+
+---
+
+## Aggregate counts (audit-time)
+
+| Class | Count (register rows) |
+|-------|----------------------:|
+| ELIMINATE | 5 (X-001–004, X-010; toWire as X-002) |
+| GENERATE | 5 (X-005–007, X-015, parts of X-004) |
+| MOVE DOMAIN OPERATION TO RUST | 3 (X-008, X-009, parts of X-004) |
+| RETAIN WITH JUSTIFICATION | 4 (X-011–014) |
+
+Residual **RETAIN** items are presentation/workflow/transport — not parallel domain IR.

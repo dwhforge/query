@@ -44,6 +44,28 @@ Transport boundaries SHALL expose cohesive domain operations. A single command M
 
 Known wire representations for Project, KeyMapDef, KeyMapEntry, KeyMapDirtyDelta, PgImportRegistry and their necessary dependencies SHALL be generated from Rust (ts-rs) and verified against Serde. Opaque `unknown` placeholders for those families SHALL be eliminated. All **new** structured domain RPC requests and results SHALL likewise use authoritative Rust-defined types exported via ts-rs. Public domain contracts for known structured payloads SHALL NOT use `unknown`, `any`, or generic `Record<string, unknown>`. Generic transport internals MAY remain loosely typed. Contracts SHALL NOT depend on Application or UI.
 
+### Requirement: Zero manual domain model mapping
+
+Wherever TypeScript and Rust represent the same semantic domain object, TypeScript consumers (Application, UI, CLI, and future MCP) SHALL use the generated contract type directly. Independently maintained TypeScript equivalents of Rust domain models SHALL NOT be kept. Manual conversion layers SHALL NOT be introduced merely to accommodate historical TypeScript definitions. The existing ts-rs generation path SHALL be maximized (including Rust-side annotations and directional DTOs where input and output differ). A new code-generation framework SHALL NOT be adopted without a demonstrated limitation of ts-rs. Residual domain mappers SHALL have an exception analysis (semantic difference, generation limitation, domain ownership, alternative, runtime cost, recommendation, acceptance tests). Conversions that perform authoritative normalization, validation, migration or state transitions SHALL be evaluated for implementation in Rust.
+
+#### Scenario: Equivalent IR uses generated Project
+
+- **WHEN** Application or CLI saves or previews a project document whose shape matches the Rust `Project` wire type
+- **THEN** the TypeScript code SHALL type that document as the generated contract
+- **AND** it SHALL NOT maintain a parallel handwritten `Project` interface requiring field-by-field conversion
+
+#### Scenario: Incomplete editor state without a second IR
+
+- **WHEN** the UI stages an incomplete KeyMap or JOIN draft
+- **THEN** it MAY use derived Partial/form-local types or a Rust-generated draft/input contract
+- **AND** it SHALL NOT redefine the entire domain model hierarchy in TypeScript
+
+#### Scenario: Residual mapper is exceptional
+
+- **WHEN** a domain mapping function cannot be eliminated
+- **THEN** the change SHALL record an exception register entry before retaining it
+- **AND** the recommendation SHALL be one of ELIMINATE, GENERATE, MOVE DOMAIN OPERATION TO RUST, or RETAIN WITH JUSTIFICATION
+
 #### Scenario: Generated freshness and fixtures
 
 - **WHEN** CI runs contract checks

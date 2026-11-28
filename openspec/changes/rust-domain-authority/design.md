@@ -3,15 +3,16 @@
 Companion audit: [`docs/plans/rust-domain-migration-audit.md`](../../../docs/plans/rust-domain-migration-audit.md).  
 Decision: [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md). Layout: [ADR-0055](../../../docs/adr/0055-application-sdk-and-hosts.md).
 
-**Architecture review approved** at HEAD `9b58af157ae03ecf024b0ba5725a0096a7f94657`. Phase 0 authorized for implementation; Phase 1 only as individually reviewable vertical slices after Phase 0 acceptance. Phase 2+ not started.
+**Architecture review approved** at HEAD `9b58af157ae03ecf024b0ba5725a0096a7f94657`. Phase 0 / 0.1 shipped. **Zero manual domain mapping** audit supersedes “retain toWire converters” as the default; Phase 1a+ **suspended** until that audit is reviewed.
 
 ## Principles
 
 1. **Responsibility first** — place logic by owner (Rust domain / TS orchestration / UI presentation), not by “small pure helper stays in TS.” Ownership is independent of function size and RPC granularity.
-2. **Reuse before rewrite** — call existing `dwh-pipeline` / `dwh-engine` symbols; reconcile golden fixtures when TS and Rust disagree; only add domain ops where Rust has no equivalent.
-3. **Coarse RPC** — one typed command per cohesive mutation; private helpers stay inside crates, not as Host methods.
-4. **Draft ≠ durable** — UI may stage incomplete drafts; Rust owns executable and durable validity; never skip Rust for CLI/MCP/raw RPC.
-5. **No restructure** — keep `packages/*` and `hosts/*`; Application becomes thinner orchestration over time.
+2. **Zero manual domain mapping** — Rust models → ts-rs → `@dwhforge/contracts` → direct Application/UI/CLI use. No parallel TS IR; no conversion modules for equivalent structures. Maximize ts-rs annotations / directional DTOs. Residual mappers need exception-register analysis ([audit](../../../docs/plans/zero-manual-domain-mapping-audit.md)).
+3. **Reuse before rewrite** — call existing `dwh-pipeline` / `dwh-engine` symbols; reconcile golden fixtures when TS and Rust disagree; only add domain ops where Rust has no equivalent.
+4. **Coarse RPC** — one typed command per cohesive mutation; private helpers stay inside crates, not as Host methods. Do not add RPCs merely to replace local structural transforms.
+5. **Draft ≠ durable** — incomplete editor state via Partial/form-local or generated draft DTOs — not a second full domain hierarchy. Rust owns executable and durable validity.
+6. **No restructure** — keep `packages/*` and `hosts/*`; Application becomes thinner orchestration over time.
 
 ## State ownership (domain ≠ runtime state)
 
@@ -78,7 +79,7 @@ Carry forward **Application SDK acceptance debt** so it does not disappear under
 
 Freeze layout; no new crate/service; no arbitrary MCP RPC escape hatch.
 
-### Phase 1 — reuse existing Rust authority (architecture approved; implement only after Phase 0 acceptance, one slice at a time)
+### Phase 1 — reuse existing Rust authority (**SUSPENDED** until zero-manual-mapping audit acceptance; then one slice at a time, prefer after Z1)
 
 | Slice | Reuse | New? | TS cut-over | Acceptance | Risks |
 |-------|-------|------|-------------|------------|-------|

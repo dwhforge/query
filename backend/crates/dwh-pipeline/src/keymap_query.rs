@@ -318,7 +318,6 @@ mod tests {
             query_id: "q_map".into(),
         };
         map.from_columns = vec!["a".into()];
-        map.to_column = "b".into();
         map.output_columns = vec!["b".into()];
         let q = QueryDef {
             id: "q_map".into(),

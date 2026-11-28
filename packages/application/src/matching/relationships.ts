@@ -27,7 +27,7 @@ export function projectMatchingBaseline(workspace: Workspace, session: MatchingT
     mapId: map.id, coverage: "Mapping baseline not acquired: source/query/reference/range storage. Complete reverse enumeration is unavailable here.", complete: false, rows: [],
   };
   return { mapId: map.id, coverage: "Complete within the current project Mapping definition (not an unsaved editor draft). Save project separately.", complete: true,
-    rows: map.entries.map(e => ({ fromParts: e.from_parts?.length ? e.from_parts : [e.from], outputValues: outputValuesEff(e) })) };
+    rows: map.entries.map(e => ({ fromParts: e.from_parts?.length ? e.from_parts : [e.from ?? ""], outputValues: outputValuesEff(e) })) };
 }
 
 export type RelationshipBadge = "Suggested" | "Confirmed draft" | "Existing Mapping";

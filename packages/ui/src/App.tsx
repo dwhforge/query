@@ -3279,7 +3279,7 @@ function App() {
         entries: merged.entries.map((e) => {
           const i = fromValues.findIndex((f, idx) => {
             const parts = fromParts?.[idx] ?? [f];
-            const ep = e.from_parts?.length ? e.from_parts : [e.from];
+            const ep = e.from_parts?.length ? e.from_parts : [e.from ?? ""];
             return (
               JSON.stringify(parts.map((p) => p.trim())) ===
               JSON.stringify(ep.map((p) => p.trim()))

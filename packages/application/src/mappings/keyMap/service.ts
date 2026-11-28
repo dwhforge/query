@@ -94,7 +94,7 @@ function dirtyDeletesEntry(
   if (!delta) return false;
   const parts = fromPartsEff(entry).map((p) => p.trim());
   if (parts.length <= 1) {
-    const from = parts[0] ?? entry.from.trim();
+    const from = parts[0] ?? (entry.from ?? "").trim();
     return (delta.deletedFroms ?? []).some((d) => d.trim() === from);
   }
   return (delta.deletedFromParts ?? []).some(
@@ -276,7 +276,7 @@ function hasAnyOutput(e: KeyMapEntry): boolean {
 }
 
 function entrySnapshotsEqual(a: KeyMapEntry, b: KeyMapEntry): boolean {
-  if (a.from.trim() !== b.from.trim() || outputsKey(a) !== outputsKey(b)) {
+  if ((a.from ?? "").trim() !== (b.from ?? "").trim() || outputsKey(a) !== outputsKey(b)) {
     return false;
   }
   const ap = fromPartsEff(a).map((p) => p.trim());
@@ -678,8 +678,9 @@ export function mergeFromValuesIntoMap(args: {
   const entries: KeyMapEntry[] = [...map.entries];
   const indexByFrom = new Map(
     entries.map((e, i) => {
+      const legacyFrom = e.from ?? "";
       const parts =
-        e.from_parts?.length ? e.from_parts : e.from.trim() ? [e.from] : [];
+        e.from_parts?.length ? e.from_parts : legacyFrom.trim() ? [legacyFrom] : [];
       return [JSON.stringify(parts.map((p) => p.trim())), i] as const;
     }),
   );

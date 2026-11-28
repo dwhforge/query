@@ -5,7 +5,7 @@ use crate::connection::ConnectionDef;
 use crate::destination::{Destination, ExecutionEngine, Materialization};
 use crate::dialect::WarehouseDialect;
 use crate::mapping_check::{CheckRun, MappingCheck};
-use crate::model::Workspace;
+use crate::model::{KeyMapDef, KeyMapEntry, Workspace};
 use crate::producers::DbtTarget;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -13,7 +13,9 @@ use serde_json::Value;
 
 /// On-disk project document version (ADR-0030). Independent of IPC protocol version.
 /// v5 = explicit Load/Source `path_kind` ([ADR-0043](../../../docs/adr/0043-project-relative-load-paths.md)).
-pub const PROJECT_FORMAT_VERSION: u32 = 5;
+/// v6 = canonical KeyMap tuple fields only (`from_columns`/`output_columns`, `from_parts`/`output_values`;
+/// ADR-0056 Phase 1a — legacy scalars dropped on migrate).
+pub const PROJECT_FORMAT_VERSION: u32 = 6;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
@@ -179,7 +181,20 @@ pub struct Project {
 
 impl Project {
     pub fn to_json_pretty(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+        // Format v6: never persist legacy KeyMap scalars. Clone only when needed.
+        if self.workspace.key_maps.iter().all(KeyMapDef::is_canonical) {
+            return serde_json::to_string_pretty(self).map_err(|e| e.to_string());
+        }
+        let mut canon = self.clone();
+        canon.canonicalize_key_maps();
+        serde_json::to_string_pretty(&canon).map_err(|e| e.to_string())
+    }
+
+    /// Collapse every KeyMap to canonical tuple fields (format v6).
+    pub fn canonicalize_key_maps(&mut self) {
+        for map in &mut self.workspace.key_maps {
+            map.canonicalize();
+        }
     }
 
     pub fn from_json(s: &str) -> Result<Self, String> {
@@ -191,13 +206,8 @@ impl Project {
         for check in &mut p.mapping_checks {
             check.projection = check.projection.clone().normalize_attrs();
         }
-        // ADR-0038: legacy to/to_column → canonical output_* at decode edge only.
-        for map in &mut p.workspace.key_maps {
-            map.canonicalize_outputs();
-            for e in &mut map.entries {
-                e.canonicalize_outputs();
-            }
-        }
+        // Format v6: migrate already canonicalized JSON; this is a defensive typed pass.
+        p.canonicalize_key_maps();
         Ok(p)
     }
 
@@ -257,6 +267,8 @@ pub fn migrate_project_document(v: &mut Value) -> Result<(), String> {
             3 => migrate_v3_to_v4(obj),
             // ADR-0043: stamp path_kind on file Loads / Sources.
             4 => migrate_v4_to_v5(obj),
+            // ADR-0056 Phase 1a: collapse dual KeyMap fields to canonical tuples.
+            5 => migrate_v5_to_v6(obj)?,
             other => {
                 return Err(format!(
                     "missing migration from format_version {other} → {}",
@@ -351,6 +363,116 @@ fn migrate_v3_to_v4(_obj: &mut serde_json::Map<String, Value>) {}
 /// ADR-0043 — stamp explicit path_kind (cross-platform heuristic).
 fn migrate_v4_to_v5(obj: &mut serde_json::Map<String, Value>) {
     crate::file_path::stamp_path_kind_in_json(obj);
+}
+
+/// ADR-0056 Phase 1a — KeyMap canonical tuple representation (format v6).
+///
+/// Applies the same precedence as `KeyMapDef::{from,output}_columns_eff` /
+/// `KeyMapEntry::{from_parts,output_values}_eff` (via typed `canonicalize`), so:
+/// - `from_columns` wins over conflicting `from_column`;
+/// - non-empty `output_columns` wins over `to_column` except a stale default `["to"]`
+///   when `to_column` names something else;
+/// - `from_parts` / `output_values` win over `from` / `to`.
+///
+/// Also canonicalizes embedded `ApplyKeyMap` steps: `column` → `columns` and
+/// (best-effort) `output_column` → `output_bindings`, without changing Apply semantics.
+/// Apply domain code still soft-reads legacy shapes that could not be folded.
+fn migrate_v5_to_v6(obj: &mut serde_json::Map<String, Value>) -> Result<(), String> {
+    let Some(ws) = obj.get_mut("workspace").and_then(|w| w.as_object_mut()) else {
+        return Ok(());
+    };
+
+    // local map id → primary output column (first canonical output) for Apply bindings.
+    let mut map_primary_output: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+
+    if let Some(maps) = ws.get_mut("key_maps").and_then(|m| m.as_array_mut()) {
+        for (i, map) in maps.iter_mut().enumerate() {
+            let mut def: KeyMapDef = serde_json::from_value(map.clone())
+                .map_err(|e| format!("migrate v5→v6: key_maps[{i}]: {e}"))?;
+            def.canonicalize();
+            if !def.id.is_empty() {
+                if let Some(first) = def.output_columns.first() {
+                    map_primary_output.insert(def.id.clone(), first.clone());
+                }
+            }
+            *map = serde_json::to_value(&def)
+                .map_err(|e| format!("migrate v5→v6: key_maps[{i}]: {e}"))?;
+        }
+    }
+
+    let Some(queries) = ws.get_mut("queries").and_then(|q| q.as_array_mut()) else {
+        return Ok(());
+    };
+    for query in queries {
+        let Some(steps) = query
+            .as_object_mut()
+            .and_then(|q| q.get_mut("steps"))
+            .and_then(|s| s.as_array_mut())
+        else {
+            continue;
+        };
+        for step in steps {
+            let Some(s) = step.as_object_mut() else {
+                continue;
+            };
+            if s.get("type").and_then(|t| t.as_str()) != Some("ApplyKeyMap") {
+                continue;
+            }
+            // Serde shape is `{ type, payload }`; tolerate flat steps like strip_source_keymap_entries.
+            if s.get("payload").map(Value::is_object).unwrap_or(false) {
+                let apply = s.get_mut("payload").and_then(|p| p.as_object_mut()).unwrap();
+                canonicalize_apply_keymap_json(apply, &map_primary_output)?;
+            } else {
+                canonicalize_apply_keymap_json(s, &map_primary_output)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn canonicalize_apply_keymap_json(
+    apply: &mut serde_json::Map<String, Value>,
+    map_primary_output: &std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    // Embedded entry snapshots.
+    if let Some(entries) = apply.get_mut("entries").and_then(|e| e.as_array_mut()) {
+        for (i, entry) in entries.iter_mut().enumerate() {
+            let mut e: KeyMapEntry = serde_json::from_value(entry.clone())
+                .map_err(|err| format!("migrate v5→v6: ApplyKeyMap entries[{i}]: {err}"))?;
+            e.canonicalize();
+            *entry = serde_json::to_value(&e)
+                .map_err(|err| format!("migrate v5→v6: ApplyKeyMap entries[{i}]: {err}"))?;
+        }
+    }
+
+    // Fact columns: `columns` wins (apply_keymap_columns); else fold `column`.
+    let has_columns = apply
+        .get("columns")
+        .and_then(|c| c.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    if !has_columns {
+        if let Some(col) = json_string_field(apply, "column") {
+            apply.insert("columns".into(), Value::Array(vec![Value::String(col)]));
+        }
+    }
+    apply.remove("column");
+
+    // Output bindings: bindings win; else best-effort fold of `output_column`.
+    let has_bindings = apply
+        .get("output_bindings")
+        .and_then(|b| b.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    if has_bindings {
+        apply.remove("output_column");
+    } else if json_string_field(apply, "output_column").is_some() {
+        // External / unknown maps cannot be folded without inventing map_column; leave
+        // `output_column` for the Apply runtime soft-read (documented residual for 1c/1d).
+        let _ = fold_apply_keymap_bindings(apply, map_primary_output);
+    }
+    Ok(())
 }
 
 /// ADR-0037 — KeyMap multi-output: fold scalar To into output lists; rewrite Apply bindings.
@@ -1301,5 +1423,378 @@ mod tests {
         let p = Project::from_json(legacy).unwrap();
         assert_eq!(p.execution_engine, ExecutionEngine::Duckdb);
         assert_eq!(p.destination.kind, DestinationKind::Duckdb);
+    }
+}
+
+/// ADR-0056 Phase 1a — v5→v6 KeyMap canonicalization fixtures.
+#[cfg(test)]
+mod keymap_v6_tests {
+    use super::*;
+    use crate::model::{KeyMapDef, KeyMapEntry, TransformationStep};
+    use serde_json::json;
+
+    fn doc(key_maps: Value, queries: Value) -> Value {
+        json!({
+            "format_version": 5,
+            "id": "p",
+            "name": "v5",
+            "connections": [],
+            "sources": [],
+            "workspace": {
+                "queries": queries,
+                "focus_query_id": "",
+                "key_maps": key_maps
+            },
+            "dbt_target": "v1"
+        })
+    }
+
+    fn migrate(mut v: Value) -> Value {
+        migrate_project_document(&mut v).expect("migrate");
+        assert_eq!(v["format_version"], json!(PROJECT_FORMAT_VERSION));
+        v
+    }
+
+    fn map0(v: &Value) -> &Value {
+        &v["workspace"]["key_maps"][0]
+    }
+
+    fn assert_no_legacy_map(m: &Value) {
+        let o = m.as_object().unwrap();
+        assert!(!o.contains_key("from_column"), "from_column leaked: {m}");
+        assert!(!o.contains_key("to_column"), "to_column leaked: {m}");
+        for e in o["entries"].as_array().unwrap() {
+            let e = e.as_object().unwrap();
+            assert!(!e.contains_key("from"), "entry from leaked: {e:?}");
+            assert!(!e.contains_key("to"), "entry to leaked: {e:?}");
+        }
+    }
+
+    #[test]
+    fn format_version_is_6() {
+        assert_eq!(PROJECT_FORMAT_VERSION, 6);
+    }
+
+    #[test]
+    fn single_column_legacy() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "sku", "to_column": "product_id",
+                "entries": [{"from": "A", "to": "1"}]
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["from_columns"], json!(["sku"]));
+        assert_eq!(m["output_columns"], json!(["product_id"]));
+        assert_eq!(m["entries"][0]["from_parts"], json!(["A"]));
+        assert_eq!(m["entries"][0]["output_values"], json!(["1"]));
+    }
+
+    #[test]
+    fn composite_from_columns_and_parts() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "a", "from_columns": ["a", "b"],
+                "to_column": "out", "output_columns": ["out"],
+                "entries": [{"from": "x", "from_parts": ["x", "y"], "to": "1", "output_values": ["1"]}]
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["from_columns"], json!(["a", "b"]));
+        assert_eq!(m["entries"][0]["from_parts"], json!(["x", "y"]));
+    }
+
+    #[test]
+    fn multi_output() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "from", "from_columns": ["from"],
+                "to_column": "to", "output_columns": ["p", "q"],
+                "entries": [{"from": "A", "from_parts": ["A"], "to": "1", "output_values": ["1", "2"]}]
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["output_columns"], json!(["p", "q"]));
+        assert_eq!(m["entries"][0]["output_values"], json!(["1", "2"]));
+    }
+
+    #[test]
+    fn conflicting_from_column_vs_from_columns_prefers_vector() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "legacy", "from_columns": ["k1", "k2"],
+                "output_columns": ["o"],
+                "entries": []
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["from_columns"], json!(["k1", "k2"]));
+    }
+
+    #[test]
+    fn stale_default_output_columns_loses_to_to_column() {
+        // KeyMapDef::new used to set output_columns=["to"]; a later to_column edit must win.
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "from", "to_column": "offer_sk",
+                "output_columns": ["to"],
+                "entries": []
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["output_columns"], json!(["offer_sk"]));
+        // Typed result matches the *_eff rule evaluated on the original shape.
+        let mut def = KeyMapDef::new("m", "m");
+        def.to_column = "offer_sk".into();
+        assert_eq!(def.output_columns_eff(), vec!["offer_sk".to_string()]);
+    }
+
+    #[test]
+    fn explicit_output_columns_not_default_wins_over_to_column() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "from", "to_column": "to",
+                "output_columns": ["real"],
+                "entries": []
+            }]),
+            json!([]),
+        ));
+        assert_eq!(map0(&v)["output_columns"], json!(["real"]));
+    }
+
+    #[test]
+    fn entry_from_vs_from_parts_prefers_parts() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_columns": ["a", "b"], "output_columns": ["o"],
+                "entries": [
+                    {"from": "legacy", "from_parts": ["p1", "p2"], "to": "legacy_to", "output_values": ["v"]},
+                    {"from": "only_legacy", "to": "t"}
+                ]
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["entries"][0]["from_parts"], json!(["p1", "p2"]));
+        assert_eq!(m["entries"][0]["output_values"], json!(["v"]));
+        assert_eq!(m["entries"][1]["from_parts"], json!(["only_legacy"]));
+        assert_eq!(m["entries"][1]["output_values"], json!(["t"]));
+    }
+
+    #[test]
+    fn empty_draft_gets_canonical_defaults_and_empty_entries_stay_empty() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "draft", "storage": {"kind": "seed"},
+                "entries": [{"from": "", "to": ""}, {}]
+            }]),
+            json!([]),
+        ));
+        let m = map0(&v);
+        assert_no_legacy_map(m);
+        assert_eq!(m["from_columns"], json!(["from"]));
+        assert_eq!(m["output_columns"], json!(["to"]));
+        // No invented values for empty draft rows.
+        assert!(m["entries"][0].get("from_parts").is_none());
+        assert!(m["entries"][0].get("output_values").is_none());
+        assert!(m["entries"][1].get("from_parts").is_none());
+    }
+
+    #[test]
+    fn apply_keymap_columns_and_bindings_canonicalized() {
+        let v = migrate(doc(
+            json!([{
+                "id": "map_sku", "name": "sku", "storage": {"kind": "seed"},
+                "from_column": "from", "to_column": "pid",
+                "output_columns": ["to"],
+                "entries": []
+            }]),
+            json!([{
+                "id": "q1", "name": "q1", "execution": "local",
+                "steps": [{
+                    "type": "ApplyKeyMap",
+                    "payload": {
+                        "column": "sku",
+                        "output_column": "product_id",
+                        "map_id": "map_sku",
+                        "entries": [{"from": "A", "to": "1"}]
+                    }
+                }]
+            }]),
+        ));
+        let payload = &v["workspace"]["queries"][0]["steps"][0]["payload"];
+        assert!(payload.get("column").is_none());
+        assert_eq!(payload["columns"], json!(["sku"]));
+        assert!(payload.get("output_column").is_none());
+        // map primary output after canonicalize (stale default lost to to_column).
+        assert_eq!(
+            payload["output_bindings"],
+            json!([{"map_column": "pid", "destination_column": "product_id"}])
+        );
+        assert_eq!(payload["entries"][0]["from_parts"], json!(["A"]));
+        assert_eq!(payload["entries"][0]["output_values"], json!(["1"]));
+        assert!(payload["entries"][0].get("from").is_none());
+    }
+
+    #[test]
+    fn apply_columns_array_wins_over_conflicting_column() {
+        let v = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_columns": ["a", "b"], "output_columns": ["o"], "entries": []
+            }]),
+            json!([{
+                "id": "q1", "name": "q1", "execution": "local",
+                "steps": [{
+                    "type": "ApplyKeyMap",
+                    "payload": {
+                        "column": "stale", "columns": ["x", "y"],
+                        "output_bindings": [{"map_column": "o", "destination_column": "d"}],
+                        "output_column": "ignored",
+                        "map_id": "m"
+                    }
+                }]
+            }]),
+        ));
+        let payload = &v["workspace"]["queries"][0]["steps"][0]["payload"];
+        assert_eq!(payload["columns"], json!(["x", "y"]));
+        assert!(payload.get("column").is_none());
+        assert!(payload.get("output_column").is_none());
+    }
+
+    #[test]
+    fn apply_external_without_bindings_left_for_runtime_soft_read() {
+        let v = migrate(doc(
+            json!([]),
+            json!([{
+                "id": "q1", "name": "q1", "execution": "local",
+                "steps": [{
+                    "type": "ApplyKeyMap",
+                    "payload": {
+                        "column": "sku",
+                        "output_column": "product_id",
+                        "map_id": {"scope": "reference", "reference_id": "r1", "id": "m"}
+                    }
+                }]
+            }]),
+        ));
+        let payload = &v["workspace"]["queries"][0]["steps"][0]["payload"];
+        assert_eq!(payload["columns"], json!(["sku"]));
+        assert_eq!(payload["output_column"], json!("product_id"));
+    }
+
+    #[test]
+    fn migration_is_idempotent_and_roundtrips_via_from_json() {
+        let v1 = migrate(doc(
+            json!([{
+                "id": "m", "name": "m", "storage": {"kind": "seed"},
+                "from_column": "sku", "to_column": "pid",
+                "entries": [{"from": "A", "to": "1"}]
+            }]),
+            json!([]),
+        ));
+        let mut v2 = v1.clone();
+        migrate_project_document(&mut v2).unwrap();
+        assert_eq!(v1, v2);
+
+        let p = Project::from_json(&v1.to_string()).unwrap();
+        let map = &p.workspace.key_maps[0];
+        assert!(map.is_canonical());
+        assert_eq!(map.from_columns, vec!["sku".to_string()]);
+        assert_eq!(map.output_columns, vec!["pid".to_string()]);
+        let out: Value = serde_json::from_str(&p.to_json_pretty().unwrap()).unwrap();
+        assert_no_legacy_map(map0(&out));
+        assert_eq!(out["format_version"], json!(6));
+    }
+
+    #[test]
+    fn to_json_pretty_canonicalizes_in_memory_legacy_values() {
+        let mut p = Project::from_json(
+            &migrate(doc(json!([]), json!([]))).to_string(),
+        )
+        .unwrap();
+        let mut def = KeyMapDef::new("m", "m");
+        // Legacy-shaped value (as if built by an old writer): vectors empty, scalars set.
+        def.from_columns.clear();
+        def.output_columns.clear();
+        def.from_column = "sku".into();
+        def.to_column = "pid".into();
+        def.entries = vec![KeyMapEntry {
+            from: "A".into(),
+            to: "1".into(),
+            ..Default::default()
+        }];
+        p.workspace.key_maps = vec![def];
+        let out: Value = serde_json::from_str(&p.to_json_pretty().unwrap()).unwrap();
+        let m = map0(&out);
+        assert_no_legacy_map(m);
+        assert_eq!(m["from_columns"], json!(["sku"]));
+        assert_eq!(m["output_columns"], json!(["pid"]));
+    }
+
+    #[test]
+    fn constructors_write_canonical_only() {
+        let d = KeyMapDef::new("m", "m");
+        assert!(d.is_canonical());
+        assert_eq!(d.from_columns, vec!["from".to_string()]);
+        assert_eq!(d.output_columns, vec!["to".to_string()]);
+        for e in [
+            KeyMapEntry::pair("a", "b"),
+            KeyMapEntry::parts(vec!["a".into(), "b".into()], "c"),
+            KeyMapEntry::parts_multi(vec!["a".into()], vec!["b".into(), "c".into()]),
+        ] {
+            assert!(e.is_canonical());
+            assert!(!e.from_parts.is_empty() && !e.output_values.is_empty());
+        }
+    }
+
+    #[test]
+    fn apply_step_deserializes_canonical_columns() {
+        let v = migrate(doc(
+            json!([{ "id": "m", "name": "m", "storage": {"kind": "seed"}, "entries": [] }]),
+            json!([{
+                "id": "q1", "name": "q1", "execution": "local",
+                "steps": [{
+                    "type": "ApplyKeyMap",
+                    "payload": { "column": "sku", "output_column": "pid", "map_id": "m" }
+                }]
+            }]),
+        ));
+        let p = Project::from_json(&v.to_string()).unwrap();
+        match &p.workspace.queries[0].steps[0] {
+            TransformationStep::ApplyKeyMap {
+                column,
+                columns,
+                output_bindings,
+                output_column,
+                ..
+            } => {
+                assert!(column.is_empty());
+                assert_eq!(columns, &vec!["sku".to_string()]);
+                assert!(output_column.is_none());
+                assert_eq!(output_bindings.len(), 1);
+                assert_eq!(output_bindings[0].map_column, "to");
+                assert_eq!(output_bindings[0].destination_column, "pid");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
     }
 }

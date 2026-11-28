@@ -1529,9 +1529,9 @@ fn fill_source_map(
         db_schema: Some(rel.schema.clone()),
     };
     map.from_columns = from_columns.to_vec();
-    map.from_column = from_columns.first().cloned().unwrap_or_default();
+    map.from_column.clear();
     map.output_columns = output_columns.to_vec();
-    map.to_column = output_columns.first().cloned().unwrap_or_default();
+    map.to_column.clear();
     map.editable_columns = editable_columns.to_vec();
     match binding.time_mode {
         ImportTimeMode::Static => {

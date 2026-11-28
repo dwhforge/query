@@ -114,9 +114,10 @@ fn normalize_entry(entry: &KeyMapEntry, arity: usize) -> Result<KeyMapEntry, Str
         return Err(format!("refused: empty output for from {parts:?}"));
     }
     let mut out = entry.clone();
-    out.from = parts[0].clone();
+    // Canonical only (format v6): do not reconstruct legacy `from` / `to`.
+    out.from.clear();
     out.from_parts = parts;
-    out.to = outs[0].clone();
+    out.to.clear();
     out.output_values = outs;
     Ok(out)
 }

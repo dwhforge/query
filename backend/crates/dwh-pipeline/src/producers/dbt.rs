@@ -1491,7 +1491,6 @@ mod tests {
         use crate::model::{KeyMapDef, KeyMapEntry};
         let mut map = KeyMapDef::new("offer_day", "offer");
         map.from_columns = vec!["ext_offer_id".into(), "as_of_day".into()];
-        map.to_column = "offer_sk".into();
         map.output_columns = vec!["offer_sk".into()];
         map.entries = vec![KeyMapEntry::parts(
             vec!["001".into(), "2024-06-01".into()],

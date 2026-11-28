@@ -210,7 +210,7 @@ fn mapping_revision(
         "name": km.name,
         "storage": serde_json::to_value(&km.storage).map_err(|e| e.to_string())?,
         "from_columns": km.from_columns_eff(),
-        "to_column": km.to_column,
+        "to_column": km.primary_to_column(),
         "editable_columns": km.editable_columns,
     });
     if km.is_seed_backed() {
@@ -1603,7 +1603,7 @@ fn materialize_map_for_reference(
             }
             let body = fs::read_to_string(&seed)
                 .map_err(|e| format!("read seed {}: {e}", seed.display()))?;
-            let (from_cols, to_col) = (map.from_columns_eff(), map.to_column.clone());
+            let (from_cols, to_col) = (map.from_columns_eff(), map.primary_to_column());
             map.entries = crate::emit::parse_key_map_seed_csv_cols(&body, &from_cols, &to_col)?;
         }
     } else if matches!(map.storage, KeyMapStorage::Source { .. }) {

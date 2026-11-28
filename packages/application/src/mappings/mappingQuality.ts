@@ -137,7 +137,7 @@ export function qualityProjectionCacheKey(
       rows = [...map.entries]
         .map((e) => {
           const from = (
-            e.from_parts?.length ? e.from_parts.join("\0") : e.from
+            e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")
           ).trim();
           const attrs = Object.entries(e.attrs ?? {})
             .sort(([a], [b]) => a.localeCompare(b))
@@ -153,7 +153,7 @@ export function qualityProjectionCacheKey(
       const tail = map.entries[n - 1];
       const label = (e: (typeof map.entries)[0] | undefined) =>
         e
-          ? `${(e.from_parts?.length ? e.from_parts.join("\0") : e.from).trim()}\t${e.to}`
+          ? `${(e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim()}\t${e.to}`
           : "";
       rows = `n=${n}|${label(head)}|${label(mid)}|${label(tail)}`;
     }

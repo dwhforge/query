@@ -414,8 +414,7 @@ mod tests {
         km.storage = KeyMapStorage::Query {
             query_id: "q_map".into(),
         };
-        km.from_column = "alias".into();
-        km.to_column = "canon".into();
+        km.from_columns = vec!["alias".into()];
         km.output_columns = vec!["canon".into()];
         let ws = Workspace {
             queries: vec![
@@ -512,8 +511,7 @@ mod tests {
             connection_id: Some("pg1".into()),
             db_schema: None,
         };
-        km.from_column = "alias".into();
-        km.to_column = "canon".into();
+        km.from_columns = vec!["alias".into()];
         km.output_columns = vec!["canon".into()];
         // Large cache must not appear as VALUES when source relation is used.
         km.entries = (0..100)

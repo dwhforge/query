@@ -338,9 +338,8 @@ pub fn demo_keymap_offer(fixtures: &Path) -> Result<Workspace, String> {
         "offer_sk",
     )?;
     let mut map = KeyMapDef::new("map_offer_day", "Offer id + day → offer_sk");
-    map.from_column = "ext_offer_id".into();
     map.from_columns = vec!["ext_offer_id".into(), "as_of_day".into()];
-    map.to_column = "offer_sk".into();
+    map.output_columns = vec!["offer_sk".into()];
     map.entries = entries.clone();
 
     Ok(Workspace {
@@ -405,8 +404,8 @@ pub fn demo_keymap_pg_crosswalk(_fixtures: &Path) -> Result<Workspace, String> {
         connection_id: Some(PG_CONN.into()),
             db_schema: None,
         };
-    map.from_column = "pos_sku".into();
-    map.to_column = "wms_item".into();
+    map.from_columns = vec!["pos_sku".into()];
+    map.output_columns = vec!["wms_item".into()];
     map.editable_columns = vec!["product_name".into(), "confidence".into()];
     map.entries = vec![];
 
@@ -486,8 +485,8 @@ pub fn demo_keymap_pg_dual(fixtures: &Path) -> Result<Workspace, String> {
         connection_id: Some(PG_CONN.into()),
             db_schema: None,
         };
-    map_sales.from_column = "alias_name".into();
-    map_sales.to_column = "party_id".into();
+    map_sales.from_columns = vec!["alias_name".into()];
+    map_sales.output_columns = vec!["party_id".into()];
     map_sales.editable_columns = vec!["note".into()];
     map_sales.entries = vec![];
 
@@ -498,8 +497,8 @@ pub fn demo_keymap_pg_dual(fixtures: &Path) -> Result<Workspace, String> {
         connection_id: Some(PG_CONN.into()),
             db_schema: None,
         };
-    map_spend.from_column = "legal_name".into();
-    map_spend.to_column = "party_id".into();
+    map_spend.from_columns = vec!["legal_name".into()];
+    map_spend.output_columns = vec!["party_id".into()];
     map_spend.editable_columns = vec!["note".into()];
     map_spend.entries = vec![];
 
@@ -639,8 +638,8 @@ pub fn demo_keymap_mixed(fixtures: &Path) -> Result<Workspace, String> {
         connection_id: Some(PG_CONN.into()),
             db_schema: None,
         };
-    map.from_column = "pos_sku".into();
-    map.to_column = "wms_item".into();
+    map.from_columns = vec!["pos_sku".into()];
+    map.output_columns = vec!["wms_item".into()];
     map.editable_columns = vec!["product_name".into(), "confidence".into()];
     map.entries = vec![];
 

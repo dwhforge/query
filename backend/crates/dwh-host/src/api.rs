@@ -532,113 +532,29 @@ fn demo_keymap(fixtures: &Path) -> Result<Workspace, String> {
     // Near-lexical leftovers (Probe / fuzzy / Add to map…):
     //   SBUX, McDonalds, Costa, RedBull GmbH
     company_map.entries = vec![
-        KeyMapEntry {
-            from: "STARBUCKS CORP".into(),
-            to: "STBUX".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Nestle SA".into(),
-            to: "NESTLE".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "NESTLÉ INTERNATIONAL".into(),
-            to: "NESTLE".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Coca Cola Co".into(),
-            to: "KO".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "THE COCA-COLA COMPANY".into(),
-            to: "KO".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Pepsi Co".into(),
-            to: "PEP".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "PEPSICO INC".into(),
-            to: "PEP".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Danone Group".into(),
-            to: "DANO".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "DANONE SA".into(),
-            to: "DANO".into(),
-            ..Default::default()
-        },
+        KeyMapEntry::pair("STARBUCKS CORP", "STBUX"),
+        KeyMapEntry::pair("Nestle SA", "NESTLE"),
+        KeyMapEntry::pair("NESTLÉ INTERNATIONAL", "NESTLE"),
+        KeyMapEntry::pair("Coca Cola Co", "KO"),
+        KeyMapEntry::pair("THE COCA-COLA COMPANY", "KO"),
+        KeyMapEntry::pair("Pepsi Co", "PEP"),
+        KeyMapEntry::pair("PEPSICO INC", "PEP"),
+        KeyMapEntry::pair("Danone Group", "DANO"),
+        KeyMapEntry::pair("DANONE SA", "DANO"),
         // spend-side legal name only — sales uses ticker DEO (unmapped, LLM lab)
-        KeyMapEntry {
-            from: "DIAGEO PLC".into(),
-            to: "UBL".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Heineken NV".into(),
-            to: "HEIN".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "HEINEKEN N.V.".into(),
-            to: "HEIN".into(),
-            ..Default::default()
-        },
+        KeyMapEntry::pair("DIAGEO PLC", "UBL"),
+        KeyMapEntry::pair("Heineken NV", "HEIN"),
+        KeyMapEntry::pair("HEINEKEN N.V.", "HEIN"),
         // spend-side only — sales uses old name "The South African Breweries" (unmapped)
-        KeyMapEntry {
-            from: "AB INBEV".into(),
-            to: "ABEV".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Yum Brands".into(),
-            to: "YUM".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "YUM! BRANDS INC".into(),
-            to: "YUM".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Mondelez Int".into(),
-            to: "MOND".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "MONDELEZ INTERNATIONAL".into(),
-            to: "MOND".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Unilever PLC".into(),
-            to: "UNIL".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "UNILEVER N.V.".into(),
-            to: "UNIL".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "Keurig DrPepper".into(),
-            to: "KDP".into(),
-            ..Default::default()
-        },
-        KeyMapEntry {
-            from: "KEURIG DR PEPPER".into(),
-            to: "KDP".into(),
-            ..Default::default()
-        },
+        KeyMapEntry::pair("AB INBEV", "ABEV"),
+        KeyMapEntry::pair("Yum Brands", "YUM"),
+        KeyMapEntry::pair("YUM! BRANDS INC", "YUM"),
+        KeyMapEntry::pair("Mondelez Int", "MOND"),
+        KeyMapEntry::pair("MONDELEZ INTERNATIONAL", "MOND"),
+        KeyMapEntry::pair("Unilever PLC", "UNIL"),
+        KeyMapEntry::pair("UNILEVER N.V.", "UNIL"),
+        KeyMapEntry::pair("Keurig DrPepper", "KDP"),
+        KeyMapEntry::pair("KEURIG DR PEPPER", "KDP"),
     ];
 
     Ok(Workspace {

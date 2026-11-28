@@ -272,7 +272,7 @@ mod tests {
         let r = sync_key_maps_from_export(&mut ws, &dir).unwrap();
         assert_eq!(r.updated_maps, 1);
         assert_eq!(ws.key_maps[0].entries.len(), 2);
-        assert_eq!(ws.key_maps[0].entries[0].to, "online");
+        assert_eq!(ws.key_maps[0].entries[0].primary_to(), "online");
         match &ws.queries[0].steps[0] {
             TransformationStep::ApplyKeyMap { entries, .. } => {
                 assert_eq!(entries.len(), 2);
@@ -386,7 +386,7 @@ mod tests {
             "to",
         );
         let back = parse_key_map_seed_csv(&body).unwrap();
-        assert_eq!(back[0].from, "001");
+        assert_eq!(back[0].from_parts_eff()[0], "001");
     }
 
     #[test]
@@ -400,8 +400,8 @@ mod tests {
         let body = key_map_seed_csv(&entries);
         let back = parse_key_map_seed_csv(&body).unwrap();
         assert_eq!(back.len(), 1);
-        assert_eq!(back[0].from, "a\nb");
-        assert_eq!(back[0].to, "x");
+        assert_eq!(back[0].from_parts_eff()[0], "a\nb");
+        assert_eq!(back[0].primary_to(), "x");
     }
 
     #[test]
@@ -409,7 +409,6 @@ mod tests {
         let dir = tempfile_dir();
         let mut map = KeyMapDef::new("sku_pv", "sku");
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
-        map.to_column = "product_id".into();
         map.entries = vec![KeyMapEntry::parts_multi(
             vec!["X1".into()],
             vec!["P1".into(), "BLUE-M".into()],

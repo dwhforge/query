@@ -6,19 +6,21 @@
  */
 export type KeyMapEntry = { 
 /**
- * Legacy / arity-1 convenience From. Prefer `from_parts` when arity > 1.
+ * Legacy arity-1 From — **read-only for pre-v6 files** (ADR-0056 / format v6).
+ * Never written after canonicalize; canonical SoT is `from_parts`.
  */
-from: string, 
+from?: string, 
 /**
- * From tuple aligned to [`KeyMapDef::from_columns_eff`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
+ * Canonical From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
  */
 from_parts?: Array<string>, 
 /**
- * Legacy single To. Prefer `output_values` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+ * Legacy single To — **read-only for pre-v6 files**. Canonical SoT is `output_values`
+ * ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
  */
 to?: string, 
 /**
- * Output values aligned to [`KeyMapDef::output_columns_eff`].
+ * Canonical output values aligned to [`KeyMapDef::output_columns`].
  */
 output_values?: Array<string>, 
 /**

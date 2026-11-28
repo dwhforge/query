@@ -100,7 +100,7 @@ function mapLiteFingerprint(map: KeyMapDef): string {
   if (n === 0) return `${map.id}:0`;
   const label = (e: KeyMapDef["entries"][0] | undefined) =>
     e
-      ? `${(e.from_parts?.length ? e.from_parts.join("\0") : e.from).trim()}→${e.to}`
+      ? `${(e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim()}→${e.to}`
       : "";
   if (n <= 8) {
     return `${map.id}:${n}:${map.entries.map((e) => label(e)).join("|")}`;

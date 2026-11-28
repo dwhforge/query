@@ -50,9 +50,11 @@ expression: string, mode: DeriveMode, op?: DeriveOp,
  */
 sql_dialect?: SqlDialectTag, } } | { "type": "GroupBy", "payload": { dimensions: Array<string>, aggregates: Array<string>, } } | { "type": "SortBy", "payload": { column: string, descending: boolean, } } | { "type": "Limit", "payload": { n: number, } } | { "type": "Join", "payload": { right_query_id: ObjectTarget, join_type: JoinType, left_on: Array<string>, right_on: Array<string>, } } | { "type": "Append", "payload": { other_query_ids: Array<ObjectTarget>, } } | { "type": "CustomSql", "payload": { raw_sql: string, } } | { "type": "NormalizeKey", "payload": { columns: Array<string>, ops: Array<NormalizeOp>, } } | { "type": "ApplyKeyMap", "payload": { 
 /**
- * Legacy single fact column (arity 1). Prefer `columns` when set.
+ * Legacy single fact column (arity 1) — **read-only for pre-v6 files**; v5→v6
+ * migration moves it into `columns`. Apply domain still soft-reads it via
+ * [`apply_keymap_columns`] until Phase 1c/1d.
  */
-column: string, 
+column?: string, 
 /**
  * Fact columns matching KeyMap `from_columns` (ordered).
  */

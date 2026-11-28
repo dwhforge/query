@@ -2504,8 +2504,8 @@ mod tests {
     fn header_csv_skips_from_to_row() {
         let rows = parse_key_map_seed_csv("from,to\n001,online\n").unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].from, "001");
-        assert_eq!(rows[0].to, "online");
+        assert_eq!(rows[0].from_parts_eff()[0], "001");
+        assert_eq!(rows[0].primary_to(), "online");
     }
 
     #[test]
@@ -2519,7 +2519,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].from, "001");
+        assert_eq!(rows[0].from_parts_eff()[0], "001");
     }
 
     #[test]
@@ -2641,10 +2641,10 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
         )
         .unwrap();
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].from, "A");
-        assert_eq!(entries[0].to, "A");
-        assert_eq!(entries[1].from, "B");
-        assert_eq!(entries[1].to, "C");
+        assert_eq!(entries[0].from_parts_eff()[0], "A");
+        assert_eq!(entries[0].primary_to(), "A");
+        assert_eq!(entries[1].from_parts_eff()[0], "B");
+        assert_eq!(entries[1].primary_to(), "C");
     }
 
     #[test]

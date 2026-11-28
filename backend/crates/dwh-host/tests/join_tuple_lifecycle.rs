@@ -266,10 +266,12 @@ fn lifecycle(width: usize, batch: bool) {
     );
     drop(host);
     let mut reopened = Host::start(&root.0);
-    let loaded = reopened.rpc(
+    // ProjectContext envelope (ADR-0056 Phase 1a): `{ project, root_path }`.
+    let loaded_ctx = reopened.rpc(
         "load_project",
         json!({"path": project_path, "remember": false}),
     );
+    let loaded = loaded_ctx["project"].clone();
     assert_eq!(
         loaded["workspace"]["key_maps"][0]["from_columns"],
         json!(from_columns)

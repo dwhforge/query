@@ -323,15 +323,13 @@ mod tests {
         .unwrap();
 
         let mut map = KeyMapDef::new("km_products", "Products");
-        map.from_column = "system_code".into();
         map.from_columns = vec!["system_code".into(), "product_code".into()];
-        map.to_column = "canonical_id".into();
         map.output_columns = vec!["canonical_id".into()];
         map.entries = vec![
             KeyMapEntry::parts(vec!["SYS".into(), "P1".into()], "CAN-1"),
             KeyMapEntry::parts(vec!["SYS".into(), "P2".into()], "CAN-2"),
         ];
-        map.canonicalize_outputs();
+        map.canonicalize();
         let mut owner = Project {
             format_version: dwh_pipeline::PROJECT_FORMAT_VERSION,
             id: "proj_owner".into(),

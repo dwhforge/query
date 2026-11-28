@@ -37,7 +37,7 @@ fn write_constants(out: &PathBuf) {
     let default_derive_mode =
         serde_json::to_string(&DeriveMode::default()).expect("serialize DeriveMode");
     let default_from_column =
-        serde_json::to_string(&KeyMapDef::new("", "").from_column).expect("serialize from_column");
+        serde_json::to_string(&KeyMapDef::new("", "").from_columns[0]).expect("serialize from_column");
     let default_key_map_skeleton = serde_json::to_string(&KeyMapDef::new("", ""))
         .expect("serialize KeyMapDef::new skeleton");
 

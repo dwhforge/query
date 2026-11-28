@@ -62,7 +62,7 @@ export function planBatchTupleMapping(workspace: Workspace, ctx: KeyMapJoinCtx, 
   const ready = result!;
   const mapKeys = new Set<string>();
   for (const entry of ready.map.entries) {
-    const parts = entry.from_parts?.length ? entry.from_parts : [entry.from];
+    const parts = entry.from_parts?.length ? entry.from_parts : [entry.from ?? ""];
     const key = tupleIdentity(parts);
     if (mapKeys.has(key)) return { error: `Mapping contains duplicate From tuple ${key}. Resolve duplicates in Mapping first.` };
     mapKeys.add(key);
@@ -96,7 +96,7 @@ export function planTupleMapping(workspace: Workspace, ctx: KeyMapJoinCtx, selec
     from_column: fromColumns[0], output_columns: outputColumns, to_column: outputColumns[0] };
   const key = tupleIdentity(selection.fromParts);
   const entries = [...base.entries];
-  const matches = entries.flatMap((e, i) => tupleIdentity(e.from_parts?.length ? e.from_parts : [e.from]) === key ? [i] : []);
+  const matches = entries.flatMap((e, i) => tupleIdentity(e.from_parts?.length ? e.from_parts : [e.from ?? ""]) === key ? [i] : []);
   if (matches.length > 1) return { error: "Mapping contains duplicate From tuples. Resolve duplicates in Mapping first." };
   if (matches.length) {
     const index = matches[0]!;

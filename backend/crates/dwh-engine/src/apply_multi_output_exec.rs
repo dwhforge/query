@@ -13,11 +13,10 @@ mod tests {
 
     fn multi_output_ws(fact_sql: &str, map_entries: Vec<KeyMapEntry>) -> Workspace {
         let mut map = KeyMapDef::new("sku_map", "sku");
-        map.from_column = "sku".into();
-        map.to_column = "product_id".into();
+        map.from_columns = vec!["sku".into()];
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
         map.entries = map_entries;
-        map.canonicalize_outputs();
+        map.canonicalize();
         Workspace {
             queries: vec![QueryDef {
                 id: "q".into(),
@@ -57,11 +56,10 @@ mod tests {
         map.storage = dwh_pipeline::KeyMapStorage::Query {
             query_id: "q_map".into(),
         };
-        map.from_column = "sku".into();
-        map.to_column = "product_id".into();
+        map.from_columns = vec!["sku".into()];
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
         map.entries = vec![];
-        map.canonicalize_outputs();
+        map.canonicalize();
         Workspace {
             queries: vec![
                 QueryDef {

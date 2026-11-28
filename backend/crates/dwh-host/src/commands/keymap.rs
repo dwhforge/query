@@ -121,9 +121,7 @@ mod tests {
             db_schema: Some("dwh_import_gate".into()),
         };
         map.from_columns = vec!["supplier_id".into()];
-        map.from_column = "supplier_id".into();
         map.output_columns = vec!["product_id".into()];
-        map.to_column = "product_id".into();
         map
     }
 

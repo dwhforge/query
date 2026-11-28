@@ -378,15 +378,13 @@ export function emptyKeyMap(name = "Key map"): KeyMapDef {
     name: "",
     entries: [...DEFAULT_KEY_MAP_SKELETON.entries],
     storage: { ...DEFAULT_KEY_MAP_SKELETON.storage },
-    from_column: DEFAULT_KEY_MAP_SKELETON.from_column,
-    to_column: DEFAULT_KEY_MAP_SKELETON.to_column,
+    from_columns: [...DEFAULT_KEY_MAP_SKELETON.from_columns],
     output_columns: [...DEFAULT_KEY_MAP_SKELETON.output_columns],
   };
   return {
     ...skeleton,
     id,
     name,
-    from_columns: [DEFAULT_KEY_MAP_SKELETON.from_column],
   };
 }
 

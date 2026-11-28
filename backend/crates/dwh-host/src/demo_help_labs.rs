@@ -232,9 +232,7 @@ pub fn demo_name_region_match(fixtures: &Path) -> Result<Workspace, String> {
         "map_pos_to_vendor",
         "POS vendor_label+region → vendor_id (same name ≠ same company across regions)",
     );
-    map.from_column = "vendor_label".into();
     map.from_columns = vec!["vendor_label".into(), "region".into()];
-    map.to_column = "vendor_id".into();
     map.output_columns = vec!["vendor_id".into()];
     map.entries = entries.clone();
 

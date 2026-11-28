@@ -18,19 +18,21 @@ entries: Array<KeyMapEntry>,
  */
 storage: KeyMapStorage, 
 /**
- * Legacy single From column on the map relation (default `from`). Prefer `from_columns`.
+ * Legacy single From column — **read-only for pre-v6 files**. Never written after
+ * canonicalize; canonical SoT is `from_columns` (len ≥ 1).
  */
-from_column: string, 
+from_column?: string, 
 /**
- * From columns on the map relation (ordered). Soft-migrate: empty → `[from_column]`.
+ * Canonical From columns on the map relation (ordered, len ≥ 1 after canonicalize).
  */
 from_columns?: Array<string>, 
 /**
- * Legacy single To column on the map relation. Prefer `output_columns`.
+ * Legacy single To column — **read-only for pre-v6 files**. Canonical SoT is
+ * `output_columns` (len ≥ 1 after canonicalize).
  */
 to_column?: string, 
 /**
- * Ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+ * Canonical ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
  */
 output_columns?: Array<string>, 
 /**

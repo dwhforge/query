@@ -239,8 +239,8 @@ fn actual_prejoin_transforms_and_consumed_right_output_are_authoritative() {
         {"type":"Join","payload":{"right_query_id":"dim","join_type":"left","left_on":["key"],"right_on":["out"]}}
     ]);
     let mut map = KeyMapDef::new("prior_map", "prior");
-    map.from_column = "key".into();
-    map.to_column = "out".into();
+    map.from_columns = vec!["key".into()];
+    map.output_columns = vec!["out".into()];
     map.entries = vec![KeyMapEntry::pair("old", "mapped-key")];
     a["workspace"]["key_maps"] = json!([map]);
     a["joinIndex"] = json!(6);

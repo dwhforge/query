@@ -301,8 +301,11 @@ pub enum TransformationStep {
     /// Soft-migrate: legacy `column` → `columns: [column]` ([ADR-0024](../../../docs/adr/0024-keymap-composite.md));
     /// legacy `output_column` → `output_bindings` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     ApplyKeyMap {
-        /// Legacy single fact column (arity 1). Prefer `columns` when set.
-        #[serde(default)]
+        /// Legacy single fact column (arity 1) — **read-only for pre-v6 files**; v5→v6
+        /// migration moves it into `columns`. Apply domain still soft-reads it via
+        /// [`apply_keymap_columns`] until Phase 1c/1d.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[ts(as = "Option<String>", optional)]
         column: String,
         /// Fact columns matching KeyMap `from_columns` (ordered).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -347,18 +350,21 @@ pub enum KeyMapTimeMode {
 /// Optional `attrs` hold whitelisted extra columns for Postgres source maps ([ADR-0022](../../../docs/adr/0022-keymap-postgres-live-bind.md)).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, TS)]
 pub struct KeyMapEntry {
-    /// Legacy / arity-1 convenience From. Prefer `from_parts` when arity > 1.
-    #[serde(default)]
+    /// Legacy arity-1 From — **read-only for pre-v6 files** (ADR-0056 / format v6).
+    /// Never written after canonicalize; canonical SoT is `from_parts`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub from: String,
-    /// From tuple aligned to [`KeyMapDef::from_columns_eff`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
+    /// Canonical From tuple aligned to [`KeyMapDef::from_columns`] ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub from_parts: Vec<String>,
-    /// Legacy single To. Prefer `output_values` ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+    /// Legacy single To — **read-only for pre-v6 files**. Canonical SoT is `output_values`
+    /// ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[ts(as = "Option<String>", optional)]
     pub to: String,
-    /// Output values aligned to [`KeyMapDef::output_columns_eff`].
+    /// Canonical output values aligned to [`KeyMapDef::output_columns`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub output_values: Vec<String>,
@@ -373,39 +379,38 @@ impl KeyMapEntry {
         let from = from.into();
         let to = to.into();
         Self {
-            from: from.clone(),
+            from: String::new(),
             from_parts: vec![from],
-            to: to.clone(),
+            to: String::new(),
             output_values: vec![to],
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
     pub fn parts(from_parts: Vec<String>, to: impl Into<String>) -> Self {
-        let from = from_parts.first().cloned().unwrap_or_default();
         let to = to.into();
         Self {
-            from,
+            from: String::new(),
             from_parts,
-            to: to.clone(),
+            to: String::new(),
             output_values: vec![to],
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
     pub fn parts_multi(from_parts: Vec<String>, output_values: Vec<String>) -> Self {
-        let from = from_parts.first().cloned().unwrap_or_default();
-        let to = output_values.first().cloned().unwrap_or_default();
         Self {
-            from,
+            from: String::new(),
             from_parts,
-            to,
+            to: String::new(),
             output_values,
             attrs: std::collections::BTreeMap::new(),
         }
     }
 
-    /// Effective From parts (soft-migrate legacy `from`).
+    /// Effective From parts. After format v6 load this equals `from_parts`; the legacy
+    /// `from` fallback remains only for typed values that bypassed `Project::from_json`
+    /// (e.g. IPC DTOs from pre-v6 UI builds) — remove with Application 1c/1d.
     pub fn from_parts_eff(&self) -> Vec<String> {
         if !self.from_parts.is_empty() {
             self.from_parts.clone()
@@ -416,7 +421,7 @@ impl KeyMapEntry {
         }
     }
 
-    /// Effective output values (soft-migrate legacy `to`).
+    /// Effective output values (legacy `to` fallback: see [`Self::from_parts_eff`]).
     pub fn output_values_eff(&self) -> Vec<String> {
         if !self.output_values.is_empty() {
             self.output_values.clone()
@@ -435,19 +440,19 @@ impl KeyMapEntry {
             .unwrap_or_default()
     }
 
-    /// Align `output_values` / From parts after decode (ADR-0038).
-    /// Does not re-populate cleared legacy `to` (migrate omits it on write).
-    pub fn canonicalize_outputs(&mut self) {
-        let outs = self.output_values_eff();
-        self.output_values = outs.clone();
-        if !self.to.is_empty() {
-            self.to = outs.first().cloned().unwrap_or_default();
-        }
-        let parts = self.from_parts_eff();
-        self.from_parts = parts.clone();
-        if !self.from.is_empty() {
-            self.from = parts.first().cloned().unwrap_or_default();
-        }
+    /// Collapse legacy `from`/`to` into canonical `from_parts`/`output_values`
+    /// (format v6; same precedence as `from_parts_eff` / `output_values_eff`) and clear
+    /// legacy scalars so they are not serialized.
+    pub fn canonicalize(&mut self) {
+        self.from_parts = self.from_parts_eff();
+        self.output_values = self.output_values_eff();
+        self.from.clear();
+        self.to.clear();
+    }
+
+    /// True when legacy scalars are absent (nothing left to collapse).
+    pub fn is_canonical(&self) -> bool {
+        self.from.is_empty() && self.to.is_empty()
     }
 }
 
@@ -578,18 +583,21 @@ pub struct KeyMapDef {
     /// Backend relation — seed (default), dbt ref, or dbt source.
     #[serde(default)]
     pub storage: KeyMapStorage,
-    /// Legacy single From column on the map relation (default `from`). Prefer `from_columns`.
-    #[serde(default = "default_from_col")]
+    /// Legacy single From column — **read-only for pre-v6 files**. Never written after
+    /// canonicalize; canonical SoT is `from_columns` (len ≥ 1).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
     pub from_column: String,
-    /// From columns on the map relation (ordered). Soft-migrate: empty → `[from_column]`.
+    /// Canonical From columns on the map relation (ordered, len ≥ 1 after canonicalize).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub from_columns: Vec<String>,
-    /// Legacy single To column on the map relation. Prefer `output_columns`.
+    /// Legacy single To column — **read-only for pre-v6 files**. Canonical SoT is
+    /// `output_columns` (len ≥ 1 after canonicalize).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[ts(as = "Option<String>", optional)]
     pub to_column: String,
-    /// Ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
+    /// Canonical ordered output columns on the map relation ([ADR-0037](../../../docs/adr/0037-keymap-multi-output.md)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub output_columns: Vec<String>,
@@ -628,9 +636,9 @@ impl KeyMapDef {
             name: name.into(),
             entries: vec![],
             storage: KeyMapStorage::Seed,
-            from_column: default_from_col(),
-            from_columns: vec![],
-            to_column: default_to_col(),
+            from_column: String::new(),
+            from_columns: vec![default_from_col()],
+            to_column: String::new(),
             output_columns: vec![default_to_col()],
             editable_columns: vec![],
             time_mode: KeyMapTimeMode::None,
@@ -683,6 +691,8 @@ impl KeyMapDef {
     }
 
     /// Effective From column names on the map relation ([ADR-0024](../../../docs/adr/0024-keymap-composite.md)).
+    /// After format v6 load this equals `from_columns`; legacy fallbacks serve typed values
+    /// that bypassed `Project::from_json` (IPC / tests).
     pub fn from_columns_eff(&self) -> Vec<String> {
         if !self.from_columns.is_empty() {
             self.from_columns.clone()
@@ -714,17 +724,27 @@ impl KeyMapDef {
         }
     }
 
-    /// Align `output_columns` after decode (ADR-0038). Does not re-populate a
-    /// cleared legacy `to_column` (migrate omits it on write).
-    pub fn canonicalize_outputs(&mut self) {
-        let outs = self.output_columns_eff();
-        self.output_columns = outs.clone();
-        if !self.to_column.trim().is_empty() {
-            self.to_column = outs
-                .first()
-                .cloned()
-                .unwrap_or_else(default_to_col);
+    /// Collapse legacy `from_column`/`to_column` into canonical `from_columns`/
+    /// `output_columns` (format v6) using the `*_eff` rules — including the stale
+    /// `["to"]` default vs `to_column`, and `from_columns` winning over `from_column`
+    /// — then clear legacy scalars and canonicalize entries.
+    pub fn canonicalize(&mut self) {
+        self.from_columns = self.from_columns_eff();
+        self.output_columns = self.output_columns_eff();
+        self.from_column.clear();
+        self.to_column.clear();
+        for e in &mut self.entries {
+            e.canonicalize();
         }
+    }
+
+    /// True when no legacy scalars remain on the def or its entries.
+    pub fn is_canonical(&self) -> bool {
+        self.from_column.is_empty()
+            && self.to_column.is_empty()
+            && !self.from_columns.is_empty()
+            && !self.output_columns.is_empty()
+            && self.entries.iter().all(KeyMapEntry::is_canonical)
     }
 
     /// Primary (first) output column — legacy single-To callers.

@@ -126,8 +126,7 @@ mod tests {
         map.storage = KeyMapStorage::Query {
             query_id: "q_map".into(),
         };
-        map.from_column = "alias".into();
-        map.to_column = "product_id".into();
+        map.from_columns = vec!["alias".into()];
         map.output_columns = vec!["product_id".into(), "variant_code".into()];
         map.entries = vec![];
         Workspace {
@@ -229,8 +228,7 @@ mod tests {
         map.storage = KeyMapStorage::Query {
             query_id: "q_map".into(),
         };
-        map.from_column = "customer's_code".into();
-        map.to_column = "item's_id".into();
+        map.from_columns = vec!["customer's_code".into()];
         map.output_columns = vec!["item's_id".into()];
         map.entries = vec![];
         let ws = Workspace {

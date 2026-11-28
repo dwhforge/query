@@ -106,7 +106,7 @@ export function keyMapRevision(
   }
   const rows = [...map.entries]
     .map((e) => {
-      const from = (e.from_parts?.length ? e.from_parts.join("\0") : e.from).trim();
+      const from = (e.from_parts?.length ? e.from_parts.join("\0") : (e.from ?? "")).trim();
       const attrs = Object.entries(e.attrs ?? {})
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, v]) => `${k}=${v}`)
@@ -359,7 +359,7 @@ export function applyFrozenRemapToMap(
   const base = isSource ? priorEntries! : map.entries;
   const byFrom = new Map(freeze.changes.map((c) => [c.from.trim(), c.to]));
   const entries = base.map((e) => {
-    const fromKey = fromPartsEff(e)[0]?.trim() || e.from.trim();
+    const fromKey = fromPartsEff(e)[0]?.trim() || (e.from ?? "").trim();
     const hit = byFrom.get(fromKey);
     if (hit == null) return e;
     byFrom.delete(fromKey);

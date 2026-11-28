@@ -2,7 +2,7 @@
 
 **Baseline:** `0081d3f982dfd4ca0c7b3b798ae641a20e4466f7`  
 **Reviewed HEAD (incomplete):** `d1362fc65250557fb4c98a990572e929af96b64f`  
-**Canonical + SCD + trust slice:** *(this commit — pin SHA after land)*  
+**Tested SHA:** `755b873d97ea0671e440064026a45b4148f0bc75`  
 **Policy:** [ADR-0057](../adr/0057-canonical-domain-no-dual-representation.md) — canonical runtime/contracts; migration-private legacy only.
 
 ## Commits
@@ -12,7 +12,7 @@
 | ProjectContext | `1453281` | Accepted |
 | KeyMap canonicalize (format v6 dual→tuple on disk) | `49b74e2` | Migration fold |
 | Write authority (partial) | `d1362fc` | Validate-on-write, SCD check, import gate |
-| Canonical runtime + SCD resulting-state + trust | *(this commit)* | Dual fields removed from models/contracts; SCD replace identity; empty/unmatched registry refuses |
+| Canonical runtime + SCD resulting-state + trust | `755b873` | Dual fields removed from models/contracts; SCD replace identity; empty/unmatched registry refuses |
 
 ## Write-boundary gates (Host)
 

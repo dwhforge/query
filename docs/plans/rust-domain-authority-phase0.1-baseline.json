@@ -1,0 +1,66 @@
+{
+  "fixture": "phase0.1-emptyProject+synthetic-keymap100",
+  "sha": "db7ebf03103eb14eb2b9ce45278b261150b94410",
+  "capturedAt": "2026-11-28T10:30:28.034Z",
+  "measurements": [
+    {
+      "label": "query_editing_derive",
+      "n": 50,
+      "medianMs": 0.009,
+      "p95Ms": 0.052
+    },
+    {
+      "label": "query_editing_apply_join_empty_on",
+      "n": 50,
+      "medianMs": 0.009,
+      "p95Ms": 0.021
+    },
+    {
+      "label": "keymap_validate_100_entries",
+      "n": 30,
+      "medianMs": 0.064,
+      "p95Ms": 0.181
+    },
+    {
+      "label": "keymap_to_wire_100_entries",
+      "n": 30,
+      "medianMs": 0.006,
+      "p95Ms": 0.022
+    },
+    {
+      "label": "project_to_wire_with_100_keymap",
+      "n": 20,
+      "medianMs": 0.014,
+      "p95Ms": 0.046
+    },
+    {
+      "label": "save_project_args_json_bytes",
+      "bytes": 7291
+    },
+    {
+      "label": "matching_commit_fakehost_D10_B50",
+      "scale": 10,
+      "registrySize": 50,
+      "rpcCount": 11,
+      "approxRequestBytes": 26132
+    },
+    {
+      "label": "matching_commit_fakehost_D100_B200",
+      "scale": 100,
+      "registrySize": 200,
+      "rpcCount": 101,
+      "approxRequestBytes": 953282
+    },
+    {
+      "label": "matching_commit_fakehost_D1000_B500",
+      "scale": 1000,
+      "registrySize": 500,
+      "rpcCount": 1001,
+      "approxRequestBytes": 23868862
+    }
+  ],
+  "notes": [
+    "Matching figures use FakeHost simulating current per-decision accept + single planCommit; HostProcess Matching Commit timings pending rebuilt host fixture.",
+    "KeyMap warehouse save / preview Host RPC bytes pending HostProcess fixture (save_project_args_json_bytes is Application→wire payload size only)."
+  ]
+}

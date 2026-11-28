@@ -1,0 +1,21 @@
+{
+  "prefixes": ["lab_"],
+  "rule_schemas": ["public"],
+  "relations": [
+    {
+      "id": "rel_1",
+      "connection_id": "conn_pg",
+      "schema": "public",
+      "name": "codes",
+      "kind": "table",
+      "schema_fingerprint": "abc",
+      "source_id": "src_1",
+      "query_id": "q_1",
+      "mapping_decision": "follow_rule",
+      "binding_status": "confirmed",
+      "write_back": true
+    }
+  ],
+  "working_queries": [],
+  "applied_tokens": []
+}

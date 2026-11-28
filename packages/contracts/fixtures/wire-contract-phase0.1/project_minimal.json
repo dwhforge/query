@@ -1,0 +1,19 @@
+{
+  "format_version": 5,
+  "id": "p1",
+  "name": "Fixture",
+  "root_path": "/tmp/fixture/project.json",
+  "connections": [],
+  "sources": [],
+  "workspace": {
+    "queries": [],
+    "focus_query_id": "main",
+    "key_maps": []
+  },
+  "dbt_target": "v1",
+  "execution_engine": "duckdb",
+  "destination": { "kind": "duckdb", "duckdb_path": "local.duckdb" },
+  "outputs": [],
+  "materialization": "table",
+  "target_dialect": "duckdb"
+}

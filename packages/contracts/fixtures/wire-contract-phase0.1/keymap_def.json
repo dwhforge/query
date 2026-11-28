@@ -1,0 +1,16 @@
+{
+  "id": "map_1",
+  "name": "Codes",
+  "entries": [
+    {
+      "from": "A",
+      "from_parts": ["A"],
+      "to": "1",
+      "output_values": ["1"]
+    }
+  ],
+  "storage": { "kind": "seed" },
+  "from_column": "from",
+  "from_columns": ["from"],
+  "output_columns": ["to"]
+}

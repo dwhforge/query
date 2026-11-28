@@ -12,34 +12,47 @@ use duckdb::arrow::record_batch::RecordBatch;
 use duckdb::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
+use ts_rs::TS;
 
 pub const JOIN_DIAG_SAMPLE_LIMIT: u64 = 50;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinDiagSample {
     pub columns: Vec<ColumnMetadata>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub rows: Vec<Vec<JsonValue>>,
     /// Rows in this sample (≤ sample_limit).
+    #[ts(type = "number")]
     pub sample_rows: u64,
     /// Full count for this diagnostic (may exceed sample).
+    #[ts(type = "number")]
     pub total_count: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinDiagnostics {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub right_query_id: String,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
+    #[ts(type = "number")]
     pub sample_limit: u64,
     /// Counts are over the full inputs (not preview LIMIT).
+    #[ts(type = "number")]
     pub left_count: u64,
+    #[ts(type = "number")]
     pub right_count: u64,
+    #[ts(type = "number")]
     pub output_count: u64,
+    #[ts(type = "number")]
     pub unmatched_left_count: u64,
+    #[ts(type = "number")]
     pub unmatched_right_count: u64,
+    #[ts(type = "number")]
     pub fanout_left_count: u64,
+    #[ts(type = "number")]
     pub right_dup_key_group_count: u64,
     pub unmatched_left: JoinDiagSample,
     pub unmatched_right: JoinDiagSample,

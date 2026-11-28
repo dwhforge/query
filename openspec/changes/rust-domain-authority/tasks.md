@@ -66,7 +66,8 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
   - [x] Z3c — Fuzzy + JoinTuple + Suggest (+ PreviewResult/ColumnMetadata)
   - [ ] Z3d — Advanced acquire/verify/lookup (structify residual `json!`)
   - [ ] Z3e — Dataset matching
-  - [ ] Z3f–g — Join prepare/diagnostics, explain/near-miss
+  - [x] Z3f — Join prepare/diagnostics DTOs (helpers retained in joinHost.ts)
+  - [ ] Z3g — explain/near-miss/blame
   - [x] Command registry decision: keep string Host dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry; no new HostCommand enum this slice)
 - [ ] **Z4** Annotation polish + identity allocation decision
 

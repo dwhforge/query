@@ -10,7 +10,8 @@ use dwh_host::commands::pg_import::{
 use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
 use dwh_host::error::HostError;
 use dwh_engine::{
-    JoinKeyFuzzySuggest, JoinTupleReport, KeyMapDirtyBaseline, KeyMapDirtyDelta,
+    JoinDiagnostics, JoinKeyFuzzySuggest, JoinPrepareProgress, JoinPrepareResult,
+    JoinPrepareStatus, JoinTupleReport, KeyMapDirtyBaseline, KeyMapDirtyDelta,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingPlan, MatchingRetrieveResult,
     PARALLEL_LLM_REQUESTS, PreviewResult, RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
@@ -84,6 +85,10 @@ fn main() {
     dwh_engine::JoinTupleRequest::export_all_to(&out).expect("export JoinTupleRequest");
     PreviewResult::export_all_to(&out).expect("export PreviewResult");
     dwh_engine::ColumnMetadata::export_all_to(&out).expect("export ColumnMetadata");
+    JoinPrepareResult::export_all_to(&out).expect("export JoinPrepareResult");
+    JoinPrepareStatus::export_all_to(&out).expect("export JoinPrepareStatus");
+    JoinPrepareProgress::export_all_to(&out).expect("export JoinPrepareProgress");
+    JoinDiagnostics::export_all_to(&out).expect("export JoinDiagnostics");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

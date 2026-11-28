@@ -27,6 +27,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::SystemTime;
+use ts_rs::TS;
 
 pub const PREP_LEFT: &str = "_dwh_join_prep_left";
 pub const PREP_RIGHT: &str = "_dwh_join_prep_right";
@@ -35,7 +36,7 @@ const PREP_LEFT_BUILDING: &str = "_dwh_join_prep_left__building";
 const PREP_RIGHT_BUILDING: &str = "_dwh_join_prep_right__building";
 
 /// Live prepare progress (polled from UI; stored outside the DuckDB conn lock).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct JoinPrepareProgress {
     pub active: bool,
@@ -43,7 +44,9 @@ pub struct JoinPrepareProgress {
     pub fraction: f64,
     pub stage: String,
     pub message: String,
+    #[ts(optional)]
     pub left_expensive: Option<bool>,
+    #[ts(optional)]
     pub right_expensive: Option<bool>,
 }
 
@@ -65,15 +68,18 @@ pub fn get_prepare_progress(slot: &Mutex<JoinPrepareProgress>) -> JoinPreparePro
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct JoinPrepareResult {
     pub fingerprint: String,
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub right_query_id: String,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
+    #[ts(type = "number")]
     pub left_rows: u64,
+    #[ts(type = "number")]
     pub right_rows: u64,
     /// True when existing prep matched the fingerprint (no rescan).
     pub reused: bool,
@@ -85,17 +91,26 @@ pub struct JoinPrepareResult {
     pub right_materialized: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct JoinPrepareStatus {
     pub prepared: bool,
+    #[ts(optional)]
     pub fingerprint: Option<String>,
+    #[ts(optional)]
     pub host_query_id: Option<String>,
+    #[ts(type = "number | null")]
     pub join_step_index: Option<usize>,
+    #[ts(type = "number | null")]
     pub left_rows: Option<u64>,
+    #[ts(type = "number | null")]
     pub right_rows: Option<u64>,
+    #[ts(optional)]
     pub left_expensive: Option<bool>,
+    #[ts(optional)]
     pub right_expensive: Option<bool>,
+    #[ts(optional)]
     pub left_materialized: Option<bool>,
+    #[ts(optional)]
     pub right_materialized: Option<bool>,
     /// True when session has prep but fingerprint ≠ current join.
     pub stale: bool,

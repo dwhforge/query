@@ -102,6 +102,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Alternative | **GENERATE** |
 | Recommendation | **GENERATE** |
 | Acceptance | Generated types used by Application + UI |
+| Z3 status | **PARTIAL** — prepare/status/progress + JoinDiagnostics/JoinDiagSample generated; explain/near-miss remain |
 
 ### X-007 — PreviewResult / ColumnMetadata
 

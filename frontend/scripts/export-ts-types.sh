@@ -8,4 +8,4 @@ unset CARGO_TARGET_DIR
 export PATH="${CARGO_HOME:+$CARGO_HOME/bin:}$HOME/.cargo/bin:$PATH"
 cargo run -q -p dwh-pipeline --bin export-ts
 cargo run -q -p dwh-host --bin export-ts-host
-echo "OK: common/contracts/typescript/"
+echo "OK: packages/contracts/"

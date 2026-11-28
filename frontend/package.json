@@ -7,7 +7,10 @@
   "workspaces": [
     "app",
     "desktop",
-    "cli"
+    "cli",
+    "../packages/contracts",
+    "../packages/application",
+    "../packages/node-adapter"
   ],
   "scripts": {
     "dev": "npm run dev -w @dwhforge/desktop",

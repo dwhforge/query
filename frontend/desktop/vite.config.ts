@@ -26,7 +26,7 @@ export default defineConfig(() => ({
       "@dwhforge/app": path.resolve(desktopRoot, "../app/src"),
       "@dwhforge/contracts": path.resolve(
         desktopRoot,
-        "../../common/contracts/typescript",
+        "../../packages/contracts",
       ),
     },
   },

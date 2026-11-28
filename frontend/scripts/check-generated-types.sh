@@ -5,7 +5,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-GEN_DIR="common/contracts/typescript"
+GEN_DIR="packages/contracts"
 if [[ ! -d "$GEN_DIR" ]]; then
   echo "missing $GEN_DIR" >&2
   exit 1

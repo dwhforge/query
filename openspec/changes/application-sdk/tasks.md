@@ -11,15 +11,16 @@ Baseline: `abfe796d254bcdde4992542fe1cb95699f15d221`
 
 ## 2. Contracts + Application
 
-- [ ] Move generated contracts → `packages/contracts`
-- [ ] Create `@dwhforge/application` with queries/matching/mappings/projects/diagnostics/ports
-- [ ] HostClient port; migrate invoke-only call sites off global where practical
+- [x] Move generated contracts → `packages/contracts`
+- [x] Create `@dwhforge/application` scaffold (ports/HostClient; modules pending cluster move)
+- [ ] Move queryEditing + dependency cluster into application; shims at old paths
+- [ ] HostClient port wired through matching/bridge call sites
 - [ ] Application unit tests (existing + isolation)
 
 ## 3. Node Adapter
 
-- [ ] Extract LocalHost → `@dwhforge/node-adapter`
-- [ ] CLI uses adapter; explicit `DWHQ_HOST_BIN`
+- [x] Scaffold `@dwhforge/node-adapter` (`HostProcess` / LocalHost)
+- [ ] CLI uses adapter; drop in-tree host.ts
 - [ ] Document Electron duplication if not unified
 
 ## 4. UI + Hosts + root npm

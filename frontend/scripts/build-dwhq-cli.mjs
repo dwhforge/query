@@ -22,7 +22,7 @@ await build({
     "@dwhforge/app": path.join(frontendRoot, "app/src"),
     "@dwhforge/contracts": path.join(
       repoRoot,
-      "common/contracts/typescript",
+      "packages/contracts",
     ),
   },
 });

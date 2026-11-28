@@ -11,7 +11,7 @@ All coding agents (Cursor and others) must follow this.
 | Application SDK / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | **ADR-0055** (in flight: `openspec/changes/application-sdk/`) |
 | Desktop / CLI hosts | `hosts/{desktop,cli}/` | ADR-0055 |
 | Legacy npm workspaces (until migration completes) | `frontend/` (`app`, `desktop`, `cli`) | ADR-0054 |
-| Generated wire TS (until move) | `common/contracts/typescript/` → `packages/contracts/` | ADR-0055 |
+| Generated wire TS (until move) | `packages/contracts/` → `packages/contracts/` | ADR-0055 |
 | Infra scripts | `infra/scripts/` | ADR-0054 |
 | OpenCode | `integrations/opencode/` | ADR-0053 |
 

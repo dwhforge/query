@@ -12,7 +12,7 @@ use dwh_pipeline::{
 use ts_rs::TS;
 
 fn main() {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../common/contracts/typescript");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../packages/contracts");
     std::fs::create_dir_all(&out).expect("create generated dir");
 
     MappingCheck::export_all_to(&out).expect("export MappingCheck");

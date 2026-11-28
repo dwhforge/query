@@ -69,7 +69,7 @@ try {
         rel,
         `--outfile=${out}`,
         `--alias:@dwhforge/app=${join(appRoot, "src")}`,
-        `--alias:@dwhforge/contracts=${join(frontendRoot, "../common/contracts/typescript")}`,
+        `--alias:@dwhforge/contracts=${join(frontendRoot, "../packages/contracts")}`,
       ],
       { cwd: appRoot, encoding: "utf8" },
     );

@@ -6,7 +6,7 @@
   "type": "module",
   "dependencies": {
     "@dwhforge/app": "*",
-    "@dwhforge/contracts": "file:../../common/contracts/typescript"
+    "@dwhforge/contracts": "file:../../packages/contracts"
   },
   "devDependencies": {
     "typescript": "~5.8.3"

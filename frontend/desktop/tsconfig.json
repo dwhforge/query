@@ -18,8 +18,8 @@
     "paths": {
       "@dwhforge/app": ["../app/src/index.ts"],
       "@dwhforge/app/*": ["../app/src/*"],
-      "@dwhforge/contracts": ["../../common/contracts/typescript/index.ts"],
-      "@dwhforge/contracts/*": ["../../common/contracts/typescript/*"]
+      "@dwhforge/contracts": ["../../packages/contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../../packages/contracts/*"]
     }
   },
   "include": ["src"],

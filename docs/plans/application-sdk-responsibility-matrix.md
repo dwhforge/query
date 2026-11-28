@@ -10,7 +10,7 @@ Legend — **Target**: `application` | `ui` | `contracts` | `node-adapter` | `de
 
 | Area | Target | Extract | Notes |
 |------|--------|---------|-------|
-| Generated wire DTOs | `contracts` | mechanical | Move `common/contracts/typescript` → `packages/contracts` |
+| Generated wire DTOs | `contracts` | mechanical | Move `packages/contracts` → `packages/contracts` |
 | Query editing ops/service | `application/queries` | mechanical | Already pure; CLI already consumes service |
 | Matching pure modules | `application/matching` | mechanical | No React imports in listed files |
 | Project lifecycle/controller | `application/projects` | mechanical→decompose | File dialogs stay host/UI |
@@ -29,13 +29,14 @@ Legend — **Target**: `application` | `ui` | `contracts` | `node-adapter` | `de
 
 | Current path | Target | Deps | Extract | Reuse D/C/M | TS-only invariant |
 |--------------|--------|------|---------|-------------|-------------------|
-| `common/contracts/typescript/*` | `contracts` | none | mechanical | yes/yes/yes | no (Rust SoT) |
+| `packages/contracts/*` | `contracts` | none | mechanical | yes/yes/yes | no (Rust SoT) |
 | `frontend/app/src/types/pipeline.ts` (+ hand types) | `application` models / stay typed in app until split | none/react-free | decompose | yes/yes/yes | partial (project shape helpers) |
 | `frontend/app/src/types/generated/*` | re-export `contracts` | contracts | mechanical | yes/yes/yes | no |
 | `app/queryEditing/operations.ts` | `application/queries` | pipeline types | mechanical | yes/yes/yes | **yes** — graph integrity + join rules in TS |
 | `app/queryEditing/service.ts` | `application/queries` | operations | mechanical | yes/yes/yes | **yes** — stale revision gate |
 | `app/matching/{basic,advanced,reviewLogic,persistSave,commitSave,runTrial,types,executionPolicy,sessionEvaluation,setEvaluation,estimateSampling,fullJoinContext,cascade,relationships,planDefaults,attributeSuggestions,semanticExpand,llmRank,abortable,fixtures,saveDatasetMapping}.ts` | `application/matching` | bridge/host later | mechanical | yes/partial/yes | **yes** — demo/live refusal, bulk eligibility, write refusals |
-| `app/projectLifecycle.ts`, `projectController.ts`, `projectSessionReset.ts` | `application/projects` | bridge/dialogs | decompose | yes/partial/partial | **yes** — session reset / dirty rules |
+| `app/projectLifecycle.ts`, `projectController.ts` | `application/projects` | bridge | mechanical | yes/yes/yes | **yes** — fingerprint / replacement |
+| `app/projectSessionReset.ts` | `ui` | React setters | stay | no | UI session reset ports |
 | `app/queryNavigation.ts`, `app/workbench/tabs.ts` | mostly `ui` | tabs | stay/split | no/no/no | UI navigation |
 | `app/keyMap/*`, `mappingCreate/*`, `mappingChecks/*` | `application/mappings` | bridge | mechanical | yes/partial/yes | **yes** — apply-plan prep rules in TS |
 | `app/joinDiagnostics/controller.ts` | `application/diagnostics` | bridge | mechanical | yes/partial/yes | partial |
@@ -73,11 +74,45 @@ Both spawn/connect to `dwh-host` with readiness + framed JSON. Electron addition
 
 `setHostPlatform()` global: blockers for concurrent Application instances / MCP sessions. Application services for headless use must take `HostClient` explicitly. Compatibility shim may remain for UI bootstrap during migration.
 
+Controllers (`QueryPreview`, `JoinDiagnostics`, `ProjectController`) already take ports but callers often inject bridge free functions that close over the singleton — fix with `createBridge(client)` / explicit `HostClient`.
+
+## Audit refinements (2026-11-28)
+
+From parallel audits (CLI/Electron transport, app/lib surface, matching purity):
+
+| Finding | Implication |
+|---------|-------------|
+| `app/matching/**` has **no React/DOM** imports | Mechanical move after Host ports for hard-wired `llmChat` / retrieve / commit |
+| `lib/bridge.ts` ↔ `matching/types` circular type import | Break before package split; wire DTOs → contracts / ports |
+| `types/generated/` is hand shims over `@dwhforge/contracts` | Not SoT; prefer direct contracts imports over time |
+| Most wire DTOs still hand-written in `bridge.ts` (~74 types) | Do **not** dump all into Contracts this change; extract incrementally |
+| `lib/previewTransport` → `mappingCreate` back-edge | Move helper into Application before clean package edge |
+| `joinDiagnostics/controller` imports UI panel types | Move those type aliases into Application |
+| Electron duplicates ~70% of `LocalHost` (weaker framing/readiness) | Adapter first from CLI; Electron unify optional |
+| LocalHost drops `error_detail` | Adapter should throw `HostRpcError` carrying ADR-0029 detail |
+| CLI SQL/row-data/`DWHQ_ALLOW_*` | Stay CLI policy; SDK returns Results |
+| `.dwhq-owned` / lock / hash | Primitives in node-adapter; policy stays CLI |
+| Matching `Date.now`/`Math.random` for ids/tokens | Inject clock/id port when extracting |
+| `matchingCaps.ts` duplicates Rust caps | Prefer Host RPC / contracts long-term; sync comment today |
+| UI-only in `app/`: `projectSessionReset`, `workbench/tabs`, `use*` hooks | Stay UI |
+| `attributeSuggestions`, `fixtures`, cascade labels | UI / demo, not core Application |
+
+### Extraction order (locked)
+
+1. Contracts path move + exporters.
+2. Pure leaves: `queryEditing`, `setEvaluation`, `estimateSampling`, `planDefaults`, `joinLensTuple`/`Confirm`, `abortable`.
+3. `HostClient` + ports for matching hard-wires (`llmChat`, retrieve, accept/commit).
+4. Decompose `types.ts` / `reviewLogic` / `bridge` incrementally.
+5. Node-adapter from CLI `LocalHost` (stricter framing); Electron later.
+6. CLI cutover off `@dwhforge/app` / UI.
+
 ## TS-only integrity (follow-up candidates, not migrated now)
 
 1. Query graph edit integrity + stale revision (`queryEditing`).
-2. Matching demo/live write refusals and bulk eligibility.
+2. Matching demo/live write refusals and bulk eligibility; ADR-0047 demo-never-writes.
 3. CLI SQL / row-data opt-in gates.
 4. Pre-invoke Mapping/Matching context refusals in `bridge` / App orchestration.
+5. `keyMap` effective-columns / composite rules; mapping check freeze session shapes.
+6. LocalHost/Electron `error_detail` loss on CLI path.
 
 Direct Rust Host callers can bypass these unless hosts always go through Application.

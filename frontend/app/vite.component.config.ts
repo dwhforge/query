@@ -20,7 +20,7 @@ export default defineConfig({
       "@dwhforge/app": path.join(appRoot, "src"),
       "@dwhforge/contracts": path.join(
         repoRoot,
-        "common/contracts/typescript",
+        "packages/contracts",
       ),
     },
   },

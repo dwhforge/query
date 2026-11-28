@@ -21,7 +21,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@dwhforge/contracts": "file:../../common/contracts/typescript",
+    "@dwhforge/application": "file:../../packages/application",
+    "@dwhforge/contracts": "file:../../packages/contracts",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.13.12",
     "@xyflow/react": "^12.12.0",

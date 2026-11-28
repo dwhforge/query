@@ -138,7 +138,7 @@ cd query
 (cd frontend && npm run electron:dev)
 ```
 
-Repository layout ([ADR-0054](docs/adr/0054-repository-layout.md)): Rust in `backend/`, npm workspaces in `frontend/` (`app` + `desktop` + `cli`), generated wire types in `common/contracts/typescript/`. Build artifacts remain at repo-root `target/` and `dist/`.
+Repository layout ([ADR-0054](docs/adr/0054-repository-layout.md)): Rust in `backend/`, npm workspaces in `frontend/` (`app` + `desktop` + `cli`), generated wire types in `packages/contracts/`. Build artifacts remain at repo-root `target/` and `dist/`.
 
 The remote default branch is **main**, a development baseline—not a promise that
 it matches a released package. For a release-matched source build, check out that

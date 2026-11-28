@@ -38,7 +38,7 @@ const harness = buildSync({
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
   alias: {
     "@dwhforge/app": `${COMPONENT_APP_ROOT}/src`,
-    "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../common/contracts/typescript`,
+    "@dwhforge/contracts": `${COMPONENT_APP_ROOT}/../../packages/contracts`,
   },
   define: { "import.meta.env.DWH_E2E": '"0"', "process.env.NODE_ENV": '"test"' },
 }).outputFiles[0]!.text;

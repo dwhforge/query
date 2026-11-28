@@ -14,7 +14,7 @@ frontend/
   cli/                   @dwhforge/cli (dwhq source)
   scripts/               FE/build/e2e/types/cli/opencode helpers
   package.json           npm workspaces root
-common/contracts/typescript/   @dwhforge/contracts (ts-rs)
+packages/contracts/   @dwhforge/contracts (ts-rs)
 infra/scripts/           duckdb/dbt/ci host scripts
 integrations/opencode/
 docs/ openspec/ fixtures/ examples/ tests/ e2e/ website/
@@ -29,7 +29,7 @@ Empty `infra/images|compose|environments` and `frontend/browser/` were **not** c
 - Rust workspace under `backend/`; `build.target-dir = "../target"`.
 - npm workspaces under `frontend/`; dependency direction `desktop → app`, `cli → app`.
 - Minimal platform seam: `setHostPlatform()` / `getHostPlatform()`; desktop wires `window.dwh`.
-- Wire contracts in `common/contracts/typescript/`; Rust remains SoT.
+- Wire contracts in `packages/contracts/`; Rust remains SoT.
 - CLI artifact is `dist/cli/dwhq.mjs`; OpenCode under `integrations/opencode/`.
 
 ## Deviations

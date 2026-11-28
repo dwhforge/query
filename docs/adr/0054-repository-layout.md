@@ -29,7 +29,7 @@ The repository mixed a Cargo workspace, a single npm package, Electron host file
 
 6. **Host platform seam:** Desktop injects a `DwhHostPlatform` (same surface as historical `window.dwh`) via `setHostPlatform()` before render. Shared `bridge.ts` uses the injected platform only. IPC command names, envelopes, and HostError semantics are unchanged ([ADR-0029](0029-typed-wire-contract.md)).
 
-7. **Wire contracts:** Rust remains authoritative. Generated TypeScript lives in [`common/contracts/typescript/`](../../common/contracts/typescript/) (`@dwhforge/contracts`). UI-only TypeScript types stay under `frontend/app`. App may re-export contracts under `types/generated/` for local import stability.
+7. **Wire contracts:** Rust remains authoritative. Generated TypeScript lives in [`packages/contracts/`](../../packages/contracts/) (`@dwhforge/contracts`). UI-only TypeScript types stay under `frontend/app`. App may re-export contracts under `types/generated/` for local import stability.
 
 8. **Build artifacts (independent):**
    - Desktop UI → `dist/desktop/`
@@ -48,7 +48,7 @@ The repository mixed a Cargo workspace, a single npm package, Electron host file
 - Prefer `(cd backend && cargo …)` over `--manifest-path` from the repo root.
 - Prefer `(cd frontend && npm …)` or root forwarder scripts.
 - Path joins from crates to fixtures/extensions/dbt/contracts gained one `../` level.
-- ADR-0029 path references for generated TS update to `common/contracts/typescript/`.
+- ADR-0029 path references for generated TS update to `packages/contracts/`.
 - No permanent compatibility symlinks for obsolete root paths.
 
 ## Out of scope

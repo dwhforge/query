@@ -1,7 +1,7 @@
 # ADR-0056 Z4 verification
 
 **Base (Z3 tip):** `909111481d10c346f2a8575c2239c4d10aa77589`  
-**Implementation tip:** filled after commit on this branch
+**Implementation:** `952ef4c9caf5f3359daf39d38d0ec751d075369e`
 
 ## Delivered
 

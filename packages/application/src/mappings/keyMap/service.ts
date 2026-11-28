@@ -253,12 +253,14 @@ export function applyKeyMapOntoProject(
 }
 
 export function normalizeKeyMapForEditor(map: KeyMapDef): KeyMapDef {
+  const from_column = (map.from_column ?? "from").trim() || "from";
+  const to_column = (map.to_column ?? "to").trim() || "to";
   return {
     ...map,
-    from_columns: map.from_columns?.length
-      ? map.from_columns
-      : [map.from_column],
-    output_columns: outputColumnsEff(map),
+    from_column,
+    to_column,
+    from_columns: map.from_columns?.length ? map.from_columns : [from_column],
+    output_columns: outputColumnsEff({ ...map, from_column, to_column }),
   };
 }
 

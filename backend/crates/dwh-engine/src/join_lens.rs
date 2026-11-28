@@ -16,6 +16,7 @@ use duckdb::arrow::datatypes::DataType;
 use duckdb::arrow::record_batch::RecordBatch;
 use duckdb::params;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use serde_json::Value as JsonValue;
 use std::collections::{HashMap, HashSet};
 
@@ -26,31 +27,39 @@ pub const JOIN_LENS_MAX_MATCHES: usize = 6;
 /// Candidate key-matches fetched before pin (ORDER BY 1 is arbitrary — need headroom).
 pub const JOIN_LENS_CANDIDATE_MATCHES: usize = 48;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinKeyTuple {
     /// Values aligned with Join `left_on` (result-side key spellings).
+    #[ts(type = "Array<unknown>")]
     pub values: Vec<JsonValue>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinRowExplanation {
     pub fingerprint: String,
+    #[ts(type = "Array<unknown>")]
     pub key_values: Vec<JsonValue>,
+    #[ts(type = "number")]
     pub left_match_count: u64,
+    #[ts(type = "number")]
     pub right_match_count: u64,
+    #[ts(type = "Array<Array<unknown>>")]
     pub left_rows: Vec<Vec<JsonValue>>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub right_rows: Vec<Vec<JsonValue>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct ExplainJoinRowsResult {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub right_query_id: String,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
     pub left_columns: Vec<ColumnMetadata>,
     pub right_columns: Vec<ColumnMetadata>,
+    #[ts(type = "number")]
     pub max_matches: usize,
     pub explanations: Vec<JoinRowExplanation>,
 }
@@ -813,7 +822,7 @@ fn map_type(dt: &DataType) -> String {
 pub const JOIN_LENS_KEY_SAMPLE_LIMIT: usize = 50;
 
 /// Which Join input the key tuple was taken from.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum JoinKeySide {
     Left,
@@ -829,44 +838,60 @@ impl JoinKeySide {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct ExplainJoinKeyResult {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub right_query_id: String,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
     pub side: String,
+    #[ts(type = "Array<unknown>")]
     pub key_values: Vec<JsonValue>,
+    #[ts(type = "number")]
     pub left_match_count: u64,
+    #[ts(type = "number")]
     pub right_match_count: u64,
     /// Full Join output rows for this key (not preview LIMIT).
+    #[ts(type = "number")]
     pub result_match_count: u64,
     /// `result_match_count / side_input_count` (0 if side has no rows).
     pub expansion: f64,
     pub left_columns: Vec<ColumnMetadata>,
     pub right_columns: Vec<ColumnMetadata>,
     pub result_columns: Vec<ColumnMetadata>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub left_rows: Vec<Vec<JsonValue>>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub right_rows: Vec<Vec<JsonValue>>,
+    #[ts(type = "Array<Array<unknown>>")]
     pub result_rows: Vec<Vec<JsonValue>>,
+    #[ts(type = "number")]
     pub sample_limit: usize,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct BlameUnmatchedKeyResult {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub side: String,
+    #[ts(type = "Array<unknown>")]
     pub key_values: Vec<JsonValue>,
     pub at_source: bool,
+    #[ts(type = "number")]
     pub at_source_count: u64,
     pub at_join_input: bool,
+    #[ts(type = "number")]
     pub at_join_input_count: u64,
     pub partner_at_join: bool,
+    #[ts(type = "number")]
     pub partner_count: u64,
     /// First step on this side's query where the key count dropped to 0.
+    #[ts(type = "number | null")]
     pub dropped_at_step: Option<usize>,
+    #[ts(optional)]
     pub dropped_at_step_kind: Option<String>,
     /// `absent_at_source` | `filtered_upstream` | `no_partner` | `present_on_both`
     pub verdict: String,

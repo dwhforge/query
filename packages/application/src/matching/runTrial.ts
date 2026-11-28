@@ -1,5 +1,5 @@
 /** Apply plan → fixture or host retrieval proposals (ADR-0044). */
-import type { MatchingRetrieveResult } from "./hostTypes";
+import type { MatchingRetrieveRequest, MatchingRetrieveResult } from "./hostTypes";
 import { MATCHING_CAPS } from "../lib/matchingCaps";
 import {
   FIXTURE_PLAN,
@@ -15,24 +15,9 @@ import type {
 } from "./types";
 import { mapKeyToken } from "./types";
 
-export function planToWire(plan: MatchingPlanDraft) {
-  return {
-    sourceRef: plan.sourceRef,
-    targetRef: plan.targetRef,
-    mapKeyFields: plan.mapKeyFields,
-    targetIdentityFields: plan.targetIdentityFields,
-    comparisons: plan.comparisons.map((c) => ({
-      sourceField: c.sourceField,
-      targetField: c.targetField,
-      role: c.role,
-    })),
-    normalization: plan.normalization,
-    outputs: plan.outputs,
-    ambiguity: plan.ambiguity,
-    scope: plan.scope,
-    semanticRevision: plan.semanticRevision,
-    uiRevision: plan.uiRevision,
-  };
+/** @deprecated MatchingPlanDraft is already MatchingPlan — pass the plan directly. */
+export function planToWire(plan: MatchingPlanDraft): MatchingPlanDraft {
+  return plan;
 }
 
 function mapHostProposal(
@@ -186,7 +171,7 @@ export async function runMatchingTrial(
       outputValues: string[];
     }[];
   },
-  retrieve?: (args: Record<string, unknown>) => Promise<MatchingRetrieveResult>,
+  retrieve?: (args: MatchingRetrieveRequest) => Promise<MatchingRetrieveResult>,
 ): Promise<MatchingTabSession> {
   if (session.executionMode === "demo") return loadFixtureTrial(session);
   if (!session.plan) throw new Error("Live matching unavailable: confirm a plan first.");
@@ -198,9 +183,13 @@ export async function runMatchingTrial(
   }
   const out = await retrieve({
     sessionId: session.id,
-    plan: planToWire(session.plan),
+    plan: session.plan,
     mode: "trial",
-    sourceRows: live.sourceRows,
+    sourceRows: live.sourceRows.map((r) => ({
+      mapKey: r.mapKey,
+      fields: r.fields,
+      affectedSourceRows: r.affectedSourceRows ?? 1,
+    })),
     targetRows: live.targetRows,
     llmBudgetRemaining: MATCHING_CAPS.maxLlmCallsPerRun,
     allowExpand: true,

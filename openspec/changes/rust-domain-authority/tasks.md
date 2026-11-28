@@ -60,15 +60,15 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [x] Owner review of audit / exceptions / plan (approved @ `433c5d3` + Z1 plan corrections)
 - [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter — [report](../../../docs/plans/rust-domain-authority-z1-report.md)
 - [x] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs; bridge consumes generated Scan/Diagnose/Commit args; ScanHit composes PgRelationSnapshot via flatten — [report](../../../docs/plans/rust-domain-authority-z1-z2-verification.md)
-- [ ] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
+- [x] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
   - [x] Z3a — `MatchingCapsDto` + `MATCHING_CAPS` constants; `KeyMapReadResult` → generated DTO; no parallel TS caps
   - [x] Z3b — MatchingPlan + MatchingRetrieveResult (+ nested wire types); DatasetMatchingPlan aliases MatchingPlan
   - [x] Z3c — Fuzzy + JoinTuple + Suggest (+ PreviewResult/ColumnMetadata)
   - [x] Z3d — Advanced acquire/verify/lookup (structify verify/lookup results; export snapshot/args)
-  - [ ] Z3e — Dataset matching
+  - [x] Z3e — Dataset matching + progress/publication + draft accept / plan commit / LLM intake
   - [x] Z3f — Join prepare/diagnostics DTOs (helpers retained in joinHost.ts)
-  - [ ] Z3g — explain/near-miss/blame
-  - [x] Command registry decision: keep string Host dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry; no new HostCommand enum this slice)
+  - [x] Z3g — explain/near-miss/blame (`JoinKeySide`, `JoinKeyTuple`, Explain/Blame/NearMiss)
+  - [x] Command registry decision: keep string Host dispatch; typed Args/Result DTOs via `export_ts_host` (no parallel TS registry; no new `HostCommand` enum). Macro-generated dispatch+TS mapped type deferred — current match already centralizes auth/lanes; DTO export closes mapping risk without rewriting routing. Optional Z4+: typed `hostOperations` methods per command (still not a parallel registry). Residual session Views classified X-016–X-020 (not untyped RPC).
 - [ ] **Z4** Annotation polish + identity allocation decision
 
 ## 2. Phase 1 — reuse existing Rust (AFTER **Z1 acceptance**)

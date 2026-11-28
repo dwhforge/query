@@ -11,10 +11,11 @@ use dwh_pipeline::{
 };
 use duckdb::params;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 const SAMPLE_PAIR_LIMIT: u64 = 8;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum NearMissSide {
     Left,
@@ -22,23 +23,28 @@ pub enum NearMissSide {
     Both,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct NearMissHypothesis {
     pub ops: Vec<NormalizeOp>,
     pub apply_on: NearMissSide,
+    #[ts(type = "number")]
     pub baseline_matches: u64,
+    #[ts(type = "number")]
     pub after_matches: u64,
+    #[ts(type = "number")]
     pub delta_matches: u64,
     /// Newly overlapping keys after normalize (stringified composite).
     pub sample_pairs: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 pub struct JoinKeyNearMiss {
     pub host_query_id: String,
+    #[ts(type = "number")]
     pub join_step_index: usize,
     pub left_on: Vec<String>,
     pub right_on: Vec<String>,
+    #[ts(type = "number")]
     pub baseline_matches: u64,
     pub hypotheses: Vec<NearMissHypothesis>,
 }

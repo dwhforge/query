@@ -1,6 +1,10 @@
 //! Command dispatch — Electron IPC → JSON-RPC (camelCase args).
 
 use crate::commands;
+use crate::commands::matching::{
+    MatchingDatasetPageArgs, MatchingProgressArgs, MatchingProgressListArgs,
+    MatchingPublishSourceArgs,
+};
 use crate::connections_io;
 use crate::dbt_setup;
 use crate::secrets_io;
@@ -20,7 +24,7 @@ use dwh_engine::{
     preview_prepared_join_side_filtered as run_preview_prepared_join_side_filtered,
     preview_workspace_limited as run_preview_workspace_limited,
     set_extensions_dir, set_prepare_progress, test_postgres_connection as run_test_postgres_connection,
-    DatasetMatchingRequest, DatasetMatchingRun, estimate_dataset_matching, evaluate_dataset_matching,
+    DatasetMatchingRequest, estimate_dataset_matching, evaluate_dataset_matching,
     dataset_matching_page, dataset_matching_candidates, drop_dataset_matching_run,
     checkpoint_dataset_matching, restore_dataset_matching, list_matching_progress,
     publish_confirmed_source, matching_publication_history,
@@ -865,49 +869,6 @@ struct MatchingDatasetArgs {
     #[serde(default)] connection_bindings: Vec<ConnectionBinding>,
     #[serde(default)] execution_engine: Option<WarehouseDialect>,
     request: DatasetMatchingRequest,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MatchingDatasetPageArgs {
-    run_id: String,
-    #[serde(default)] page: u64,
-    #[serde(default = "matching_default_page_size")] page_size: u64,
-    #[serde(default)] left_id: Option<i64>,
-    #[serde(default)] other_run_id: Option<String>,
-    #[serde(default)] filter: Option<String>,
-}
-fn matching_default_page_size() -> u64 { 50 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MatchingProgressArgs {
-    project_file: String,
-    project_uid: String,
-    slot: String,
-    #[serde(default)] label: Option<String>,
-    #[serde(default)] run: Option<DatasetMatchingRun>,
-    #[serde(default)] plan: Option<Value>,
-    #[serde(default)] finished: bool,
-    #[serde(default)] expected_revision: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MatchingProgressListArgs {
-    project_file: String,
-    project_uid: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MatchingPublishSourceArgs {
-    run_id: String,
-    workspace: Workspace,
-    key_map_id: String,
-    connection_string: String,
-    #[serde(default)] import_registry: Option<dwh_pipeline::PgImportRegistry>,
-    #[serde(default)] max_batches: Option<u64>,
 }
 
 #[derive(Deserialize)]

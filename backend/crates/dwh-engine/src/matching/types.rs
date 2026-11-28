@@ -102,6 +102,8 @@ pub enum MatchingProposalState {
     Proposed,
     Ambiguous,
     NoCandidates,
+    /// Scored, but no candidate reached the configured suggestion threshold.
+    BelowThreshold,
     IncompleteSearch,
     ConfirmedInDraft,
     Deferred,

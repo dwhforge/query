@@ -4,8 +4,9 @@ use super::types::{map_key_token, MatchingMapRowSnapshot};
 use super::validate::MaterializedDecision;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use ts_rs::TS;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchingMergeOutcome {
     /// Key absent; one coherent proposal — may add.

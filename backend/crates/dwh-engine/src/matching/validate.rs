@@ -57,10 +57,11 @@ impl MatchingValidateError {
 
 /// LLM / retrieval intake: register only if target_id is in the allowlist and
 /// outputs match the registered candidate row (or are omitted for host fill).
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmIntakeRequest {
     pub session_id: String,
+    #[ts(type = "number")]
     pub semantic_plan_revision: u64,
     pub map_key: Vec<String>,
     pub target_id: String,
@@ -69,7 +70,7 @@ pub struct LlmIntakeRequest {
     pub claimed_output_values: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterializedDecision {
     pub map_key: Vec<String>,

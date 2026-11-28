@@ -6,34 +6,51 @@
 //! published by atomically replacing the small CURRENT pointer only after all
 //! files have been written. The project file and its sibling `.matching`
 //! directory can be handed to another operator as a unit.
-use crate::{DbSession, DatasetMatchingRun, ensure_matching_publication_journal};
+use crate::{DbSession, DatasetMatchingRun, MatchingPlan, ensure_matching_publication_journal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}, time::{SystemTime, UNIX_EPOCH}};
+use ts_rs::TS;
 
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Durable checkpoint plan slice (ADR-0056 Z3 — typed, not ad-hoc JSON).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingCheckpointPlan {
+    pub matching_plan: MatchingPlan,
+    pub input_fingerprint: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub target_map_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all="camelCase")]
 pub struct MatchingCheckpoint {
     pub schema_version: u32,
     pub revision: String,
     pub run: DatasetMatchingRun,
-    pub plan: Value,
+    pub plan: MatchingCheckpointPlan,
     pub label: String,
+    #[ts(type = "number")]
     pub updated_at_ms: u64,
+    #[ts(type = "number")]
     pub reviewed: u64,
     pub finished: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all="camelCase")]
 pub struct MatchingProgressSummary {
     pub slot: String,
     pub revision: String,
     pub label: String,
+    #[ts(type = "number")]
     pub updated_at_ms: u64,
+    #[ts(type = "number")]
     pub left_total: u64,
+    #[ts(type = "number")]
     pub reviewed: u64,
     pub finished: bool,
 }
@@ -63,8 +80,7 @@ fn checkpoint_from_slot(dir: &Path) -> Result<(MatchingCheckpoint, PathBuf),Stri
     let metadata: MatchingCheckpoint = serde_json::from_slice(&fs::read(folder.join("manifest.json")).map_err(|e| format!("read Matching manifest: {e}"))?)
         .map_err(|e| format!("invalid Matching manifest: {e}"))?;
     if metadata.schema_version != 1 { return Err("Unsupported Matching checkpoint schema version".into()); }
-    if metadata.plan.get("matchingPlan").and_then(Value::as_object).is_none()
-        || metadata.plan.get("inputFingerprint").and_then(Value::as_str).is_none() {
+    if metadata.plan.matching_plan.source_ref.is_empty() || metadata.plan.input_fingerprint.is_empty() {
         return Err("Matching checkpoint has no valid evaluated plan or source fingerprint".into());
     }
     for name in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet"] {
@@ -76,7 +92,7 @@ fn checkpoint_from_slot(dir: &Path) -> Result<(MatchingCheckpoint, PathBuf),Stri
 /// Snapshot an entire run while holding the DuckDB connection mutex: all three
 /// Parquet exports see the same review state. Existing generations are immutable.
 pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, label: &str,
-    plan: Value, run: &DatasetMatchingRun, finished: bool,
+    plan: MatchingCheckpointPlan, run: &DatasetMatchingRun, finished: bool,
     expected_revision: Option<&str>) -> Result<MatchingCheckpoint,String> {
     safe_component(slot)?;
     if label.trim().is_empty() || label.len() > 200 { return Err("Matching task label must be 1..200 characters".into()); }
@@ -220,6 +236,28 @@ pub fn list_matching_progress(root: &Path) -> Result<Vec<MatchingProgressSummary
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{MatchingAmbiguityPolicy, MatchingScopeKind};
+
+    fn test_checkpoint_plan() -> MatchingCheckpointPlan {
+        MatchingCheckpointPlan {
+            matching_plan: MatchingPlan {
+                source_ref: "fact".into(),
+                target_ref: "dim".into(),
+                map_key_fields: vec!["k".into()],
+                target_identity_fields: vec!["id".into()],
+                comparisons: vec![],
+                normalization: vec![],
+                outputs: vec!["out".into()],
+                ambiguity: MatchingAmbiguityPolicy::LeaveForManual,
+                scope: MatchingScopeKind::Full,
+                semantic_revision: 1,
+                ui_revision: 1,
+            },
+            input_fingerprint: "frozen".into(),
+            target_map_id: None,
+        }
+    }
+
     #[test] fn invalid_slots_are_never_filesystem_components() {
         for bad in ["../evil", "", "a/b", ".", "..", "bad name"] { assert!(safe_component(bad).is_err()); }
         for good in ["session_42", "review-a"] { assert!(safe_component(good).is_ok()); }
@@ -254,7 +292,7 @@ mod tests {
             GENERATION.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&root);
-        let plan=serde_json::json!({"matchingPlan":{"sourceRef":"fact"},"inputFingerprint":"frozen"});
+        let plan = test_checkpoint_plan();
         let first=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&run,false,None).unwrap();
         assert_eq!(first.reviewed,1);
         assert!(checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&run,false,None).is_err(),

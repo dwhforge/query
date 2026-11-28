@@ -77,32 +77,72 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 
 | Field | Content |
 |-------|---------|
-| Location | `packages/application/src/matching/hostTypes.ts`; bridge dataset types; engine matching Rust without TS |
+| Location | `packages/application/src/matching/hostTypes.ts`; bridge Matching RPC surfaces |
 | Source | Handwritten TS ≈ Rust structs/`Value` |
-| Target | Should be generated Host/engine DTOs |
-| Semantic difference | Intended isomorphic; currently manually maintained |
-| Generation limitation | Types lack `TS` derive; some responses are ad-hoc `json!` |
+| Target | Generated Host/engine DTOs |
+| Semantic difference | Intended isomorphic |
 | Domain ownership | Matching wire → **Rust** |
-| Alternative | Struct responses + `#[derive(TS)]` + export_ts_host |
-| Runtime cost | Drift risk; dual edit on field add |
 | Recommendation | **GENERATE** |
-| Acceptance | Contracts freshness; TS imports generated types; no hostTypes duplicate |
-| Z3 status | **PARTIAL** — Z3a–d: caps, plan/retrieve, fuzzy/JoinTuple, Advanced acquire/verify/lookup generated. Remaining: dataset matching (see tasks Z3) |
+| Acceptance | Contracts freshness; TS imports generated types; hostTypes/bridge are re-exports |
+| Z3 status | **CLOSED (wire GENERATE)** — caps, plan/retrieve, fuzzy/JoinTuple, Advanced acquire/verify/lookup, Dataset matching + progress/publication, draft accept / plan commit / LLM intake, retrieve request. Residuals for session Views → X-016+ |
 
 ### X-006 — Join diagnostics / prepare / explain
 
 | Field | Content |
 |-------|---------|
-| Location | `packages/application/src/diagnostics/joinHost.ts`; bridge explain/near-miss interfaces |
+| Location | `packages/application/src/diagnostics/joinHost.ts`; bridge explain/near-miss |
 | Source | Handwritten TS |
-| Target | Host `api.rs` local structs / Value |
+| Target | Generated engine DTOs |
 | Semantic difference | Intended isomorphic |
-| Generation limitation | Not exported |
 | Domain ownership | Execution/metrics DTOs → **Rust** |
-| Alternative | **GENERATE** |
 | Recommendation | **GENERATE** |
 | Acceptance | Generated types used by Application + UI |
-| Z3 status | **PARTIAL** — prepare/status/progress + JoinDiagnostics/JoinDiagSample generated; explain/near-miss remain |
+| Z3 status | **CLOSED** — prepare/status/progress + JoinDiagnostics + Explain/NearMiss/Blame/`JoinKeySide`/`JoinKeyTuple` generated; bridge re-exports |
+
+### X-016 — Matching session View models vs Host contracts
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/matching/types.ts` (`*View`, nested `MatchingRunMetrics`, `MatchingFinalDiffRow`, evidence notes/edges) |
+| Source | Session/review projection |
+| Target | Generated `MatchingCandidate` / `MatchingProposal` / `MatchingDecision` / flat `MatchingRunMetrics` / merge items |
+| Semantic difference | Views embed Host-equivalent identity **plus** nullable tuples, display fields, bulk origin, nested caps. `fixture` provenance is demo-only (Host omits). FinalDiff vocabulary ≠ `MatchingMergeOutcome` |
+| Domain ownership | Host-shaped fields → contracts. Filter/paging/selection/evidence note strings → TS |
+| Recommendation | **ELIMINATE** parallel Host-shaped fields over time; **RETAIN** pure UI; **MOVE** FinalDiff authority onto Host merge items (Phase 1b) |
+| Acceptance | No second ProposalState; commit uses `requireStringTuple` + generated Args; fixture never silent-weakens domain |
+
+### X-017 — Fixture provenance boundary
+
+| Field | Content |
+|-------|---------|
+| Location | `fixtures.ts`, `executionPolicy`, `commitSave` `wireProvenance` |
+| Semantic difference | Demo uses `fixture`; Host enum is `fuzzy\|llm\|manual\|carried_over`; commit maps fixture→manual **after** write refusal |
+| Recommendation | **RETAIN WITH JUSTIFICATION** short-term (demo never writes); **MOVE** durable taxonomy if fixture proposals ever reach Host without refusal |
+| Acceptance | Demo/`fixture` cannot materialize; no silent coerce on live write path |
+
+### X-018 — `mapKeyToken` dual algorithm
+
+| Field | Content |
+|-------|---------|
+| Location | TS `JSON.stringify`; Rust `parts.join("\0")` |
+| Recommendation | **RETAIN** client-local indexing only; never send TS tokens as Host keys |
+| Acceptance | Wire always sends `string[]`; Host re-tokens |
+
+### X-019 — Advanced/Basic projection transforms
+
+| Field | Content |
+|-------|---------|
+| Location | `advanced.ts`, `runTrial.ts`, `commitSave.ts` |
+| Recommendation | **ELIMINATE** mere `planToWire` clones (done / deprecated identity). **RETAIN** `adaptAdvancedSnapshot` / `buildEnrichment` as orchestration. **MOVE** per-decision accept loop → Phase 1b batch |
+| Acceptance | Commit gates typed to contracts |
+
+### X-020 — JOIN tuple commit receipt (handwritten)
+
+| Field | Content |
+|-------|---------|
+| Location | `joinLensBatchCommit.ts` `TupleBatchCommitReceipt` |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (LOCAL ack; distinct from publication / plan-commit receipts) |
+| Acceptance | Documented LOCAL-only; no conflation with `MatchingPublicationReceipt` |
 
 ### X-007 — PreviewResult / ColumnMetadata
 

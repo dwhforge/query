@@ -3,9 +3,11 @@ import type { JoinNavigationTarget } from "./navigationTypes";
 import type { JoinTupleReport } from "./hostTypes";
 import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import type {
+  MatchingDecisionKind,
   MatchingFieldRole,
   MatchingPlan,
   MatchingPlanComparison,
+  MatchingProposalState,
   MatchingScopeKind,
 } from "@dwhforge/contracts";
 
@@ -31,28 +33,24 @@ export type MatchingBasicRun = {
   id: string;
   evidenceRevision: number;
   scoreCutoff: number;
-  /** Immutable producer evidence, never a decision queue. */
+  /** Immutable producer evidence, never a decision ledger. */
   report: JoinTupleReport;
 };
 
 /** Plan shape is the generated MatchingPlan (ADR-0056 Z3); draft alias for session shell. */
-export type { MatchingScopeKind, MatchingFieldRole, MatchingPlanComparison };
+export type { MatchingScopeKind, MatchingFieldRole, MatchingPlanComparison, MatchingProposalState, MatchingDecisionKind };
 export type MatchingPlanDraft = MatchingPlan;
 
+/**
+ * Wire provenance plus demo/test `fixture` (never a Mapping write authority).
+ * Host enum omits fixture — commit boundary maps fixture → manual after write refusal.
+ */
 export type MatchingProvenance = "fuzzy" | "llm" | "manual" | "fixture" | "carried_over";
 
-export type MatchingProposalState =
-  | "proposed"
-  | "ambiguous"
-  | "no_candidates"
-  | "below_threshold"
-  | "incomplete_search"
-  | "confirmed_in_draft"
-  | "deferred"
-  | "rejected"
-  | "stale"
-  | "saved";
-
+/**
+ * Session/review candidate — nullable tuples + display fields.
+ * Not interchangeable with wire `MatchingCandidate` (string-only outputs, sessionId).
+ */
 export type MatchingCandidateView = {
   candidateId: string;
   targetId: string;
@@ -70,6 +68,10 @@ export type MatchingEvidenceNote = {
   note: string;
 };
 
+/**
+ * Session/review proposal — nullable mapKey + evidence UI.
+ * Not interchangeable with wire `MatchingProposal` (string mapKey, no evidence notes).
+ */
 export type MatchingProposalView = {
   proposalId: string;
   mapKey: MatchingTuple;
@@ -98,13 +100,10 @@ export type MatchingProposalView = {
   userTouched?: boolean;
 };
 
-export type MatchingDecisionKind =
-  | "confirm_proposed"
-  | "choose_alternative"
-  | "defer"
-  | "reject"
-  | "no_suitable_target";
-
+/**
+ * Session decision ledger entry — nullable mapKey + UI origin metadata.
+ * Wire `MatchingDecision` is the host-gated subset (string mapKey, no bulk origin).
+ */
 export type MatchingDecisionView = {
   mapKey: MatchingTuple;
   kind: MatchingDecisionKind;
@@ -118,6 +117,10 @@ export type MatchingDecisionView = {
   bulkToken?: string;
 };
 
+/**
+ * Session run metrics with nested caps (UI layout).
+ * Wire `MatchingRunMetrics` is flat host retrieve metrics — not a duplicate domain model.
+ */
 export type MatchingRunMetrics = {
   mode: "trial" | "mass";
   keysRequested: number;
@@ -200,7 +203,7 @@ export type MatchingTabSession = {
   candidates: MatchingCandidateView[];
   proposals: MatchingProposalView[];
   decisions: MatchingDecisionView[];
-  /** Map baseline at prepare (From token → outputs) */
+  /** Map baseline at prepare (From token → outputs) — wire MatchingMapRowSnapshot shape. */
   mapBaseline: { fromParts: string[]; outputValues: string[] }[];
   mapLive: { fromParts: string[]; outputValues: string[] }[];
   runMetrics: MatchingRunMetrics | null;

@@ -16,8 +16,56 @@ export type {
   JoinKeyFuzzySuggest,
   MatchingPlan as DatasetMatchingPlan,
   MatchingPlan,
+  MatchingRetrieveRequest,
   MatchingRetrieveResult,
   KeyMapReadResultDto as KeyMapReadResult,
+  MatchingLookupPage,
+  MatchingJoinVerifyDecision,
+  MatchingJoinVerified,
+  DatasetMatchingRequest,
+  DatasetMatchingEstimate,
+  DatasetMatchingRun,
+  DatasetMatchRow,
+  DatasetMatchingPage,
+  DatasetReviewRequest,
+  DatasetReviewStats,
+  DatasetApprovedMappingPage,
+  DatasetApprovedMappingRow,
+  DatasetMatchingComparison,
+  MatchingCheckpoint,
+  MatchingCheckpointPlan,
+  MatchingProgressSummary,
+  MatchingProgressArgs,
+  MatchingProgressListArgs,
+  MatchingDatasetPageArgs,
+  MatchingPublishSourceArgs,
+  MatchingPublicationReceipt,
+  MatchingPublicationHistoryRow,
+  ExplainJoinRowsResult,
+  ExplainJoinKeyResult,
+  BlameUnmatchedKeyResult,
+  JoinKeySide,
+  JoinKeyTuple,
+  JoinRowExplanation,
+  NearMissSide,
+  NearMissHypothesis,
+  JoinKeyNearMiss,
+  MatchingLlmIntakeArgs,
+  MatchingDraftAcceptArgs,
+  MatchingDraftAcceptResult,
+  MatchingPlanCommitArgs,
+  MatchingPlanCommitResult,
+  MatchingMergeItemDto,
+  MatchingMergeOutcome,
+  MaterializedDecision,
+  LlmIntakeRequest,
+  MatchingCandidate,
+  MatchingProposal,
+  MatchingDecision,
+  MatchingMapRowSnapshot,
+  MatchingProvenance,
+  MatchingProposalState,
+  MatchingDecisionKind,
 } from "@dwhforge/contracts";
 
 /** Structured outcome of Save (local AST always written; external sync varies). */
@@ -26,15 +74,4 @@ export type KeyMapSaveResult = {
   external: "synced" | "skipped" | "conflict" | "error" | "none";
   message: string;
   contentHash?: string;
-};
-
-export type {
-  MatchingLookupPage,
-  MatchingJoinVerifyDecision,
-  MatchingJoinVerified,
-} from "@dwhforge/contracts";
-
-export type DatasetApprovedMappingPage = {
-  rows: { mapKey: string; outputs: string; targetIdentity: string }[];
-  page: number; pageSize: number; total: number;
 };

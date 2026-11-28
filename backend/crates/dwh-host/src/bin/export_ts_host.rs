@@ -4,8 +4,11 @@ use std::path::PathBuf;
 
 use dwh_host::commands::keymap::{KeyMapReadResultDto, KeyMapWhArgs, KeyMapWriteResultDto};
 use dwh_host::commands::matching::{
-    MatchingAcquireJoinArgs, MatchingCapsDto, MatchingJoinLookupResult, MatchingJoinSnapshot,
-    MatchingJoinVerified, MatchingLookupPage,
+    MatchingAcquireJoinArgs, MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs,
+    MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
+    MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
+    MatchingPlanCommitResult, MatchingProgressArgs, MatchingProgressListArgs,
+    MatchingPublishSourceArgs,
 };
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
@@ -13,11 +16,17 @@ use dwh_host::commands::pg_import::{
 use dwh_host::commands::project::{LoadProjectArgs, SaveProjectArgs};
 use dwh_host::error::HostError;
 use dwh_engine::{
-    JoinDiagnostics, JoinKeyFuzzySuggest, JoinPrepareProgress, JoinPrepareResult,
-    JoinPrepareStatus, JoinTupleReport, KeyMapDirtyBaseline, KeyMapDirtyDelta,
+    BlameUnmatchedKeyResult, DatasetApprovedMappingPage, DatasetMatchingComparison,
+    DatasetMatchingEstimate, DatasetMatchingPage, DatasetMatchingRequest, DatasetMatchingRun,
+    DatasetReviewRequest, DatasetReviewStats, ExplainJoinKeyResult, ExplainJoinRowsResult,
+    JoinDiagnostics, JoinKeyFuzzySuggest, JoinKeyNearMiss, JoinKeySide, JoinKeyTuple,
+    JoinPrepareProgress, JoinPrepareResult, JoinPrepareStatus, JoinRowExplanation, JoinTupleReport,
+    KeyMapDirtyBaseline, KeyMapDirtyDelta,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
-    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingJoinAcquisition, MatchingJoinScope,
-    MatchingPlan, MatchingRetrieveResult, PARALLEL_LLM_REQUESTS, PreviewResult,
+    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCheckpoint, MatchingJoinAcquisition,
+    MatchingJoinScope,     MatchingPlan, MatchingProgressSummary, MatchingPublicationHistoryRow,
+    MatchingPublicationReceipt, MatchingRetrieveRequest, MatchingRetrieveResult,
+    PARALLEL_LLM_REQUESTS, PreviewResult,
     RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
 };
 use std::path::Path;
@@ -83,6 +92,7 @@ fn main() {
     MatchingCapsDto::export_all_to(&out).expect("export MatchingCapsDto");
     append_matching_caps_constants(&out);
     MatchingPlan::export_all_to(&out).expect("export MatchingPlan");
+    MatchingRetrieveRequest::export_all_to(&out).expect("export MatchingRetrieveRequest");
     MatchingRetrieveResult::export_all_to(&out).expect("export MatchingRetrieveResult");
     JoinKeyFuzzySuggest::export_all_to(&out).expect("export JoinKeyFuzzySuggest");
     JoinTupleReport::export_all_to(&out).expect("export JoinTupleReport");
@@ -100,6 +110,36 @@ fn main() {
     MatchingLookupPage::export_all_to(&out).expect("export MatchingLookupPage");
     MatchingJoinAcquisition::export_all_to(&out).expect("export MatchingJoinAcquisition");
     MatchingJoinScope::export_all_to(&out).expect("export MatchingJoinScope");
+
+    // ADR-0056 Z3: Dataset Matching, progress, publication, explain/near-miss, accept/commit/LLM.
+    DatasetMatchingRequest::export_all_to(&out).expect("export DatasetMatchingRequest");
+    DatasetMatchingEstimate::export_all_to(&out).expect("export DatasetMatchingEstimate");
+    DatasetMatchingRun::export_all_to(&out).expect("export DatasetMatchingRun");
+    DatasetMatchingPage::export_all_to(&out).expect("export DatasetMatchingPage");
+    DatasetReviewRequest::export_all_to(&out).expect("export DatasetReviewRequest");
+    DatasetReviewStats::export_all_to(&out).expect("export DatasetReviewStats");
+    DatasetApprovedMappingPage::export_all_to(&out).expect("export DatasetApprovedMappingPage");
+    DatasetMatchingComparison::export_all_to(&out).expect("export DatasetMatchingComparison");
+    MatchingCheckpoint::export_all_to(&out).expect("export MatchingCheckpoint");
+    MatchingProgressSummary::export_all_to(&out).expect("export MatchingProgressSummary");
+    MatchingProgressArgs::export_all_to(&out).expect("export MatchingProgressArgs");
+    MatchingProgressListArgs::export_all_to(&out).expect("export MatchingProgressListArgs");
+    MatchingDatasetPageArgs::export_all_to(&out).expect("export MatchingDatasetPageArgs");
+    MatchingPublishSourceArgs::export_all_to(&out).expect("export MatchingPublishSourceArgs");
+    MatchingPublicationReceipt::export_all_to(&out).expect("export MatchingPublicationReceipt");
+    MatchingPublicationHistoryRow::export_all_to(&out).expect("export MatchingPublicationHistoryRow");
+    ExplainJoinRowsResult::export_all_to(&out).expect("export ExplainJoinRowsResult");
+    ExplainJoinKeyResult::export_all_to(&out).expect("export ExplainJoinKeyResult");
+    BlameUnmatchedKeyResult::export_all_to(&out).expect("export BlameUnmatchedKeyResult");
+    JoinKeySide::export_all_to(&out).expect("export JoinKeySide");
+    JoinKeyTuple::export_all_to(&out).expect("export JoinKeyTuple");
+    JoinRowExplanation::export_all_to(&out).expect("export JoinRowExplanation");
+    JoinKeyNearMiss::export_all_to(&out).expect("export JoinKeyNearMiss");
+    MatchingLlmIntakeArgs::export_all_to(&out).expect("export MatchingLlmIntakeArgs");
+    MatchingDraftAcceptArgs::export_all_to(&out).expect("export MatchingDraftAcceptArgs");
+    MatchingDraftAcceptResult::export_all_to(&out).expect("export MatchingDraftAcceptResult");
+    MatchingPlanCommitArgs::export_all_to(&out).expect("export MatchingPlanCommitArgs");
+    MatchingPlanCommitResult::export_all_to(&out).expect("export MatchingPlanCommitResult");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

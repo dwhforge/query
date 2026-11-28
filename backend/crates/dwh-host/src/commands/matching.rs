@@ -3,13 +3,15 @@
 use crate::error::{HostError, RpcError};
 use dwh_engine::{
     accept_draft_decision, commit_blocked_reason, gate_commit_write_policy, matching_retrieve,
-    plan_bulk_confirm, validate_llm_intake, LlmIntakeRequest, MatchingCandidate, MatchingDecision,
-    MatchingMapRowSnapshot, MatchingMergeItem, MatchingMergeOutcome, MatchingPlan,
-    MatchingProposal, MatchingRetrieveRequest, MatchingValidateError, MaterializedDecision,
+    plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, LlmIntakeRequest,
+    MatchingCandidate, MatchingCheckpointPlan, MatchingDecision, MatchingMapRowSnapshot,
+    MatchingMergeItem, MatchingMergeOutcome, MatchingPlan, MatchingProposal,
+    MatchingRetrieveRequest, MatchingValidateError, MaterializedDecision,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS, RETRIEVAL_SHORTLIST_PER_KEY,
     TRIAL_UNIQUE_KEYS,
 };
+use dwh_pipeline::{PgImportRegistry, Workspace};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -337,7 +339,7 @@ pub fn matching_caps() -> Result<Value, RpcError> {
     serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingLlmIntakeArgs {
     pub session_id: String,
@@ -365,7 +367,7 @@ pub fn matching_validate_llm_intake(args: MatchingLlmIntakeArgs) -> Result<Value
     serde_json::to_value(cand).map_err(|e| RpcError::from(e.to_string()))
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingDraftAcceptArgs {
     pub session_id: String,
@@ -375,10 +377,11 @@ pub struct MatchingDraftAcceptArgs {
     pub decision: MatchingDecision,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingDraftAcceptResult {
     pub accepted: bool,
+    #[ts(optional)]
     pub materialized: Option<MaterializedDecision>,
 }
 
@@ -408,7 +411,7 @@ pub fn matching_accept_draft(args: MatchingDraftAcceptArgs) -> Result<Value, Rpc
     serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingPlanCommitArgs {
     pub decisions: Vec<MaterializedDecision>,
@@ -418,24 +421,28 @@ pub struct MatchingPlanCommitArgs {
     pub explicit_replace_keys: Vec<Vec<String>>,
     pub write_allowed: bool,
     #[serde(default)]
+    #[ts(optional)]
     pub write_refusal_reason: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingPlanCommitResult {
     pub ok: bool,
+    #[ts(optional)]
     pub blocked_reason: Option<String>,
     pub items: Vec<MatchingMergeItemDto>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingMergeItemDto {
     pub map_key: Vec<String>,
     pub outcome: MatchingMergeOutcome,
     pub affected_source_rows: u32,
+    #[ts(optional)]
     pub proposed_outputs: Option<Vec<String>>,
+    #[ts(optional)]
     pub live_outputs: Option<Vec<String>>,
 }
 
@@ -449,6 +456,76 @@ impl From<&MatchingMergeItem> for MatchingMergeItemDto {
             live_outputs: i.live_outputs.clone(),
         }
     }
+}
+
+fn matching_default_page_size() -> u64 {
+    50
+}
+
+/// Shared page / compare / history args for dataset Matching RPCs (ADR-0056 Z3).
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingDatasetPageArgs {
+    pub run_id: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub page: u64,
+    #[serde(default = "matching_default_page_size")]
+    #[ts(type = "number")]
+    pub page_size: u64,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub left_id: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub other_run_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub filter: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingProgressArgs {
+    pub project_file: String,
+    pub project_uid: String,
+    pub slot: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub label: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub run: Option<DatasetMatchingRun>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub plan: Option<MatchingCheckpointPlan>,
+    #[serde(default)]
+    pub finished: bool,
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_revision: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingProgressListArgs {
+    pub project_file: String,
+    pub project_uid: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingPublishSourceArgs {
+    pub run_id: String,
+    pub workspace: Workspace,
+    pub key_map_id: String,
+    pub connection_string: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub import_registry: Option<PgImportRegistry>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub max_batches: Option<u64>,
 }
 
 /// Plan a Matching commit: merge classify + write-policy gate.

@@ -67,7 +67,7 @@ pub use matching_dataset::{
     DatasetApprovedMappingPage, DatasetApprovedMappingRow, dataset_matching_approved_page,
     DatasetMatchingComparison, compare_dataset_matching,
 };
-pub use matching_progress::{MatchingCheckpoint, MatchingProgressSummary,
+pub use matching_progress::{MatchingCheckpoint, MatchingCheckpointPlan, MatchingProgressSummary,
     checkpoint_dataset_matching, restore_dataset_matching, list_matching_progress};
 pub use matching_publication::{MatchingPublicationReceipt,
     ensure_matching_publication_journal, publish_confirmed_source,

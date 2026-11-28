@@ -1,29 +1,23 @@
 /** Final Matching commit via host gates + map merge intent (ADR-0044). */
+import type {
+  MatchingCandidate,
+  MatchingDraftAcceptArgs,
+  MatchingDraftAcceptResult,
+  MatchingPlanCommitArgs,
+  MatchingPlanCommitResult,
+  MatchingProposal,
+  MatchingProvenance,
+} from "./hostTypes";
 import {
   buildFinalDiff,
   summarizeFinalDiff,
 } from "./reviewLogic";
-import { requireStringTuple, type MatchingPlanDraft, type MatchingTabSession } from "./types";
-
-function planToWire(plan: MatchingPlanDraft) {
-  return {
-    sourceRef: plan.sourceRef,
-    targetRef: plan.targetRef,
-    mapKeyFields: plan.mapKeyFields,
-    targetIdentityFields: plan.targetIdentityFields,
-    comparisons: plan.comparisons.map((c) => ({
-      sourceField: c.sourceField,
-      targetField: c.targetField,
-      role: c.role,
-    })),
-    normalization: plan.normalization,
-    outputs: plan.outputs,
-    ambiguity: plan.ambiguity,
-    scope: plan.scope,
-    semanticRevision: plan.semanticRevision,
-    uiRevision: plan.uiRevision,
-  };
-}
+import {
+  requireStringTuple,
+  type MatchingCandidateView,
+  type MatchingProposalView,
+  type MatchingTabSession,
+} from "./types";
 
 export type MatchingCommitResult =
   | {
@@ -36,6 +30,37 @@ export type MatchingCommitResult =
     }
   | { ok: false; reason: string; session: MatchingTabSession };
 
+/** Fixture provenance is demo/test scaffolding only — not a Rust domain enum. */
+function wireProvenance(p: MatchingProposalView["provenance"]): MatchingProvenance {
+  return p === "fixture" ? "manual" : p;
+}
+
+function wireProposal(sessionId: string, p: MatchingProposalView): MatchingProposal {
+  return {
+    proposalId: p.proposalId,
+    sessionId,
+    mapKey: requireStringTuple(p.mapKey),
+    affectedSourceRows: p.affectedSourceRows,
+    proposedCandidateId: p.proposedCandidateId ?? undefined,
+    alternativeCandidateIds: p.alternativeCandidateIds,
+    state: p.state,
+    provenance: wireProvenance(p.provenance),
+    semanticPlanRevision: p.semanticPlanRevision,
+    evidenceRevision: p.evidenceRevision,
+    searchIncomplete: p.searchIncomplete,
+  };
+}
+
+function wireCandidate(sessionId: string, c: MatchingCandidateView): MatchingCandidate {
+  return {
+    candidateId: c.candidateId,
+    sessionId,
+    targetId: c.targetId,
+    outputValues: requireStringTuple(c.outputValues),
+    evidenceRevision: c.evidenceRevision,
+  };
+}
+
 /**
  * Re-validate each draft decision on the host, plan commit, refuse partial Save.
  * Returns upserts for the App to merge into the Mapping via existing Save.
@@ -44,54 +69,16 @@ export async function commitMatchingSession(
   session: MatchingTabSession,
   opts: { writeAllowed: boolean; writeRefusalReason?: string },
   gates: {
-    acceptDraft: (args: Record<string, unknown>) => Promise<{
-      accepted: boolean;
-      materialized?: {
-        mapKey: string[];
-        candidateId: string;
-        targetId: string;
-        outputValues: string[];
-        proposalId: string;
-        affectedSourceRows: number;
-      } | null;
-    }>;
-    planCommit: (args: Record<string, unknown>) => Promise<{
-      ok: boolean;
-      blockedReason?: string | null;
-      items: {
-        mapKey: string[];
-        outcome: string;
-        affectedSourceRows: number;
-        proposedOutputs?: string[] | null;
-        liveOutputs?: string[] | null;
-      }[];
-    }>;
+    acceptDraft: (args: MatchingDraftAcceptArgs) => Promise<MatchingDraftAcceptResult>;
+    planCommit: (args: MatchingPlanCommitArgs) => Promise<MatchingPlanCommitResult>;
   },
 ): Promise<MatchingCommitResult> {
   if (!session.plan) {
     return { ok: false, reason: "plan_missing", session };
   }
-  const plan = planToWire(session.plan);
-  const proposals = session.proposals.map((p) => ({
-    proposalId: p.proposalId,
-    sessionId: session.id,
-    mapKey: p.mapKey,
-    affectedSourceRows: p.affectedSourceRows,
-    proposedCandidateId: p.proposedCandidateId,
-    alternativeCandidateIds: p.alternativeCandidateIds,
-    state: p.state,
-    provenance: p.provenance === "fixture" ? "manual" : p.provenance,
-    semanticPlanRevision: p.semanticPlanRevision,
-    evidenceRevision: p.evidenceRevision,
-    searchIncomplete: p.searchIncomplete,
-  }));
-  const candidates = session.candidates.map((c) => ({
-    candidateId: c.candidateId,
-    sessionId: session.id,
-    targetId: c.targetId,
-    outputValues: c.outputValues,
-    evidenceRevision: c.evidenceRevision,
-  }));
+  const plan = session.plan;
+  const proposals = session.proposals.map((p) => wireProposal(session.id, p));
+  const candidates = session.candidates.map((c) => wireCandidate(session.id, c));
 
   // Host draft-accept each confirming decision (forged-payload gate).
   const materialized = [];
@@ -109,9 +96,9 @@ export async function commitMatchingSession(
         proposals,
         candidates,
         decision: {
-          mapKey: d.mapKey,
+          mapKey: requireStringTuple(d.mapKey),
           kind: d.kind,
-          candidateId: d.candidateId,
+          candidateId: d.candidateId ?? undefined,
           proposalId: d.proposalId,
           expectedSemanticRevision: d.expectedSemanticRevision,
         },
@@ -135,7 +122,7 @@ export async function commitMatchingSession(
     live: session.mapLive,
     explicitReplaceKeys: session.explicitReplaceKeys.map((t) => requireStringTuple(JSON.parse(t))),
     writeAllowed: opts.writeAllowed,
-    writeRefusalReason: opts.writeRefusalReason ?? null,
+    writeRefusalReason: opts.writeRefusalReason ?? undefined,
   });
 
   if (!commit.ok) {

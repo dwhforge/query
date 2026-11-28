@@ -11,15 +11,20 @@ use crate::{DbSession, KeyMapDirtyDelta, KeyMapDirtyBaseline, KeyMapReadQuery,
 use dwh_pipeline::{KeyMapDef, KeyMapEntry, KeyMapStorage};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use ts_rs::TS;
 
 const BATCH: u64 = 200;
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all="camelCase")]
 pub struct MatchingPublicationReceipt {
     pub map_id: String,
+    #[ts(type = "number")]
     pub eligible: u64,
+    #[ts(type = "number")]
     pub newly_published: u64,
+    #[ts(type = "number")]
     pub previously_published: u64,
+    #[ts(type = "number")]
     pub rows_written: u64,
     pub complete: bool,
     pub destination: String,
@@ -154,12 +159,15 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
         previously_published:old_count,rows_written:written,complete:published==eligible,destination:"source table".into()})
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all="camelCase")]
 pub struct MatchingPublicationHistoryRow {
     pub map_id: String,
+    #[ts(type = "number")]
     pub published_keys: u64,
+    #[ts(type = "number")]
     pub first_published_ms: i64,
+    #[ts(type = "number")]
     pub last_published_ms: i64,
 }
 

@@ -204,20 +204,9 @@ export type AdvancedExecutionContext = {
   executionEngine?: MatchingAcquireJoinArgs["executionEngine"];
 };
 
-function advancedPlanToWire(plan: MatchingPlanDraft, targetRef: string) {
-  return {
-    sourceRef: plan.sourceRef,
-    targetRef,
-    mapKeyFields: [...plan.mapKeyFields],
-    targetIdentityFields: [...plan.targetIdentityFields],
-    comparisons: plan.comparisons.map((c) => ({ sourceField: c.sourceField, targetField: c.targetField, role: c.role })),
-    normalization: [...plan.normalization],
-    outputs: [...plan.outputs],
-    ambiguity: plan.ambiguity,
-    scope: plan.scope,
-    semanticRevision: plan.semanticRevision,
-    uiRevision: plan.uiRevision,
-  };
+/** Override targetRef for the live JOIN right side; plan body is already MatchingPlan. */
+function advancedPlanForAcquire(plan: MatchingPlanDraft, targetRef: string): MatchingPlanDraft {
+  return { ...plan, targetRef };
 }
 
 /** Build the immutable JOIN acquisition identity (runId / evidence revision).
@@ -261,7 +250,7 @@ export async function runAdvancedMatching(
     executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b!.hostQueryId, joinIndex: b!.joinStepIndex, sessionId: session.id,
     runId, evidenceRevision,
-    plan: advancedPlanToWire(plan, ctx.targetRef),
+    plan: advancedPlanForAcquire(plan, ctx.targetRef),
     mode: "trial", scope: "all", allowExpand: true, llmBudgetRemaining: MATCHING_CAPS.maxLlmCallsPerRun,
   };
   const snapshot = await ctx.acquire(request);

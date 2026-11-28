@@ -177,3 +177,19 @@ Remove superseded TS authoritative functions, retain presentation-only projectio
 ## Handoff decision
 
 Approve ADR first. Ask implementation agent for Phase 0 and a concrete Phase 1 slice, not the whole audit at once. Each slice needs baseline SHA, implementation SHA, before/after behavior, tests and unresolved limitations. The rows labelled candidate are an investigation backlog, not permission to mechanically port all code. Do not claim runtime equivalence or all-domain completeness from this static review.
+
+## Matching domain boundary — Z3 residual audit (2026-11-28)
+
+Companion: [zero-manual-domain-mapping-exceptions.md](zero-manual-domain-mapping-exceptions.md) X-005 (wire CLOSED), X-006 (CLOSED), X-016–X-020.
+
+### Generated wire (Z3 complete for Host DTOs)
+
+Plan/retrieve/Advanced JOIN, Dataset matching + progress/publication, draft accept / plan commit / LLM intake, Explain/NearMiss/Blame, PreviewResult/ColumnMetadata — all via `export_ts_host` + Application/bridge re-exports. `MatchingProposalState` includes `below_threshold` (aligned with Dataset row classification). Public Matching RPC surfaces no longer use structured `Record<string, unknown>` / `Promise<unknown>`.
+
+### Session shell residuals (classified, not untyped RPC)
+
+`MatchingTabSession` + `*View` types remain TS orchestration: nullable tuples, display fields, nested RunMetrics caps, FinalDiff ≠ merge outcomes, fixture provenance (demo), mapKeyToken dual algorithm. See X-016–X-020. `adaptAdvancedSnapshot` / `buildEnrichment` retained as projection; mere `planToWire` clones eliminated/deprecated. Per-decision accept loop → Phase **1b** (not Z3).
+
+### Typed RPC registry
+
+String Host dispatch retained. No parallel TS registry. Macro-generated command↔Args↔Result deferred; DTO export closes mapping risk without rewriting `api.rs` lanes.

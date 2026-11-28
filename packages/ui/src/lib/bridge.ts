@@ -56,6 +56,34 @@ import type {
   MatchingLookupPage,
   MatchingJoinVerifyDecision,
   MatchingJoinVerified,
+  DatasetMatchingRequest,
+  DatasetMatchingEstimate,
+  DatasetMatchingRun,
+  DatasetMatchRow,
+  DatasetMatchingPage,
+  DatasetReviewStats,
+  DatasetApprovedMappingPage,
+  DatasetMatchingComparison,
+  MatchingCheckpoint,
+  MatchingProgressSummary,
+  MatchingPublicationReceipt,
+  MatchingPublicationHistoryRow,
+  ExplainJoinRowsResult,
+  ExplainJoinKeyResult,
+  BlameUnmatchedKeyResult,
+  JoinKeySide,
+  JoinKeyTuple,
+  JoinRowExplanation,
+  NearMissSide,
+  NearMissHypothesis,
+  JoinKeyNearMiss,
+  MatchingLlmIntakeArgs,
+  MatchingDraftAcceptArgs,
+  MatchingDraftAcceptResult,
+  MatchingPlanCommitArgs,
+  MatchingPlanCommitResult,
+  MatchingCandidate,
+  MatchingRetrieveRequest,
 } from "@dwhforge/application/matching/hostTypes";
 export type {
   FuzzyFieldSample,
@@ -75,6 +103,33 @@ export type {
   MatchingLookupPage,
   MatchingJoinVerifyDecision,
   MatchingJoinVerified,
+  DatasetMatchingRequest,
+  DatasetMatchingEstimate,
+  DatasetMatchingRun,
+  DatasetMatchRow,
+  DatasetMatchingPage,
+  DatasetReviewStats,
+  DatasetApprovedMappingPage,
+  DatasetMatchingComparison,
+  MatchingCheckpoint,
+  MatchingProgressSummary,
+  MatchingPublicationReceipt,
+  MatchingPublicationHistoryRow,
+  ExplainJoinRowsResult,
+  ExplainJoinKeyResult,
+  BlameUnmatchedKeyResult,
+  JoinKeySide,
+  JoinKeyTuple,
+  JoinRowExplanation,
+  NearMissSide,
+  NearMissHypothesis,
+  JoinKeyNearMiss,
+  MatchingLlmIntakeArgs,
+  MatchingDraftAcceptArgs,
+  MatchingDraftAcceptResult,
+  MatchingPlanCommitArgs,
+  MatchingPlanCommitResult,
+  MatchingRetrieveRequest,
 };
 
 /** Optional explicit HostClient for headless / tests; UI defaults to platform.invoke. */
@@ -164,37 +219,6 @@ function hostOps(): HostOperations {
 export type { InvokeReply };
 
 export type DbtTarget = "v1" | "v2";
-export type DatasetMatchingRequest = {
-  plan: DatasetMatchingPlan;
-  samplePercent: number;
-  rightSamplePercent?: number;
-  maxCandidatePairs: number;
-  minimumScore: number;
-};
-export type DatasetMatchingEstimate = {
-  samplePercent: number; rightSamplePercent: number; sampledLeft: number; sampledRight: number; leftTotal: number; rightTotal: number;
-  sampledCandidatePairs: number; estimatedCandidatePairs: number;
-  candidatePolicy: string; complete: false; warning: string;
-};
-export type DatasetMatchingRun = {
-  runId: string; leftTotal: number; leftSourceRows: number; conflictingSourceKeys: number; rightTotal: number; candidatePairs: number;
-  /** Evaluated pairs reaching the user-selected minimum score; not confirmations. */
-  aboveThresholdPairs: number;
-  reusedTargets: number; proposedSources: number; ambiguousSources: number; belowThresholdSources: number; unmatchedSources: number;
-  candidatePolicy: string; sourceCoverage: string; candidateSearchExhaustive: boolean;
-  inputsTransactionallySnapshotted: boolean; minimumScore: number;
-};
-export type DatasetMatchRow = {
-  leftId: number; mapKey: string; sourceRows: number; rightId: number | null;
-  targetIdentity: string | null; outputs: string | null; score: number | null;
-  alternatives: number; state: "proposed" | "ambiguous" | "below_threshold" | "unmatched" | "source_conflict" | "confirm" | "reject" | "defer" | "no_target";
-};
-export type DatasetMatchingPage = { rows: DatasetMatchRow[]; page: number; pageSize: number; total: number };
-export type DatasetReviewStats = { reviewed: number; confirmed: number; deferred: number; rejected: number };
-export type DatasetApprovedMappingPage = {
-  rows: { mapKey: string; outputs: string; targetIdentity: string }[];
-  page: number; pageSize: number; total: number;
-};
 function datasetContext(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest) {
   return { workspace, connections, sources, projectFile: projectRef.projectFile,
     projectUid: projectRef.projectUid, references: projectRef.references ?? [],
@@ -230,16 +254,8 @@ export function matchingDatasetApprovedPage(runId: string, page = 0, pageSize = 
 }
 /** Durable SQL-backed review checkpoints; the Host persists Parquet without
  * sending candidate sets or decision arrays to the renderer. */
-export type MatchingCheckpoint = {
-  schemaVersion: number; revision: string; run: DatasetMatchingRun;
-  plan: { matchingPlan: DatasetMatchingPlan; inputFingerprint: string; targetMapId?: string | null };
-  label: string; updatedAtMs: number; reviewed: number; finished: boolean;
-};
-export type MatchingProgressSummary = {
-  slot: string; revision: string; label: string; updatedAtMs: number;
-  leftTotal: number; reviewed: number; finished: boolean;
-};
-export function matchingProgressSave(args: { projectFile: string; projectUid: string;
+export function matchingProgressSave(args: {
+  projectFile: string; projectUid: string;
   slot: string; label: string; run: DatasetMatchingRun; plan: MatchingCheckpoint["plan"]; finished: boolean;
   expectedRevision?: string | null;
 }): Promise<MatchingCheckpoint> {
@@ -251,27 +267,16 @@ export function matchingProgressRestore(args: { projectFile: string; projectUid:
 export function matchingProgressList(args: { projectFile: string; projectUid: string }): Promise<MatchingProgressSummary[]> {
   return invoke<MatchingProgressSummary[]>("matching_progress_list", args);
 }
-export type MatchingPublicationReceipt = {
-  mapId: string; eligible: number; newlyPublished: number; previouslyPublished: number;
-  rowsWritten: number; complete: boolean; destination: string;
-};
-export function matchingDatasetPublishSource(args: { runId: string;
+export function matchingDatasetPublishSource(args: {
+  runId: string;
   workspace: Workspace; keyMapId: string; connectionString: string;
   importRegistry?: import("./pgImport").PgImportRegistry | null; maxBatches: number;
 }): Promise<MatchingPublicationReceipt> {
   return invoke<MatchingPublicationReceipt>("matching_dataset_publish_source", args);
 }
-export type MatchingPublicationHistoryRow = { mapId: string; publishedKeys: number;
-  firstPublishedMs: number; lastPublishedMs: number };
 export function matchingDatasetPublicationHistory(runId: string): Promise<MatchingPublicationHistoryRow[]> {
   return invoke<MatchingPublicationHistoryRow[]>("matching_dataset_publication_history", { runId });
 }
-export type DatasetMatchingComparison = {
-  firstRun: string; secondRun: string; commonKeys: number; changedTarget: number;
-  changedScore: number; changedStatus: number; changedCandidateCount: number; changedSourceRows: number;
-  becameMatched: number; becameUnmatched: number; firstOnly: number; secondOnly: number;
-  snapshotVerified: false;
-};
 export function matchingDatasetCompare(runId: string, otherRunId: string): Promise<DatasetMatchingComparison> {
   return invoke<DatasetMatchingComparison>("matching_dataset_compare", { runId, otherRunId });
 }
@@ -450,29 +455,6 @@ export function joinDiagnostics(
   });
 }
 
-export type JoinKeyTuple = { values: unknown[] };
-
-export type JoinRowExplanation = {
-  fingerprint: string;
-  key_values: unknown[];
-  left_match_count: number;
-  right_match_count: number;
-  left_rows: unknown[][];
-  right_rows: unknown[][];
-};
-
-export type ExplainJoinRowsResult = {
-  host_query_id: string;
-  join_step_index: number;
-  right_query_id: string;
-  left_on: string[];
-  right_on: string[];
-  left_columns: { name: string; type: string }[];
-  right_columns: { name: string; type: string }[];
-  max_matches: number;
-  explanations: JoinRowExplanation[];
-};
-
 export function explainJoinRows(
   workspace: Workspace,
   hostQueryId: string,
@@ -496,45 +478,6 @@ export function explainJoinRows(
     ...refArgs(projectRef),
   });
 }
-
-export type JoinKeySide = "left" | "right";
-
-export type ExplainJoinKeyResult = {
-  host_query_id: string;
-  join_step_index: number;
-  right_query_id: string;
-  left_on: string[];
-  right_on: string[];
-  side: string;
-  key_values: unknown[];
-  left_match_count: number;
-  right_match_count: number;
-  result_match_count: number;
-  expansion: number;
-  left_columns: { name: string; type: string }[];
-  right_columns: { name: string; type: string }[];
-  result_columns: { name: string; type: string }[];
-  left_rows: unknown[][];
-  right_rows: unknown[][];
-  result_rows: unknown[][];
-  sample_limit: number;
-};
-
-export type BlameUnmatchedKeyResult = {
-  host_query_id: string;
-  join_step_index: number;
-  side: string;
-  key_values: unknown[];
-  at_source: boolean;
-  at_source_count: number;
-  at_join_input: boolean;
-  at_join_input_count: number;
-  partner_at_join: boolean;
-  partner_count: number;
-  dropped_at_step: number | null;
-  dropped_at_step_kind: string | null;
-  verdict: "absent_at_source" | "filtered_upstream" | "no_partner" | "present_on_both" | string;
-};
 
 export function explainJoinKey(
   workspace: Workspace,
@@ -579,26 +522,6 @@ export function blameUnmatchedKey(
     ...refArgs(projectRef),
   });
 }
-
-export type NearMissSide = "left" | "right" | "both";
-
-export type NearMissHypothesis = {
-  ops: string[];
-  apply_on: NearMissSide;
-  baseline_matches: number;
-  after_matches: number;
-  delta_matches: number;
-  sample_pairs: string[];
-};
-
-export type JoinKeyNearMiss = {
-  host_query_id: string;
-  join_step_index: number;
-  left_on: string[];
-  right_on: string[];
-  baseline_matches: number;
-  hypotheses: NearMissHypothesis[];
-};
 
 export function joinKeyNearMiss(
   workspace: Workspace,
@@ -1297,39 +1220,25 @@ export function matchingVerifyJoinCandidates(args: MatchingAcquireJoinArgs & {
 }
 
 export function matchingRetrieve(
-  args: Record<string, unknown>,
+  args: MatchingRetrieveRequest,
 ): Promise<MatchingRetrieveResult> {
   return invoke<MatchingRetrieveResult>("matching_retrieve", args);
 }
 
-export function matchingValidateLlmIntake(args: Record<string, unknown>): Promise<unknown> {
-  return invoke("matching_validate_llm_intake", args);
+export function matchingValidateLlmIntake(
+  args: MatchingLlmIntakeArgs,
+): Promise<MatchingCandidate> {
+  return invoke<MatchingCandidate>("matching_validate_llm_intake", args);
 }
 
-export function matchingAcceptDraft(args: Record<string, unknown>): Promise<{
-  accepted: boolean;
-  materialized?: {
-    mapKey: string[];
-    candidateId: string;
-    targetId: string;
-    outputValues: string[];
-    proposalId: string;
-    affectedSourceRows: number;
-  } | null;
-}> {
-  return invoke("matching_accept_draft", args);
+export function matchingAcceptDraft(
+  args: MatchingDraftAcceptArgs,
+): Promise<MatchingDraftAcceptResult> {
+  return invoke<MatchingDraftAcceptResult>("matching_accept_draft", args);
 }
 
-export function matchingPlanCommit(args: Record<string, unknown>): Promise<{
-  ok: boolean;
-  blockedReason?: string | null;
-  items: {
-    mapKey: string[];
-    outcome: string;
-    affectedSourceRows: number;
-    proposedOutputs?: string[] | null;
-    liveOutputs?: string[] | null;
-  }[];
-}> {
-  return invoke("matching_plan_commit", args);
+export function matchingPlanCommit(
+  args: MatchingPlanCommitArgs,
+): Promise<MatchingPlanCommitResult> {
+  return invoke<MatchingPlanCommitResult>("matching_plan_commit", args);
 }

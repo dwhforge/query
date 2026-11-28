@@ -4,13 +4,14 @@
 use crate::{compile_ctes_for_execution, DbSession, MatchingFieldRole, MatchingPlan};
 use dwh_pipeline::{cte_name, quote_ident, ConnectionDef, SourceDef, Workspace};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
 const DEFAULT_BUDGET: u64 = 2_000_000;
 const MAX_PAGE_SIZE: u64 = 200;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DatasetMatchingRequest {
     pub plan: MatchingPlan,
@@ -20,6 +21,7 @@ pub struct DatasetMatchingRequest {
     #[serde(default = "right_sample_default")]
     pub right_sample_percent: u8,
     #[serde(default = "budget_default")]
+    #[ts(type = "number")]
     pub max_candidate_pairs: u64,
     #[serde(default = "score_default")]
     pub minimum_score: f64,
@@ -29,41 +31,58 @@ fn right_sample_default() -> u8 { 100 }
 fn budget_default() -> u64 { DEFAULT_BUDGET }
 fn score_default() -> f64 { 0.70 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetMatchingEstimate {
     pub sample_percent: u8,
     pub right_sample_percent: u8,
+    #[ts(type = "number")]
     pub sampled_left: u64,
+    #[ts(type = "number")]
     pub sampled_right: u64,
+    #[ts(type = "number")]
     pub left_total: u64,
+    #[ts(type = "number")]
     pub right_total: u64,
+    #[ts(type = "number")]
     pub sampled_candidate_pairs: u64,
+    #[ts(type = "number")]
     pub estimated_candidate_pairs: u64,
     pub candidate_policy: String,
     pub complete: bool,
     pub warning: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetMatchingRun {
     pub run_id: String,
     /// Number of distinct LEFT Mapping keys actually evaluated.
+    #[ts(type = "number")]
     pub left_total: u64,
     /// Total physical LEFT rows represented by those keys.
+    #[ts(type = "number")]
     pub left_source_rows: u64,
     /// Keys whose source comparison attributes disagree across physical rows.
+    #[ts(type = "number")]
     pub conflicting_source_keys: u64,
+    #[ts(type = "number")]
     pub right_total: u64,
+    #[ts(type = "number")]
     pub candidate_pairs: u64,
     /// Number of evaluated pairs reaching the configured suggestion threshold.
     /// Not the number of distinct LEFT suggestions or approvals.
+    #[ts(type = "number")]
     pub above_threshold_pairs: u64,
+    #[ts(type = "number")]
     pub reused_targets: u64,
+    #[ts(type = "number")]
     pub proposed_sources: u64,
+    #[ts(type = "number")]
     pub ambiguous_sources: u64,
+    #[ts(type = "number")]
     pub below_threshold_sources: u64,
+    #[ts(type = "number")]
     pub unmatched_sources: u64,
     pub candidate_policy: String,
     pub source_coverage: String,
@@ -72,26 +91,36 @@ pub struct DatasetMatchingRun {
     pub minimum_score: f64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetMatchRow {
+    #[ts(type = "number")]
     pub left_id: i64,
     pub map_key: String,
+    #[ts(type = "number")]
     pub source_rows: u64,
+    #[ts(type = "number | null")]
     pub right_id: Option<i64>,
+    #[ts(optional)]
     pub target_identity: Option<String>,
+    #[ts(optional)]
     pub outputs: Option<String>,
+    #[ts(type = "number | null")]
     pub score: Option<f64>,
+    #[ts(type = "number")]
     pub alternatives: u64,
     pub state: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetMatchingPage {
     pub rows: Vec<DatasetMatchRow>,
+    #[ts(type = "number")]
     pub page: u64,
+    #[ts(type = "number")]
     pub page_size: u64,
+    #[ts(type = "number")]
     pub total: u64,
 }
 
@@ -395,17 +424,27 @@ pub fn drop_dataset_matching_run(db: &DbSession, run_id: &str) -> Result<(), Str
 /// Review decisions are stored with the materialized run, never in the preview page.
 /// Confirm requires exact candidate membership in the scored set; no renderer-provided
 /// outputs or identity are trusted. Mapping writes remain a separate guarded operation.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DatasetReviewRequest {
     pub run_id: String,
     pub left_id: i64,
+    #[ts(type = "number | null")]
     pub right_id: Option<i64>,
     pub action: String,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct DatasetReviewStats { pub reviewed: u64, pub confirmed: u64, pub deferred: u64, pub rejected: u64 }
+pub struct DatasetReviewStats {
+    #[ts(type = "number")]
+    pub reviewed: u64,
+    #[ts(type = "number")]
+    pub confirmed: u64,
+    #[ts(type = "number")]
+    pub deferred: u64,
+    #[ts(type = "number")]
+    pub rejected: u64,
+}
 
 pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -> Result<DatasetReviewStats, String> {
     safe_run_id(&request.run_id)?;
@@ -468,15 +507,18 @@ pub fn dataset_matching_review_stats(db: &DbSession, run_id: &str) -> Result<Dat
     Ok(DatasetReviewStats { reviewed: count("true")?, confirmed: count("action='confirm'")?, deferred: count("action='defer'")?, rejected: count("action IN ('reject','no_target')")? })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetApprovedMappingPage {
     pub rows: Vec<DatasetApprovedMappingRow>,
+    #[ts(type = "number")]
     pub page: u64,
+    #[ts(type = "number")]
     pub page_size: u64,
+    #[ts(type = "number")]
     pub total: u64,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetApprovedMappingRow { pub map_key: String, pub outputs: String, pub target_identity: String }
 
@@ -499,20 +541,30 @@ pub fn dataset_matching_approved_page(db: &DbSession, run_id: &str, page: u64, p
     Ok(DatasetApprovedMappingPage { rows, page, page_size, total })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetMatchingComparison {
     pub first_run: String,
     pub second_run: String,
+    #[ts(type = "number")]
     pub common_keys: u64,
+    #[ts(type = "number")]
     pub changed_target: u64,
+    #[ts(type = "number")]
     pub changed_score: u64,
+    #[ts(type = "number")]
     pub changed_status: u64,
+    #[ts(type = "number")]
     pub changed_candidate_count: u64,
+    #[ts(type = "number")]
     pub changed_source_rows: u64,
+    #[ts(type = "number")]
     pub became_matched: u64,
+    #[ts(type = "number")]
     pub became_unmatched: u64,
+    #[ts(type = "number")]
     pub first_only: u64,
+    #[ts(type = "number")]
     pub second_only: u64,
     pub snapshot_verified: bool,
 }

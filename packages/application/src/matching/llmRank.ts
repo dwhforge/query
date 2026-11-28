@@ -9,12 +9,14 @@
 import { MATCHING_CAPS } from "../lib/matchingCaps";
 import { abortable, isAbortError, throwIfAborted } from "./abortable";
 import { residueProposals } from "./cascade";
+import type { MatchingCandidate, MatchingLlmIntakeArgs } from "./hostTypes";
 import type {
   MatchingCandidateView,
   MatchingPlanDraft,
   MatchingProposalView,
   MatchingTabSession,
 } from "./types";
+import { requireStringTuple } from "./types";
 
 export type LlmRankPick = {
   proposalId: string;
@@ -100,26 +102,6 @@ export function parseMatchingRankResponse(content: string): LlmRankPick[] {
     out.push({ proposalId, targetId, confidence, why });
   }
   return out;
-}
-
-function planToWire(plan: MatchingPlanDraft) {
-  return {
-    sourceRef: plan.sourceRef,
-    targetRef: plan.targetRef,
-    mapKeyFields: plan.mapKeyFields,
-    targetIdentityFields: plan.targetIdentityFields,
-    comparisons: plan.comparisons.map((c) => ({
-      sourceField: c.sourceField,
-      targetField: c.targetField,
-      role: c.role,
-    })),
-    normalization: plan.normalization,
-    outputs: plan.outputs,
-    ambiguity: plan.ambiguity,
-    scope: plan.scope,
-    semanticRevision: plan.semanticRevision,
-    uiRevision: plan.uiRevision,
-  };
 }
 
 function candidateByTargetId(
@@ -230,7 +212,7 @@ export async function applyLlmRankingToSession(
     /** Stop starting new batches (in-flight llm_chat may still finish). */
     signal?: AbortSignal;
     chat: (messages: { role: "system" | "user" | "assistant"; content: string }[]) => Promise<{ content: string }>;
-    validateIntake: (args: Record<string, unknown>) => Promise<unknown>;
+    validateIntake: (args: MatchingLlmIntakeArgs) => Promise<MatchingCandidate>;
   },
 ): Promise<{
   session: MatchingTabSession;
@@ -443,19 +425,19 @@ export async function applyLlmRankingToSession(
     try {
       await opts.validateIntake({
         sessionId: session.id,
-        plan: planToWire(session.plan),
+        plan: session.plan,
         candidates: session.candidates.map((c) => ({
           candidateId: c.candidateId,
           sessionId: session.id,
           targetId: c.targetId,
-          outputValues: c.outputValues,
+          outputValues: requireStringTuple(c.outputValues),
           evidenceRevision: c.evidenceRevision,
         })),
         allowlistTargetIds: [...allow],
         request: {
           sessionId: session.id,
           semanticPlanRevision: session.plan.semanticRevision,
-          mapKey: p.mapKey,
+          mapKey: requireStringTuple(p.mapKey),
           targetId: pick.targetId,
           claimedOutputValues: [],
         },

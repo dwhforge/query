@@ -3,6 +3,11 @@ import type { FkSuggestion } from "./FkSuggestion";
 import type { ImportColumn } from "./ImportColumn";
 
 /**
- * Scan hit wire shape (flattened snapshot + rule flags). Matches historical JSON.
+ * Scan hit: composed `PgRelationSnapshot` + rule flags (ADR-0056 Z2 correction).
+ * Serde/ts-rs flatten inlines snapshot fields — one SoT, no duplicated declarations.
  */
-export type PgImportScanHit = { schema: string, name: string, kind: string, catalog_oid?: string, columns: Array<ImportColumn>, unique_sets: Array<Array<string>>, select_ok: boolean, insert_ok: boolean, update_ok: boolean, delete_ok: boolean, view_definition?: string, view_definition_available?: boolean, foreign_keys: Array<FkSuggestion>, rule_match: boolean, schema_fingerprint: string, };
+export type PgImportScanHit = { rule_match: boolean, schema_fingerprint: string, schema: string, name: string, kind: string, catalog_oid: string | null, columns: Array<ImportColumn>, unique_sets: Array<Array<string>>, select_ok: boolean, insert_ok: boolean, update_ok: boolean, delete_ok: boolean, view_definition: string | null, 
+/**
+ * `None` when the relation is not a view. `Some(false)` means unavailable, not empty SQL.
+ */
+view_definition_available: boolean | null, foreign_keys: Array<FkSuggestion>, };

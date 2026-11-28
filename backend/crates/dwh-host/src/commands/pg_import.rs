@@ -64,30 +64,14 @@ pub struct PgImportDiagnoseArgs {
     pub valid_to: Option<String>,
 }
 
-/// Scan hit wire shape (flattened snapshot + rule flags). Matches historical JSON.
+/// Scan hit: composed `PgRelationSnapshot` + rule flags (ADR-0056 Z2 correction).
+/// Serde/ts-rs flatten inlines snapshot fields — one SoT, no duplicated declarations.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 #[serde(rename_all = "snake_case")]
 pub struct PgImportScanHit {
-    pub schema: String,
-    pub name: String,
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub catalog_oid: Option<String>,
-    pub columns: Vec<dwh_pipeline::ImportColumn>,
-    pub unique_sets: Vec<Vec<String>>,
-    pub select_ok: bool,
-    pub insert_ok: bool,
-    pub update_ok: bool,
-    pub delete_ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub view_definition: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub view_definition_available: Option<bool>,
-    #[serde(default)]
-    pub foreign_keys: Vec<dwh_pipeline::FkSuggestion>,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub snapshot: PgRelationSnapshot,
     pub rule_match: bool,
     pub schema_fingerprint: String,
 }
@@ -96,19 +80,7 @@ impl From<(PgRelationSnapshot, bool)> for PgImportScanHit {
     fn from((snapshot, rule_match): (PgRelationSnapshot, bool)) -> Self {
         let schema_fingerprint = snapshot.fingerprint();
         Self {
-            schema: snapshot.schema,
-            name: snapshot.name,
-            kind: snapshot.kind,
-            catalog_oid: snapshot.catalog_oid,
-            columns: snapshot.columns,
-            unique_sets: snapshot.unique_sets,
-            select_ok: snapshot.select_ok,
-            insert_ok: snapshot.insert_ok,
-            update_ok: snapshot.update_ok,
-            delete_ok: snapshot.delete_ok,
-            view_definition: snapshot.view_definition,
-            view_definition_available: snapshot.view_definition_available,
-            foreign_keys: snapshot.foreign_keys,
+            snapshot,
             rule_match,
             schema_fingerprint,
         }

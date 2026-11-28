@@ -209,14 +209,11 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
         className="ml-auto rounded border border-slate-700 px-3 py-1 text-slate-200">
         Review {confirmedCount} decisions
       </button>
-      {/* Dual testids via wrapper: Electron uses matching-save; component suites use matching-set-write. */}
-      <span data-testid="matching-save">
-        <button type="button" data-testid="matching-set-write" onClick={onCommit}
-          disabled={commitBlocked || confirmedCount === 0} title={commitReason ?? undefined}
-          className="rounded border border-amber-700 px-3 py-1 text-amber-100 disabled:opacity-40">
-          Write {confirmedCount} to Mapping
-        </button>
-      </span>
+      <button type="button" data-testid="matching-save" onClick={onCommit}
+        disabled={commitBlocked || confirmedCount === 0} title={commitReason ?? undefined}
+        className="rounded border border-amber-700 px-3 py-1 text-amber-100 disabled:opacity-40">
+        Write {confirmedCount} to Mapping
+      </button>
     </footer>
     {inspected && <div className="absolute inset-0 z-20 flex justify-end bg-slate-950/55" data-testid="matching-set-details-backdrop">
       <aside className="flex h-full w-full max-w-[470px] flex-col border-l border-slate-700 bg-[#0b1220] shadow-xl"

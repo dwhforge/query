@@ -51,7 +51,11 @@ async function setup(advanced: boolean, many = false, exported = false, emptySof
   }
   await batch.getByTestId("matching-apply-plan").click();
   await expect.poll(async () => (await getSessions(page))[0]?.proposals.length).toBe(1);
-  await batch.locator('tr[data-testid^="matching-row-"]').first().click();
+  // Advanced LeftExplorer needs an explicit row select. Basic SetView opens Details
+  // on row click — leave that for confirmProposed so the backdrop does not block.
+  if (advanced) {
+    await batch.locator('tr[data-testid^="matching-row-"]').first().click();
+  }
   return { session, dir, input, batch };
 }
 
@@ -59,7 +63,11 @@ async function confirmProposed(page: Page) {
   const batch = review(page);
   // Basic SetView: open Details then confirm. Advanced explorers: inspector buttons.
   if (await batch.getByTestId("matching-set-view").count()) {
-    await batch.locator('tr[data-testid^="matching-row-"]').first().getByRole("button", { name: "Details" }).click();
+    const detailsOpen = await batch.getByTestId("matching-set-details-backdrop").count();
+    if (!detailsOpen) {
+      await batch.locator('tr[data-testid^="matching-row-"]').first().getByRole("button", { name: "Details" }).click();
+    }
+    await expect(batch.getByTestId("matching-set-details-backdrop")).toBeVisible();
     await batch.getByRole("button", { name: "Select suggested candidate", exact: true }).click();
     await batch.getByRole("button", { name: "Confirm selected candidate", exact: true }).click();
   } else {

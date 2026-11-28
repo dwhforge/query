@@ -49,7 +49,7 @@ export async function selectAndConfirm(
 }
 
 export async function writeToMapping(page: Page) {
-  await page.getByTestId("matching-set-write").click();
+  await page.getByTestId("matching-save").click();
 }
 
 export async function askLlm(page: Page) {

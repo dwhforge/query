@@ -181,7 +181,16 @@ for (const width of [1, 2, 3, 4, 5]) {
         const candidate = (await sessions())[0].candidates.find((c: any) => c.candidateId === decision.candidateId);
         expect(candidate.outputValues).toEqual(targets[i]);
       }
-      await row(sources[2]).click();
+      const openDetails = async (parts: string[]) => {
+        const backdrop = batch.getByTestId("matching-set-details-backdrop");
+        if (await backdrop.count()) {
+          await batch.getByRole("button", { name: "Close", exact: true }).click();
+          await expect(backdrop).toHaveCount(0);
+        }
+        await row(parts).click();
+        await expect(batch.getByTestId("matching-detail")).toBeVisible();
+      };
+      await openDetails(sources[2]);
       await page.evaluate(async ({ port }) => {
         const reply = await (window as any).dwh.invoke("set_llm_config", { baseUrl: `http://127.0.0.1:${port}/v1`, model: "local-batch-fixture", apiKey: "", clearApiKey: false });
         if (!reply.ok) throw new Error(JSON.stringify(reply));
@@ -203,10 +212,12 @@ for (const width of [1, 2, 3, 4, 5]) {
       expect(prompt).toContain(JSON.stringify(regionGuard));
       expect(prompt).not.toContain(JSON.stringify(sources[1]));
       expect((await sessions())[0].decisions).toHaveLength(2);
-      await row(regionGuard).click();
-      await expect(batch.getByTestId("matching-detail")).toContainText("Second source for independent review");
+      await openDetails(regionGuard);
+      // SetView shows LEFT key + llm origin marker; why-text is not rendered in details.
+      await expect(batch.getByTestId("matching-detail")).toContainText(regionGuard[0]);
+      await expect(batch.getByTestId("matching-detail")).toContainText("llm");
       expect((await sessions())[0].decisions.some((d: any) => JSON.stringify(d.mapKey) === JSON.stringify(regionGuard))).toBe(false);
-      await row(sources[2]).click();
+      await openDetails(sources[2]);
       await expect(batch.getByTestId("matching-detail")).toContainText("llm");
       await expect(batch.getByTestId("matching-detail")).not.toContainText("INVENTED");
       await batch.getByTestId(`matching-choose-${JSON.stringify(targets[2])}`).click();

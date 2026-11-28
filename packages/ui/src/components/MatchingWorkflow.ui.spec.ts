@@ -445,7 +445,7 @@ for (const kind of [
     await expect(page.getByRole("region", { name: "Matching commit receipt" })).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).session.commitLifecycle.status)).toBe("stale");
     if (kind !== "edit-after") {
-      await expect(page.getByTestId("matching-set-write")).toBeDisabled();
+      await expect(page.getByTestId("matching-save")).toBeDisabled();
     }
     expect(
       await page.evaluate(

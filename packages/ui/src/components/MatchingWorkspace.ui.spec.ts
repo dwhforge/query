@@ -45,11 +45,11 @@ test("relationship set is the primary review surface above Write to Mapping", as
   await expect(dataRows(page)).toHaveCount(2);
   const [tableBox, writeBox] = await Promise.all([
     set.getByRole("region", { name: "Proposed relationships table" }).boundingBox(),
-    page.getByTestId("matching-set-write").boundingBox(),
+    page.getByTestId("matching-save").boundingBox(),
   ]);
   expect(tableBox && writeBox).toBeTruthy();
   expect(writeBox!.y).toBeGreaterThan(tableBox!.y);
-  await expect(page.getByTestId("matching-set-write")).toBeDisabled();
+  await expect(page.getByTestId("matching-save")).toBeDisabled();
 });
 
 test("Browsing candidates in Details never confirms or writes", async ({ page }) => {

@@ -796,7 +796,9 @@ export function MatchingWorkspace({
         {session.basicRun.report.right_truncated ? " · right retrieval truncated; confidence bulk blocked" : ""}
       </p></details>}
 
-      {session.advancedRun && <details className="shrink-0 border-b border-slate-800 px-3 py-0.5 text-[10px] text-slate-400"><summary>Evidence &amp; coverage · verified live acquisition{session.advancedRun.snapshot.acquisition.complete ? " · complete" : " · partial"}</summary><p data-testid="matching-advanced-coverage" role="status">
+      {session.advancedRun && <details className="shrink-0 border-b border-slate-800 px-3 py-0.5 text-[10px] text-slate-400" data-testid="matching-advanced-coverage">
+        <summary>Evidence &amp; coverage · verified live acquisition{session.advancedRun.snapshot.acquisition.complete ? " · complete" : " · partial"}</summary>
+        <p role="status">
         Verified live acquisition · {session.advancedRun.snapshot.acquisition.sourceRows.length}/{session.advancedRun.snapshot.acquisition.sourceKeyCap} source tuples
         {" · "}{session.advancedRun.snapshot.acquisition.targetRows.length}/{session.advancedRun.snapshot.acquisition.targetRowCap} right tuples
         {session.advancedRun.snapshot.acquisition.complete ? "" : " · right retrieval truncated — confidence bulk blocked"}
@@ -874,7 +876,7 @@ export function MatchingWorkspace({
               Matching Rules
             </div>
             <details>
-              <summary className="cursor-pointer text-xs">Edit plan{isBasic ? (isAdvancedConfirmed ? " — confirmed Advanced live plan" : " — Basic locks the original JOIN keys") : ""}</summary>
+              <summary className="cursor-pointer text-xs" data-testid="matching-edit-plan">Edit plan{isBasic ? (isAdvancedConfirmed ? " — confirmed Advanced live plan" : " — Basic locks the original JOIN keys") : ""}</summary>
               {isBasic && !isAdvancedConfirmed && <p className="text-xs text-slate-400">Basic locks the original ordered LEFT keys → RIGHT outputs. Confirm this plan for Advanced live execution: the original JOIN key/output fields stay locked, comparison fields, roles and normalization are yours.</p>}
               {isAdvancedConfirmed && (
                 <p className="text-xs text-teal-200/90" data-testid="matching-advanced-confirm-state">

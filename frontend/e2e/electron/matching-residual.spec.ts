@@ -38,10 +38,12 @@ async function setup(advanced: boolean, many = false, exported = false, emptySof
   if (await lens.getAttribute("aria-pressed") !== "true") await lens.click();
   const got = page.getByRole("button", { name: "Got it", exact: true }); if (await got.isVisible()) await got.click();
   await page.getByRole("separator", { name: "Resize data panel", exact: true }).dblclick();
-  await page.getByRole("button", { name: "Find Matches", exact: true }).click();
+  await page.getByTestId("lens-open-matching").click();
   const batch = review(page);
+  await expect(batch).toBeVisible();
+  await expect(batch.getByTestId("matching-edit-plan")).toBeVisible();
   if (advanced) {
-    await batch.locator("details summary", { hasText: "Edit plan" }).click();
+    await batch.getByTestId("matching-edit-plan").click();
     await batch.getByRole("button", { name: "Compare another field" }).click();
     await batch.locator('label:has-text("Source field") input').nth(1).fill("country");
     await batch.locator('label:has-text("Target field") input').nth(1).fill("nation");
@@ -115,11 +117,15 @@ for (const emptySoft of [false, true]) test(`Advanced real manual lookup beyond 
     await expect(search).toContainText("mean 0.0%");
     await search.getByRole("radio").check();
     expect((await getSessions(page))[0].decisions).toHaveLength(0);
-    await search.getByRole("button", { name: "Inspect RIGHT relationships", exact: true }).click();
-    await expect(batch.getByRole("region", { name: "RIGHT relationship explorer" })).toContainText("LEFT records related to this RIGHT");
+    // Inspect the checked lookup row (not another candidate's Inspect control).
+    await search.locator("label:has(input:checked)").getByRole("button", {
+      name: "Inspect RIGHT relationships",
+      exact: true,
+    }).click();
+    await expect(batch.getByRole("region", { name: "RIGHT relationship explorer" })).toContainText("Related LEFT");
     await batch.getByRole("button", { name: "Select this relationship for inspection", exact: true }).click();
     expect((await getSessions(page))[0].decisions).toHaveLength(0);
-    await page.getByRole("button", { name: "Confirm selected candidate" }).click();
+    await batch.getByRole("button", { name: "Confirm selected candidate", exact: true }).click();
     const accepted = (await getSessions(page))[0];
     expect(accepted.decisions).toHaveLength(1);
     expect(accepted.proposals[0].manualLookups[wanted.candidateId]).toEqual({ text: "Zebra", offset: 0 });

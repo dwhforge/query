@@ -5473,14 +5473,21 @@ function App() {
             {matchingTabs.map((tab) => {
               const key = tabKey(matchingTab(tab.id));
               const on = sameTab(centerTab, matchingTab(tab.id));
+              // ADR-0051 / matching-workspace: Join Lens Find Matches opens
+              // MatchingWorkspace (Basic/Advanced). Dataset Matching is only for
+              // unbound + Matching entry — not JOIN-bound Find Matches.
               const fullJoin = tab.joinBinding ? fullJoinContext(project.workspace, tab) : null;
+              const useDatasetMatching =
+                !tab.joinBinding &&
+                !tab.targetMapId &&
+                tab.executionMode === "live";
               return (
                 <div
                   key={key}
                   className={on ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                   aria-hidden={!on}
                 >
-                  {((!tab.joinBinding && !tab.targetMapId) || fullJoin) && tab.executionMode === "live" ? (
+                  {useDatasetMatching ? (
                     <DatasetMatchingWorkspace
                       workspace={fullJoin?.workspace ?? project.workspace}
                       connections={connections}
@@ -5488,7 +5495,7 @@ function App() {
                       projectRef={projectRefContext(project)}
                       initialPlan={fullJoin?.plan}
                       lockedBindings={fullJoin?.locked}
-                      autoEvaluate={tab.entry === "lens" && !!fullJoin}
+                      autoEvaluate={false}
                       active={on}
                       showLabGuide={!!activeLabTask}
                       onSaveProject={() => { void handleSaveProject(); }}

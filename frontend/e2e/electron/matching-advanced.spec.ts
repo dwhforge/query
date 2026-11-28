@@ -159,7 +159,7 @@ test("Advanced LIVE: real pre-JOIN derive field, hard/soft/reference semantics, 
     if (await gotIt.isVisible()) await gotIt.click();
     await page.getByRole("separator", { name: "Resize data panel", exact: true }).dblclick();
 
-    await page.getByRole("button", { name: "Find Matches", exact: true }).click();
+    await page.getByTestId("lens-open-matching").click();
     const batch = page.locator('[data-testid="matching-workspace"]:visible');
     await expect(batch).toBeVisible();
     await expect(page.locator('[aria-label="Find Matches"]')).toHaveCount(0);
@@ -167,7 +167,7 @@ test("Advanced LIVE: real pre-JOIN derive field, hard/soft/reference semantics, 
     const sessions = () => page.evaluate(() => (window as any).__dwhE2eGetMatchingSessions());
 
     // ---- Open the plan editor (collapsed by default for a JOIN session) ----
-    await batch.locator("details summary", { hasText: "Edit plan" }).click();
+    await batch.getByTestId("matching-edit-plan").click();
     await expect(batch.locator('label:has-text("Source field") input').first()).toBeVisible();
 
     // ---- Build the Advanced plan: lock keys/outputs, add hard/soft/reference ----

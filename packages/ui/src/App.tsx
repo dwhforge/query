@@ -5788,7 +5788,7 @@ function App() {
                       const hasDirty =
                         !!dirty &&
                         (dirty.upserts.length > 0 ||
-                          (dirty.deletedFromParts?.length ?? 0) > 0);
+                          (dirty.deleted?.length ?? 0) > 0);
                       return {
                         ...s,
                         contentHash:

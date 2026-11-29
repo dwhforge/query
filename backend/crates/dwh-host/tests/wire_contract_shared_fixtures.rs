@@ -58,7 +58,7 @@ fn shared_keymap_def_and_dirty_delta() {
 
     let delta: KeyMapDirtyDelta = serde_json::from_str(&load("keymap_dirty_delta.json")).unwrap();
     assert_eq!(delta.upserts.len(), 1);
-    assert_eq!(delta.deleted_from_parts.len(), 1);
+    assert_eq!(delta.deleted.len(), 1);
     assert_eq!(delta.baselines.len(), 1);
 }
 

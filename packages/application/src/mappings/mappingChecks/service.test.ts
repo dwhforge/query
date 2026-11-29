@@ -493,7 +493,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     frozenFroms: ["A"],
     dirtyDelta: {
       upserts: [{ from_parts: ["B"], output_values: ["2"] }],
-      deletedFromParts: [],
+      deleted: [],
     },
   });
   assert(blocked != null && blocked.includes("B"), `block unrelated: ${blocked}`);
@@ -502,7 +502,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     frozenFroms: ["A"],
     dirtyDelta: {
       upserts: [{ from_parts: ["A"], output_values: ["draft"] }],
-      deletedFromParts: [],
+      deleted: [],
     },
   });
   assert(sameKeyOk == null, "same From draft allowed (Confirm overwrites)");
@@ -513,7 +513,7 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
     checks: [check],
     openTabDirty: {
       upserts: [{ from_parts: ["other"], output_values: ["z"] }],
-      deletedFromParts: [],
+      deleted: [],
     },
   });
   assert(refuseConfirm.ok === false, "Confirm refuses unrelated dirty");

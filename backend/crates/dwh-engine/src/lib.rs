@@ -15,6 +15,8 @@ mod matching_publication;
 mod key_map_delta;
 mod key_map_fuzzy;
 mod key_map_write;
+#[cfg(test)]
+mod key_map_pg_integ;
 mod key_match;
 mod matching;
 #[cfg(test)]

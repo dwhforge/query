@@ -139,7 +139,7 @@ async function buildSourceDelta(map: KeyMapDef, pairs: Map<string, { from: strin
       ...(before?.attrs ? { attrs: Object.fromEntries(Object.entries(before.attrs).map(([k,v]) => [k,v])) } : {}),
     });
   }
-  return { upserts, deletedFromParts: [], baselines };
+  return { upserts, deleted: [], baselines };
 }
 
 export async function saveDatasetMatching(intent: SaveMatchingIntent, ports: SaveMatchingPorts): Promise<SavedMatchingReceipt> {

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use dwh_pipeline::{
     ApplyKeyMapOutputBinding, CheckDeltaAttribution, CheckRun, ConfirmedBinding, Destination,
     DbtTarget, DeriveMode, ExecutionEngine, FilePathKind, ImportColumn, KeyMapAuthoringContext,
-    KeyMapDef, KeyMapEntry, KeyMapStorage, MappingCheck, MappingKeyDiagnosis, Materialization,
+    KeyMapDef, KeyMapEntry, KeyMapRowId, KeyMapStorage, MappingCheck, MappingKeyDiagnosis, Materialization,
     ObjectKind, ObjectTarget, PgImportOutcome, PgImportPlan, PgImportRegistry, PgRelationSnapshot,
     PlannedRelation, Project, QueryExecution, S3Params, TransformationStep, PROJECT_FORMAT_VERSION,
 };
@@ -91,6 +91,7 @@ fn main() {
     Project::export_all_to(&out).expect("export Project");
     KeyMapDef::export_all_to(&out).expect("export KeyMapDef");
     KeyMapEntry::export_all_to(&out).expect("export KeyMapEntry");
+    KeyMapRowId::export_all_to(&out).expect("export KeyMapRowId");
     PgImportRegistry::export_all_to(&out).expect("export PgImportRegistry");
     // ADR-0056 Z2: PgImport plan / diagnose / outcome roots (pulls ImportColumn, ConfirmedBinding, …).
     PgImportPlan::export_all_to(&out).expect("export PgImportPlan");

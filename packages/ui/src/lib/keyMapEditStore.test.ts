@@ -23,7 +23,9 @@ function summarize(store: KeyMapEditStore) {
   if (!d) return { upserts: [], deletes: [] as string[], baselines: [] as string[] };
   return {
     upserts: d.upserts.map((e) => `${e.from_parts?.[0] ?? ""}→${e.output_values?.[0] ?? ""}`).sort(),
-    deletes: (d.deletedFromParts ?? []).map((p) => p.join("|")).sort(),
+    deletes: (d.deleted ?? [])
+      .map((p) => [...p.fromParts, ...(p.validFrom ? [`@${p.validFrom}`] : [])].join("|"))
+      .sort(),
     baselines: (d.baselines ?? []).map(
       (b) =>
         `${b.existed ? "WH" : "NEW"}:${b.fromParts.join("|")}:to=${b.outputs?.to ?? Object.values(b.outputs ?? {})[0] ?? ""}:note=${String(b.attrs?.note)}`,
@@ -273,6 +275,53 @@ function summarize(store: KeyMapEditStore) {
   assert(store.toDelta() === null, "empty output not sendable");
   store.updateDraft(slot.id, { outputs: ["1", "2"] }, slot.loaded);
   assert(store.isEmpty(), "revert prunes");
+}
+
+// --- Phase 1a P1: range SCD row identity = From + valid_from ---
+{
+  const store = new KeyMapEditStore();
+  store.setSchema({
+    arity: 1,
+    editable: ["valid_from", "valid_to"],
+    validFromColumn: "valid_from",
+  });
+  const page = store.adoptPage(
+    [
+      { from_parts: ["A"], output_values: ["X1"], attrs: { valid_from: "2020-01-01", valid_to: "2021-01-01" } },
+      { from_parts: ["A"], output_values: ["X2"], attrs: { valid_from: "2021-01-01", valid_to: "" } },
+    ],
+    [],
+  );
+  assert(page.length === 2 && page[0]!.id !== page[1]!.id, "versions get distinct RowIds");
+  assert(store.rowIdByOriginFrom(["A"], "2021-01-01") === page[1]!.id, "lookup by version");
+
+  // Delete one version → delete carries validFrom; other version untouched.
+  store.deleteRow(page[0]!.id, page[0]!.loaded);
+  const d = store.toDelta()!;
+  assert(d.deleted?.length === 1, "one delete");
+  assert(d.deleted![0]!.validFrom === "2020-01-01", "delete carries validFrom");
+  assert(d.baselines!.length === 1 && d.baselines![0]!.validFrom === "2020-01-01", "baseline carries validFrom");
+  store.clear();
+
+  // Edit valid_from = identity change → delete old version + insert new version.
+  const slot = store.adoptPage(
+    [{ from_parts: ["A"], output_values: ["X1"], attrs: { valid_from: "2020-01-01", valid_to: "" } }],
+    [],
+  )[0]!;
+  store.updateDraft(slot.id, { attrs: { valid_from: "2020-06-01" } }, slot.loaded);
+  const d2 = store.toDelta()!;
+  assert(d2.deleted![0]!.validFrom === "2020-01-01", "old version deleted");
+  assert(d2.upserts[0]!.attrs?.valid_from === "2020-06-01", "new version upserted");
+  assert(
+    d2.baselines!.some((b) => !b.existed && b.validFrom === "2020-06-01"),
+    "insert baseline carries new validFrom",
+  );
+
+  // Missing valid_from → not sendable.
+  const id = store.addRow({ fromParts: ["B"], to: "Y" });
+  store.updateDraft(id, { attrs: { valid_from: "" } });
+  const d3 = store.toDelta()!;
+  assert(!d3.upserts.some((e) => e.from_parts?.[0] === "B"), "SCD insert without valid_from not sent");
 }
 
 console.log("keyMapEditStore.test.ts: ok");

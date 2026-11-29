@@ -29,7 +29,7 @@ import {
   outputColumnsEff,
   outputValuesEff,
 } from "../keyMap";
-import type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "../dirtyDelta";
+import { validFromIdentity, type KeyMapDirtyBaseline, type KeyMapDirtyDelta } from "../dirtyDelta";
 import {
   QUALITY_SAMPLE_COLUMN,
   type QualityCell,
@@ -790,6 +790,7 @@ export function dirtyDeltaFromFrozenRemap(
       }
       baselines.push({
         fromParts: fromPartsEff(prev),
+        ...validFromIdentity(prev, map),
         existed: true,
         outputs: Object.fromEntries(
           outputColumnsEff(map).map((c, i) => [c, outputValuesEff(prev)[i] ?? ""]),
@@ -806,13 +807,13 @@ export function dirtyDeltaFromFrozenRemap(
       });
     }
   }
-  return { upserts, deletedFromParts: [], baselines };
+  return { upserts, deleted: [], baselines };
 }
 
 function dirtyDeltaHasLocalChanges(delta: KeyMapDirtyDelta): boolean {
   return (
     delta.upserts.length > 0 ||
-    (delta.deletedFromParts?.length ?? 0) > 0
+    (delta.deleted?.length ?? 0) > 0
   );
 }
 
@@ -885,8 +886,8 @@ export function unrelatedDraftBlocksConfirm(args: {
     for (const u of delta.upserts) {
       draftFroms.add(entryFromKey(u));
     }
-    for (const parts of delta.deletedFromParts ?? []) {
-      draftFroms.add((parts[0] ?? "").trim());
+    for (const id of delta.deleted ?? []) {
+      draftFroms.add((id.fromParts[0] ?? "").trim());
     }
     for (const f of draftFroms) {
       if (!f) continue;

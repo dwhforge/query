@@ -5,7 +5,7 @@
       "output_values": ["1"]
     }
   ],
-  "deletedFromParts": [["B"]],
+  "deleted": [{ "fromParts": ["B"] }],
   "baselines": [
     {
       "fromParts": ["A"],

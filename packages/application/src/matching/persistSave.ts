@@ -67,7 +67,7 @@ function sourceDelta(map: KeyMapDef, prior: KeyMapEntry[], next: KeyMapDef,
   const before = new Map(prior.map((e) => [mapKeyToken(fromPartsEff(e)), e]));
   const after = new Map(next.entries.map((e) => [mapKeyToken(fromPartsEff(e)), e]));
   return {
-    deletedFromParts: [],
+    deleted: [],
     upserts: upserts.map((r) => after.get(mapKeyToken(r.fromParts))!),
     baselines: upserts.map((r) => {
       const entry = before.get(mapKeyToken(r.fromParts));

@@ -1,7 +1,7 @@
 /**
  * KeyMap editing application use-cases (ADR-0020/0022 / ADR-0032).
  */
-import type { KeyMapDirtyDelta } from "../dirtyDelta";
+import type { KeyMapDirtyDelta, KeyMapRowId } from "../dirtyDelta";
 import type { KeyMapSaveResult } from "../../matching/hostTypes";
 import {
   applyKeyMapToWorkspace,
@@ -73,6 +73,15 @@ export function isKeyMapBindingChanged(
   );
 }
 
+/** Identity string for a wire `KeyMapRowId` (same shape as [`keyMapEntryIdentity`]). */
+function rowIdIdentity(
+  id: KeyMapRowId,
+  map: KeyMapIdentityMeta,
+): string {
+  const parts = tupleKey(id.fromParts);
+  return map.time_mode === "range_scd" ? `${parts}\0${(id.validFrom ?? "").trim()}` : parts;
+}
+
 function dirtyTouchesEntry(
   delta: KeyMapDirtyDelta | null | undefined,
   entry: KeyMapEntry,
@@ -85,18 +94,17 @@ function dirtyTouchesEntry(
   ) {
     return true;
   }
-  return dirtyDeletesEntry(delta, entry);
+  return dirtyDeletesEntry(delta, entry, meta);
 }
 
 function dirtyDeletesEntry(
   delta: KeyMapDirtyDelta | null | undefined,
   entry: KeyMapEntry,
+  meta: KeyMapIdentityMeta,
 ): boolean {
   if (!delta) return false;
-  const parts = fromPartsEff(entry).map((p) => p.trim());
-  return (delta.deletedFromParts ?? []).some(
-    (d) => tupleKey(d) === tupleKey(parts),
-  );
+  const id = keyMapEntryIdentity(entry, meta);
+  return (delta.deleted ?? []).some((d) => rowIdIdentity(d, meta) === id);
 }
 
 /** True when a warehouse Save is awaiting response for this tab. */
@@ -375,7 +383,7 @@ export function mergeKeyMapTabSession(
     const id = keyMapEntryIdentity(e, meta);
     if (!id || id === "[]" || id.startsWith("[]\0")) continue;
     // Deleted drafts must not be resurrected by a SoT/suggest refresh.
-    if (dirtyDeletesEntry(prev.dirtyDelta, e)) {
+    if (dirtyDeletesEntry(prev.dirtyDelta, e, meta)) {
       byId.delete(id);
       continue;
     }
@@ -471,7 +479,7 @@ export function dirtyDeltaHasChanges(
   if (!delta) return false;
   return (
     delta.upserts.length > 0 ||
-    (delta.deletedFromParts?.length ?? 0) > 0
+    (delta.deleted?.length ?? 0) > 0
   );
 }
 

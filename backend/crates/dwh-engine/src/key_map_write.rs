@@ -4,7 +4,8 @@ use crate::key_map_delta::{validate_mapping_delta, ValidatedMappingDelta};
 use crate::postgres_catalog::{ensure_pg_attached, ensure_pg_attached_rw};
 use crate::session::DbSession;
 use dwh_pipeline::{
-    escape_sql_string, parse_scd_bound, quote_ident, KeyMapDef, KeyMapEntry, KeyMapStorage,
+    escape_sql_string, parse_scd_bound, quote_ident, KeyMapDef, KeyMapEntry, KeyMapRowId,
+    KeyMapStorage,
 };
 use duckdb::params;
 use serde::{Deserialize, Serialize};
@@ -354,7 +355,13 @@ fn read_scd_intervals_batch_on_conn(
     Ok(out)
 }
 
-fn validate_entries(entries: &[KeyMapEntry], output_arity: usize) -> Result<(), String> {
+/// Full-set entry validation. Duplicates are detected by canonical row identity
+/// ([`KeyMapRowId`]): static = From; range SCD = From + `valid_from` (multi-version allowed).
+fn validate_entries(
+    entries: &[KeyMapEntry],
+    output_arity: usize,
+    valid_from_col: Option<&str>,
+) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     let out_n = output_arity.max(1);
     for e in entries {
@@ -372,9 +379,9 @@ fn validate_entries(entries: &[KeyMapEntry], output_arity: usize) -> Result<(), 
                 "empty or incomplete outputs for from {parts:?} (need {out_n})"
             ));
         }
-        let key = parts.join("\0");
-        if !seen.insert(key) {
-            return Err(format!("duplicate from {parts:?}"));
+        let id = KeyMapRowId::from_entry_with_col(e, valid_from_col)?;
+        if !seen.insert(id.token()) {
+            return Err(format!("duplicate row {id:?}"));
         }
     }
     Ok(())
@@ -430,6 +437,10 @@ fn baseline_tuple_key(parts: &[String]) -> String {
 }
 
 /// Batch-read current warehouse rows for a set of From tuples (one IN query per chunk).
+///
+/// Result is keyed by [`KeyMapRowId::token`]. For range SCD (`valid_from_col` = `Some`) every
+/// version of each business key is returned under its own identity; `valid_from_col` must be
+/// among `editable` so the bound value is selected.
 fn read_baselines_batch_on_conn(
     conn: &duckdb::Connection,
     alias: &str,
@@ -438,6 +449,7 @@ fn read_baselines_batch_on_conn(
     from_columns: &[String],
     output_columns: &[String],
     editable: &[String],
+    valid_from_col: Option<&str>,
     tuples: &[Vec<String>],
 ) -> Result<HashMap<String, KeyMapEntry>, String> {
     let mut out = HashMap::with_capacity(tuples.len());
@@ -521,10 +533,13 @@ fn read_baselines_batch_on_conn(
                     attrs.insert(c.clone(), val);
                 }
             }
-            let key = baseline_tuple_key(&parts);
             let mut entry = KeyMapEntry::parts_multi(parts, outs);
             entry.attrs = attrs;
-            out.insert(key, entry);
+            // A live SCD row without a bound value has no identity — it cannot be baselined.
+            let Ok(id) = KeyMapRowId::from_entry_with_col(&entry, valid_from_col) else {
+                continue;
+            };
+            out.insert(id.token(), entry);
         }
     }
     Ok(out)
@@ -538,9 +553,13 @@ fn verify_baselines_on_conn(
     from_columns: &[String],
     output_columns: &[String],
     editable: &[String],
+    valid_from_col: Option<&str>,
     baselines: &[KeyMapDirtyBaseline],
 ) -> Result<(), String> {
+    // Distinct business keys (several SCD versions share one From tuple).
     let mut tuples: Vec<Vec<String>> = Vec::with_capacity(baselines.len());
+    let mut seen_tuples: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut ids: Vec<KeyMapRowId> = Vec::with_capacity(baselines.len());
     for b in baselines {
         let parts: Vec<String> = b
             .from_parts
@@ -553,7 +572,26 @@ fn verify_baselines_on_conn(
                 from_columns.len()
             ));
         }
-        tuples.push(parts);
+        let valid_from = match valid_from_col {
+            None => None,
+            Some(col) => Some(
+                b.valid_from
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        format!("refused: range SCD baseline requires {col} for from {parts:?}")
+                    })?
+                    .to_string(),
+            ),
+        };
+        if seen_tuples.insert(baseline_tuple_key(&parts)) {
+            tuples.push(parts.clone());
+        }
+        ids.push(KeyMapRowId {
+            from_parts: parts,
+            valid_from,
+        });
     }
     let found = read_baselines_batch_on_conn(
         conn,
@@ -563,26 +601,27 @@ fn verify_baselines_on_conn(
         from_columns,
         output_columns,
         editable,
+        valid_from_col,
         &tuples,
     )?;
-    for (b, parts) in baselines.iter().zip(tuples.iter()) {
-        let current = found.get(&baseline_tuple_key(parts));
+    for (b, id) in baselines.iter().zip(ids.iter()) {
+        let current = found.get(&id.token());
         match (b.existed, current) {
             (false, Some(_)) => {
                 return Err(format!(
-                    "refused: KeyMap row {parts:?} was created concurrently"
+                    "refused: KeyMap row {id:?} was created concurrently"
                 ));
             }
             (false, None) => {}
             (true, None) => {
                 return Err(format!(
-                    "refused: KeyMap row {parts:?} was deleted concurrently"
+                    "refused: KeyMap row {id:?} was deleted concurrently"
                 ));
             }
             (true, Some(row)) => {
                 if !entry_to_matches(b, row, output_columns, editable) {
                     return Err(format!(
-                        "refused: KeyMap row {parts:?} changed concurrently \
+                        "refused: KeyMap row {id:?} changed concurrently \
                          (expected outputs={:?}, got {:?})",
                         b.outputs,
                         row.output_values.clone()
@@ -964,7 +1003,8 @@ fn write_key_map_delta_to_postgres_ex(
         return Err("from_columns and output_columns must be disjoint".into());
     }
     let arity = from_columns.len();
-    let validated = validate_mapping_delta(delta, arity)?;
+    let vf_col = range_scd.as_ref().map(|(vf, _)| vf.as_str());
+    let validated = validate_mapping_delta(delta, arity, vf_col)?;
     apply_validated_delta_to_postgres(
         db,
         connection_string,
@@ -977,6 +1017,90 @@ fn write_key_map_delta_to_postgres_ex(
         expected_content_hash,
         range_scd,
     )
+}
+
+/// Warehouse DELETE for validated row identities (single statement), or `None` when empty.
+///
+/// - Static: `WHERE (from…) IN (…)` (single column: plain `IN`).
+/// - Range SCD: `WHERE (from…, valid_from) IN ((…, '…'), …)` — one version per identity;
+///   other versions of the same business key stay.
+fn delete_rows_sql(
+    pg_rel: &str,
+    q_froms: &[String],
+    valid_from_col: Option<&str>,
+    deletes: &[KeyMapRowId],
+) -> Result<Option<String>, String> {
+    if deletes.is_empty() {
+        return Ok(None);
+    }
+    let arity = q_froms.len();
+    let mut cols: Vec<String> = q_froms.to_vec();
+    if let Some(vf) = valid_from_col {
+        cols.push(quote_ident(vf));
+    }
+    let mut tuples: Vec<String> = Vec::with_capacity(deletes.len());
+    for id in deletes {
+        if id.from_parts.len() != arity {
+            return Err(format!(
+                "refused: delete from_parts len {} ≠ arity {arity}",
+                id.from_parts.len()
+            ));
+        }
+        let mut cells: Vec<String> = id
+            .from_parts
+            .iter()
+            .map(|p| format!("'{}'", escape_sql_string(p)))
+            .collect();
+        match (valid_from_col, id.valid_from.as_deref()) {
+            (None, None) => {}
+            (Some(_), Some(vf)) => cells.push(format!("'{}'", escape_sql_string(vf))),
+            (None, Some(_)) => {
+                return Err("refused: static map delete must not carry valid_from".into())
+            }
+            (Some(col), None) => {
+                return Err(format!("refused: range SCD delete requires {col}"))
+            }
+        }
+        tuples.push(if cells.len() == 1 {
+            cells.remove(0)
+        } else {
+            format!("({})", cells.join(", "))
+        });
+    }
+    let lhs = if cols.len() == 1 {
+        cols[0].clone()
+    } else {
+        format!("({})", cols.join(", "))
+    };
+    Ok(Some(format!(
+        "DELETE FROM {pg_rel} WHERE {lhs} IN ({})",
+        tuples.join(", ")
+    )))
+}
+
+/// Full-set write: live row identities that are absent from the submitted set.
+///
+/// Version-scoped for range SCD — dropping one version deletes only that row; a whole
+/// business key is wiped only when none of its versions remain in `entries`.
+pub(crate) fn plan_full_set_deletes(
+    live: &[KeyMapEntry],
+    entries: &[KeyMapEntry],
+    valid_from_col: Option<&str>,
+) -> Result<Vec<KeyMapRowId>, String> {
+    let mut keep: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for e in entries {
+        keep.insert(KeyMapRowId::from_entry_with_col(e, valid_from_col)?.token());
+    }
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for e in live {
+        let id = KeyMapRowId::from_entry_with_col(e, valid_from_col)?;
+        let token = id.token();
+        if !keep.contains(&token) && seen.insert(token) {
+            out.push(id);
+        }
+    }
+    Ok(out)
 }
 
 fn apply_validated_delta_to_postgres(
@@ -992,6 +1116,14 @@ fn apply_validated_delta_to_postgres(
     range_scd: Option<(String, String)>,
 ) -> Result<KeyMapWriteResult, String> {
     db.ensure_postgres()?;
+    if let Some((vf_col, _)) = &range_scd {
+        // Row identity needs the bound value: it must travel as an editable attr column.
+        if !editable.iter().any(|c| c.trim() == vf_col) {
+            return Err(format!(
+                "refused: range SCD requires {vf_col} among editable/stewardship columns"
+            ));
+        }
+    }
     let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
     let q_outs: Vec<String> = output_columns.iter().map(|c| quote_ident(c)).collect();
     let pg_schema = quote_ident(schema);
@@ -1052,6 +1184,7 @@ fn apply_validated_delta_to_postgres(
                     from_columns,
                     output_columns,
                     &editable,
+                    range_scd.as_ref().map(|(vf, _)| vf.as_str()),
                     &baseline_list,
                 )?;
             } else if let Some(expected) = expected_content_hash
@@ -1078,46 +1211,13 @@ fn apply_validated_delta_to_postgres(
 
             let mut written = 0usize;
 
-            if !dels.is_empty() {
-                if arity == 1 {
-                    let list = dels
-                        .iter()
-                        .map(|p| {
-                            format!(
-                                "'{}'",
-                                escape_sql_string(p.first().map(|s| s.as_str()).unwrap_or(""))
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let del = format!("DELETE FROM {pg_rel} WHERE {} IN ({list})", q_froms[0]);
-                    pg_execute(conn, &alias, &del)
-                        .map_err(|e| format!("DELETE removed froms: {e}"))?;
-                } else {
-                    let tuple_list = dels
-                        .iter()
-                        .map(|parts| {
-                            let cells: Vec<String> = (0..arity)
-                                .map(|i| {
-                                    format!(
-                                        "'{}'",
-                                        escape_sql_string(
-                                            parts.get(i).map(|s| s.as_str()).unwrap_or(""),
-                                        )
-                                    )
-                                })
-                                .collect();
-                            format!("({})", cells.join(", "))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let cols = q_froms.join(", ");
-                    let del = format!(
-                        "DELETE FROM {pg_rel} WHERE ({cols}) IN ({tuple_list})"
-                    );
-                    pg_execute(conn, &alias, &del)
-                        .map_err(|e| format!("DELETE removed from tuples: {e}"))?;
-                }
+            if let Some(del) = delete_rows_sql(
+                &pg_rel,
+                &q_froms,
+                range_scd.as_ref().map(|(vf, _)| vf.as_str()),
+                dels,
+            )? {
+                pg_execute(conn, &alias, &del).map_err(|e| format!("DELETE removed rows: {e}"))?;
             }
 
             if !delta.upserts().is_empty() {
@@ -1299,9 +1399,10 @@ pub fn write_key_map_to_postgres_ex(
     )
 }
 
-/// Full-set Source write. When `range_scd` is set, every From key that appears in
-/// the live table or the submitted set is wiped then rebuilt from `entries` so
-/// removed versions cannot orphan; SCD resulting-state runs under the advisory lock.
+/// Full-set Source write. Deletes are live row identities ([`KeyMapRowId`]) absent from
+/// `entries`; upserts are `entries`. For range SCD the delete set is version-scoped (no
+/// From-wide wipe unless every version of a business key is gone); SCD resulting-state
+/// overlap runs under the advisory lock.
 pub fn write_key_map_to_postgres_ex_scd(
     db: &DbSession,
     connection_string: &str,
@@ -1314,7 +1415,11 @@ pub fn write_key_map_to_postgres_ex_scd(
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
 ) -> Result<KeyMapWriteResult, String> {
-    validate_entries(entries, output_columns.len())?;
+    validate_entries(
+        entries,
+        output_columns.len(),
+        range_scd.as_ref().map(|(vf, _)| vf.as_str()),
+    )?;
     let current = read_key_map_from_postgres_ex(
         db,
         connection_string,
@@ -1326,35 +1431,12 @@ pub fn write_key_map_to_postgres_ex_scd(
         &KeyMapReadQuery::default(),
     )?;
 
-    let deleted_from_parts: Vec<Vec<String>> = if range_scd.is_some() {
-        // Range SCD: From-wide rebuild for every touched business key so dropping
-        // a version cannot leave an overlapping live interval behind.
-        let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        let mut by_key: std::collections::BTreeMap<String, Vec<String>> =
-            std::collections::BTreeMap::new();
-        for e in current.entries.iter().chain(entries.iter()) {
-            let k = e.from_parts.join("\0");
-            if touched.insert(k.clone()) {
-                by_key.insert(k, e.from_parts.clone());
-            }
-        }
-        by_key.into_values().collect()
-    } else {
-        let keep: std::collections::HashSet<String> = entries
-            .iter()
-            .map(|e| e.from_parts.clone().join("\0"))
-            .collect();
-        current
-            .entries
-            .iter()
-            .map(|e| e.from_parts.clone())
-            .filter(|p| !keep.contains(&p.join("\0")))
-            .collect()
-    };
+    let vf_col = range_scd.as_ref().map(|(vf, _)| vf.as_str());
+    let deleted = plan_full_set_deletes(&current.entries, entries, vf_col)?;
 
     let delta = KeyMapDirtyDelta {
         upserts: entries.to_vec(),
-        deleted_from_parts,
+        deleted,
         baselines: vec![],
     };
     write_key_map_delta_to_postgres_ex(
@@ -1631,30 +1713,172 @@ mod tests {
     }
 
     #[test]
-    fn validated_delta_prefers_from_parts() {
+    fn validated_static_delete_is_row_id_with_from_parts_only() {
         let delta = KeyMapDirtyDelta {
             upserts: vec![],
-            deleted_from_parts: vec![vec!["SKU123".into(), "2024-06-01".into()]],
+            deleted: vec![KeyMapRowId::static_key(vec![
+                "SKU123".into(),
+                "2024-06-01".into(),
+            ])],
             baselines: vec![KeyMapDirtyBaseline {
                 from_parts: vec!["SKU123".into(), "2024-06-01".into()],
                 existed: true,
-                outputs: BTreeMap::new(),
-                attrs: BTreeMap::new(),
+                ..Default::default()
             }],
         };
-        let v = validate_mapping_delta(&delta, 2).unwrap();
+        let v = validate_mapping_delta(&delta, 2, None).unwrap();
         assert_eq!(
             v.deletes(),
-            &[vec!["SKU123".to_string(), "2024-06-01".to_string()]]
+            &[KeyMapRowId::static_key(vec![
+                "SKU123".to_string(),
+                "2024-06-01".to_string()
+            ])]
         );
+    }
+
+    fn q(c: &str) -> String {
+        quote_ident(c)
+    }
+
+    #[test]
+    fn delete_sql_static_single_and_composite() {
+        let one = delete_rows_sql(
+            "s.t",
+            &[q("from")],
+            None,
+            &[
+                KeyMapRowId::static_key(vec!["A".into()]),
+                KeyMapRowId::static_key(vec!["B'x".into()]),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(one, "DELETE FROM s.t WHERE \"from\" IN ('A', 'B''x')");
+
+        let two = delete_rows_sql(
+            "s.t",
+            &[q("sys"), q("code")],
+            None,
+            &[KeyMapRowId::static_key(vec!["ERP".into(), "1".into()])],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            two,
+            "DELETE FROM s.t WHERE (\"sys\", \"code\") IN (('ERP', '1'))"
+        );
+        assert!(delete_rows_sql("s.t", &[q("from")], None, &[]).unwrap().is_none());
+    }
+
+    #[test]
+    fn delete_sql_scd_targets_one_version() {
+        let sql = delete_rows_sql(
+            "s.t",
+            &[q("from")],
+            Some("valid_from"),
+            &[
+                KeyMapRowId::versioned(vec!["A".into()], "2020-01-01"),
+                KeyMapRowId::versioned(vec!["B".into()], "2021-01-01"),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            sql,
+            "DELETE FROM s.t WHERE (\"from\", \"valid_from\") IN \
+             (('A', '2020-01-01'), ('B', '2021-01-01'))"
+        );
+        // Identity shape must match the map mode.
+        assert!(delete_rows_sql(
+            "s.t",
+            &[q("from")],
+            Some("valid_from"),
+            &[KeyMapRowId::static_key(vec!["A".into()])],
+        )
+        .is_err());
+        assert!(delete_rows_sql(
+            "s.t",
+            &[q("from")],
+            None,
+            &[KeyMapRowId::versioned(vec!["A".into()], "2020-01-01")],
+        )
+        .is_err());
+    }
+
+    fn scd_live(from: &str, vf: &str) -> KeyMapEntry {
+        let mut e = KeyMapEntry::pair(from, "out");
+        e.attrs.insert("valid_from".into(), vf.into());
+        e
+    }
+
+    #[test]
+    fn full_set_scd_delete_one_version_keeps_others() {
+        let live = vec![
+            scd_live("A", "2019-01-01"),
+            scd_live("A", "2020-01-01"),
+            scd_live("A", "2021-01-01"),
+        ];
+        // New set drops only the 2020 version of A.
+        let entries = vec![scd_live("A", "2019-01-01"), scd_live("A", "2021-01-01")];
+        let dels = plan_full_set_deletes(&live, &entries, Some("valid_from")).unwrap();
+        assert_eq!(dels, vec![KeyMapRowId::versioned(vec!["A".into()], "2020-01-01")]);
+
+        // Resulting delta validates: upserts are the new entries, delete is version-scoped.
+        let delta = KeyMapDirtyDelta {
+            upserts: entries,
+            deleted: dels,
+            baselines: vec![],
+        };
+        let v = validate_mapping_delta(&delta, 1, Some("valid_from")).unwrap();
+        assert_eq!(v.deletes().len(), 1);
+        assert_eq!(v.upserts().len(), 2);
+    }
+
+    #[test]
+    fn full_set_scd_wipes_business_key_only_when_all_versions_gone() {
+        let live = vec![scd_live("A", "2019-01-01"), scd_live("A", "2020-01-01"), scd_live("B", "2020-01-01")];
+        let entries = vec![scd_live("B", "2020-01-01")];
+        let dels = plan_full_set_deletes(&live, &entries, Some("valid_from")).unwrap();
+        assert_eq!(dels.len(), 2);
+        assert!(dels.iter().all(|d| d.from_parts == vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn full_set_static_deletes_missing_from_tuples() {
+        let live = vec![KeyMapEntry::pair("A", "x"), KeyMapEntry::pair("B", "y")];
+        let entries = vec![KeyMapEntry::pair("B", "z")];
+        let dels = plan_full_set_deletes(&live, &entries, None).unwrap();
+        assert_eq!(dels, vec![KeyMapRowId::static_key(vec!["A".into()])]);
+    }
+
+    #[test]
+    fn full_set_scd_live_row_without_valid_from_refused() {
+        let live = vec![KeyMapEntry::pair("A", "x")];
+        let err = plan_full_set_deletes(&live, &[], Some("valid_from")).unwrap_err();
+        assert!(err.contains("requires valid_from"), "{err}");
+    }
+
+    #[test]
+    fn validate_entries_allows_scd_multi_version_refuses_same_version() {
+        let ok = vec![scd_live("A", "2020-01-01"), scd_live("A", "2021-01-01")];
+        validate_entries(&ok, 1, Some("valid_from")).unwrap();
+        let dup = vec![scd_live("A", "2020-01-01"), scd_live("A", "2020-01-01")];
+        assert!(validate_entries(&dup, 1, Some("valid_from"))
+            .unwrap_err()
+            .contains("duplicate row"));
+        // Static maps still refuse same From twice.
+        let static_dup = vec![KeyMapEntry::pair("A", "x"), KeyMapEntry::pair("A", "y")];
+        assert!(validate_entries(&static_dup, 1, None).is_err());
     }
 
     #[test]
     fn baseline_to_match_ignores_non_editable_row_attrs() {
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
+            valid_from: None,
             existed: true,
-            outputs: BTreeMap::new(),
+            // Frozen outputs are compared (empty map skips output comparison).
+            outputs: BTreeMap::from([("to".to_string(), "X".to_string())]),
             attrs: BTreeMap::new(),
         };
         let outs = vec!["to".into()];
@@ -1673,6 +1897,7 @@ mod tests {
         outputs.insert("variant".into(), "V1".into());
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
+            valid_from: None,
             existed: true,
             outputs,
             attrs: BTreeMap::new(),
@@ -1690,6 +1915,7 @@ mod tests {
         attrs.insert("note".into(), None); // explicit SQL NULL
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
+            valid_from: None,
             existed: true,
             outputs: BTreeMap::new(),
             attrs,
@@ -1710,6 +1936,7 @@ mod tests {
         empty_attrs.insert("note".into(), Some("".into()));
         let b_empty = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
+            valid_from: None,
             existed: true,
             outputs: BTreeMap::new(),
             attrs: empty_attrs,
@@ -1726,6 +1953,7 @@ mod tests {
         attrs.insert("note".into(), Some("old".into()));
         let b = KeyMapDirtyBaseline {
             from_parts: vec!["A".into()],
+            valid_from: None,
             existed: true,
             outputs: BTreeMap::new(),
             attrs,

@@ -2,7 +2,8 @@
 export type { HostClient } from "./ports/hostClient";
 export * from "./models/pipeline";
 export * from "./models/pgImport";
-export type { KeyMapDirtyBaseline, KeyMapDirtyDelta } from "./mappings/dirtyDelta";
+export type { KeyMapDirtyBaseline, KeyMapDirtyDelta, KeyMapRowId } from "./mappings/dirtyDelta";
+export { validFromIdentity } from "./mappings/dirtyDelta";
 export {
   createQueryEditingService,
   type QueryEditingService,

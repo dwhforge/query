@@ -303,7 +303,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Semantic difference | Mirrors Rust soft-migrate / effective-column helpers |
 | Recommendation | **DOCUMENT** now; **ELIMINATE** after Host/document always returns normalized shapes (post–Phase 1a edge) |
 | Acceptance | No dual IR; helpers shrink as Rust load guarantees stabilize |
-| Phase 1a status | **PARTIAL** — format v6 canonicalize collapses dual fields on load; TS `*Eff` kept as thin legacy fallback + F6 `outputColumnsEff` parity; delete when all call sites use canonical fields only |
+| Phase 1a status | **PARTIAL (defaults only)** — dual soft-reads removed; `*Eff` are empty-default wrappers over canonical fields. Delete/rename when UI/Application call sites use `from_columns` / `from_parts` / `output_*` directly. Rust `valid_*_col_eff` are SCD column defaulting helpers (not dual IR) — rename optional. Draft `validateKeyMapEntries` removal conditions documented on the function + Phase 1a verification. |
 
 ---
 

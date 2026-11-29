@@ -365,14 +365,18 @@ export function emptyKeyMap(name = "Key map"): KeyMapDef {
   };
 }
 
-/** dbt seed / ref name for a KeyMap id (mirrors Rust `key_map_seed_name`). */
+/**
+ * dbt seed / ref name for a KeyMap id — must match Rust `key_map_seed_name`
+ * (`sanitize_id` then `map_` prefix). Not a second identity model.
+ */
 export function keyMapSeedName(mapId: string): string {
-  const raw = mapId
-    .trim()
-    .replace(/[^a-zA-Z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  const id = raw || "map";
-  return id.startsWith("map_") ? id : `map_${id}`;
+  let s = "";
+  for (const c of mapId) {
+    s += /[a-zA-Z0-9_]/.test(c) ? c : "_";
+  }
+  if (!s) s = "q";
+  else if (/^[0-9]/.test(s)) s = `q_${s}`;
+  return s.startsWith("map_") ? s : `map_${s}`;
 }
 
 export type ValidateKeyMapOpts = {
@@ -392,6 +396,15 @@ import { parseScdBound } from "./scdBound";
  * Not authoritative for warehouse writes — Host `KeyMapDef::validate` + SCD
  * overlap under advisory lock refuse invalid Source mutations. Keep for
  * keystroke UX only; do not treat as a Save gate (Phase 1a).
+ *
+ * Removal conditions (all required):
+ * 1. Editor Save / Confirm always goes through Host `write_key_map` (or a typed
+ *    validate RPC) and surfaces Rust refusal text for the same cases.
+ * 2. Keystroke UX either calls that Host path (debounced) or accepts presenting
+ *    only structural draft hints (empty cells) without duplicate/overlap logic.
+ * 3. Parity tests for overlap / duplicate From / SCD bounds are owned in Rust
+ *    (`KeyMapDef::validate`, `refuse_scd_resulting_state`) and no longer assert
+ *    against this function as SoT.
  */
 export function validateKeyMapEntries(
   entries: KeyMapEntry[],

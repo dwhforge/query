@@ -87,6 +87,7 @@ export type { KeyMapDirtyBaseline } from "./KeyMapDirtyBaseline";
 export type { KeyMapDirtyDelta } from "./KeyMapDirtyDelta";
 export type { KeyMapEntry } from "./KeyMapEntry";
 export type { KeyMapReadResult } from "./KeyMapReadResult";
+export type { KeyMapRowId } from "./KeyMapRowId";
 export type { KeyMapStorage } from "./KeyMapStorage";
 export type { KeyMapTimeMode } from "./KeyMapTimeMode";
 export type { KeyMapWhArgs } from "./KeyMapWhArgs";

@@ -59,7 +59,7 @@ materialization: Materialization,
  */
 target_dialect: WarehouseDialect, 
 /**
- * Legacy: postgres connection when dialect was postgres (folded into destination).
+ * Legacy postgres connection field; no longer folded into `destination` on load.
  */
 target_connection_id?: string, last_dbt_export_path?: string | null, 
 /**

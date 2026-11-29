@@ -81,7 +81,8 @@ pub use export_manifest::{
 pub use export_tree::{list_export_tree, ExportResult};
 pub use model::{
     apply_keymap_columns, apply_keymap_output_bindings, parse_scd_bound, ApplyKeyMapOutputBinding,
-    JoinType, KeyMapAuthoringContext, KeyMapDef, KeyMapEntry, KeyMapStorage, KeyMapTimeMode,
+    JoinType, KeyMapAuthoringContext, KeyMapDef, KeyMapEntry, KeyMapRowId, KeyMapStorage,
+    KeyMapTimeMode,
     NormalizeOp, ObjectKind, ObjectTarget, QueryDef, TransformationStep, Workspace,
 };
 pub use project::{ConnectionBinding, ProjectReference};

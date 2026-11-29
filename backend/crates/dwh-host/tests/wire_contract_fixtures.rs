@@ -5,7 +5,7 @@
 //! changes, regenerate contracts (`npm run types:generate`) and review Application call sites.
 
 use dwh_engine::KeyMapDirtyDelta;
-use dwh_pipeline::{ObjectKind, ObjectTarget, Project, TransformationStep};
+use dwh_pipeline::{KeyMapRowId, ObjectKind, ObjectTarget, Project, TransformationStep};
 use serde_json::json;
 
 #[test]
@@ -79,26 +79,37 @@ fn project_ignores_legacy_root_path_and_never_serializes_it() {
 fn key_map_dirty_delta_camel_case_round_trips() {
     let wire = json!({
         "upserts": [{ "from_parts": ["a"], "output_values": ["b"] }],
-        "deletedFromParts": [["y", "z"]],
+        "deleted": [{ "fromParts": ["y", "z"] }, { "fromParts": ["s"], "validFrom": "2020-01-01" }],
         "baselines": [{
             "fromParts": ["a"],
+            "validFrom": "2020-01-01",
             "existed": true,
             "outputs": { "to": "b" },
             "attrs": { "note": null, "label": "L" }
         }]
     });
     let delta: KeyMapDirtyDelta = serde_json::from_value(wire.clone()).unwrap();
-    assert_eq!(delta.deleted_from_parts, vec![vec!["y".to_string(), "z".to_string()]]);
+    assert_eq!(
+        delta.deleted,
+        vec![
+            KeyMapRowId::static_key(vec!["y".to_string(), "z".to_string()]),
+            KeyMapRowId::versioned(vec!["s".to_string()], "2020-01-01"),
+        ]
+    );
     assert_eq!(delta.baselines.len(), 1);
     assert_eq!(delta.baselines[0].from_parts, vec!["a".to_string()]);
+    assert_eq!(delta.baselines[0].valid_from.as_deref(), Some("2020-01-01"));
     assert_eq!(delta.baselines[0].attrs.get("note"), Some(&None));
 
     let out = serde_json::to_value(&delta).unwrap();
-    assert!(out.get("deletedFromParts").is_some());
+    assert!(out.get("deleted").is_some());
+    assert!(out.get("deletedFromParts").is_none());
     assert!(out.get("deleted_from_parts").is_none());
-    assert!(out.get("deletedFroms").is_none());
+    assert_eq!(out["deleted"][1]["validFrom"], "2020-01-01");
+    assert!(out["deleted"][0].get("validFrom").is_none());
     assert!(out["baselines"][0].get("fromParts").is_some());
+    assert_eq!(out["baselines"][0]["validFrom"], "2020-01-01");
     let back: KeyMapDirtyDelta = serde_json::from_value(out).unwrap();
-    assert_eq!(back.deleted_from_parts, delta.deleted_from_parts);
+    assert_eq!(back.deleted, delta.deleted);
     assert_eq!(back.baselines[0].outputs, delta.baselines[0].outputs);
 }

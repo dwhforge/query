@@ -244,6 +244,9 @@ export function KeyMapEditor({
       (c) => !rangeCols.some((r) => r.toLowerCase() === c.toLowerCase()),
     ),
   ];
+  /** Range SCD: row identity = From + valid_from (Rust `KeyMapRowId`). */
+  const validFromIdentityCol =
+    map.time_mode === "range_scd" ? rangeCols[0] ?? null : null;
   const fromCols = fromColumnsEff(map);
   const arity = fromCols.length;
   const outCols = outputColumnsEff(map);
@@ -324,8 +327,9 @@ export function KeyMapEditor({
       arity,
       editable: editableCols,
       outputColumns: outCols,
+      validFromColumn: validFromIdentityCol,
     });
-  }, [arity, editableCols, outCols]);
+  }, [arity, editableCols, outCols, validFromIdentityCol]);
 
   // ADR-0036: describe map query columns + refresh read-only preview rows.
   useEffect(() => {
@@ -870,7 +874,10 @@ export function KeyMapEditor({
         );
         const existingId =
           pageHit?.id ??
-          storeRef.current.rowIdByOriginFrom(parts) ??
+          storeRef.current.rowIdByOriginFrom(
+            parts,
+            validFromIdentityCol ? e.attrs?.[validFromIdentityCol] : undefined,
+          ) ??
           (map.entries as EditorKeyMapEntry[]).find(
             (x) => tupleKey(fromPartsEff(x)) === key,
           )?.__dwhRowId;

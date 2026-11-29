@@ -385,6 +385,91 @@ impl KeyMapEntry {
     }
 }
 
+/// Physical/logical Mapping row identity (Phase 1a P1; [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md)).
+///
+/// - Static: `from_parts` only (the business key).
+/// - Range SCD: `from_parts` + `valid_from` (the bound column's value). Several versions
+///   of one business key are distinct rows.
+///
+/// Rust is the single owner: DirtyDelta validation, upserts, deletes, baselines,
+/// concurrency checks and warehouse SQL all derive identity from this type.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, Default, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyMapRowId {
+    /// Business key — From tuple aligned to [`KeyMapDef::from_columns`].
+    pub from_parts: Vec<String>,
+    /// Range SCD only: value of the `valid_from` column. `None` for static maps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub valid_from: Option<String>,
+}
+
+impl KeyMapRowId {
+    /// Static-map identity (business key only).
+    pub fn static_key(from_parts: Vec<String>) -> Self {
+        Self {
+            from_parts,
+            valid_from: None,
+        }
+    }
+
+    /// Range-SCD identity (business key + `valid_from`).
+    pub fn versioned(from_parts: Vec<String>, valid_from: impl Into<String>) -> Self {
+        Self {
+            from_parts,
+            valid_from: Some(valid_from.into()),
+        }
+    }
+
+    /// Business key = From tuple.
+    pub fn business_key(&self) -> &[String] {
+        &self.from_parts
+    }
+
+    /// Stable string key for hash maps: `from_parts` joined by `\0`, then (when present)
+    /// `\0\0` + `valid_from`. From parts are never empty, so the separators are unambiguous.
+    pub fn token(&self) -> String {
+        let mut t = self.from_parts.join("\0");
+        if let Some(vf) = &self.valid_from {
+            t.push_str("\0\0");
+            t.push_str(vf);
+        }
+        t
+    }
+
+    /// Identity of `entry` under `def`: range SCD requires `attrs[valid_from_col]`.
+    pub fn from_entry(entry: &KeyMapEntry, def: &KeyMapDef) -> Result<Self, String> {
+        let vf_col = def.is_range_scd().then(|| def.valid_from_col_eff());
+        Self::from_entry_with_col(entry, vf_col.as_deref())
+    }
+
+    /// Same as [`Self::from_entry`] when only the `valid_from` column name is known
+    /// (`Some` ⇔ range SCD). Parts and `valid_from` are trimmed; empty `valid_from` is refused.
+    pub fn from_entry_with_col(
+        entry: &KeyMapEntry,
+        valid_from_col: Option<&str>,
+    ) -> Result<Self, String> {
+        let from_parts: Vec<String> = entry.from_parts.iter().map(|p| p.trim().to_string()).collect();
+        let valid_from = match valid_from_col {
+            None => None,
+            Some(col) => Some(
+                entry
+                    .attrs
+                    .get(col)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        format!("refused: range SCD requires {col} for from {from_parts:?}")
+                    })?,
+            ),
+        };
+        Ok(Self {
+            from_parts,
+            valid_from,
+        })
+    }
+}
+
 /// ApplyKeyMap fact columns (canonical `columns` only after format v6).
 pub fn apply_keymap_columns(columns: &[String]) -> Vec<String> {
     columns
@@ -580,6 +665,11 @@ impl KeyMapDef {
 
     pub fn is_range_scd(&self) -> bool {
         matches!(self.time_mode, KeyMapTimeMode::RangeScd)
+    }
+
+    /// Row identity of `entry` in this map (static: From; range SCD: From + valid_from).
+    pub fn row_id(&self, entry: &KeyMapEntry) -> Result<KeyMapRowId, String> {
+        KeyMapRowId::from_entry(entry, self)
     }
 
     /// Primary (first) output column.
@@ -1169,5 +1259,61 @@ mod authoring_context_tests {
         map.output_columns = vec!["to".into()];
         let err2 = map.validate().unwrap_err();
         assert!(err2.contains("duplicate"), "{err2}");
+    }
+}
+
+#[cfg(test)]
+mod key_map_row_id_tests {
+    use super::{KeyMapDef, KeyMapEntry, KeyMapRowId, KeyMapTimeMode};
+
+    fn scd_def() -> KeyMapDef {
+        let mut def = KeyMapDef::new("m", "m");
+        def.time_mode = KeyMapTimeMode::RangeScd;
+        def
+    }
+
+    fn scd_entry(from: &str, vf: &str) -> KeyMapEntry {
+        let mut e = KeyMapEntry::pair(from, "out");
+        e.attrs.insert("valid_from".into(), vf.into());
+        e
+    }
+
+    #[test]
+    fn static_identity_is_from_parts_only() {
+        let def = KeyMapDef::new("m", "m");
+        let mut e = KeyMapEntry::pair(" A ", "x");
+        e.attrs.insert("valid_from".into(), "2020-01-01".into());
+        let id = KeyMapRowId::from_entry(&e, &def).unwrap();
+        assert_eq!(id.business_key(), ["A".to_string()]);
+        assert_eq!(id.valid_from, None);
+        assert_eq!(id.token(), "A");
+    }
+
+    #[test]
+    fn scd_identity_requires_and_includes_valid_from() {
+        let def = scd_def();
+        let id = def.row_id(&scd_entry("A", " 2020-01-01 ")).unwrap();
+        assert_eq!(id.valid_from.as_deref(), Some("2020-01-01"));
+        assert_eq!(id.token(), "A\0\02020-01-01");
+        let err = def.row_id(&KeyMapEntry::pair("A", "x")).unwrap_err();
+        assert!(err.contains("requires valid_from"), "{err}");
+    }
+
+    #[test]
+    fn scd_versions_have_distinct_tokens() {
+        let a = KeyMapRowId::versioned(vec!["A".into()], "2020-01-01");
+        let b = KeyMapRowId::versioned(vec!["A".into()], "2021-01-01");
+        assert_ne!(a.token(), b.token());
+        assert_ne!(a.token(), KeyMapRowId::static_key(vec!["A".into()]).token());
+    }
+
+    #[test]
+    fn wire_shape_is_flat_camel_case() {
+        let id = KeyMapRowId::versioned(vec!["A".into(), "B".into()], "2020-01-01");
+        let v = serde_json::to_value(&id).unwrap();
+        assert_eq!(v["fromParts"], serde_json::json!(["A", "B"]));
+        assert_eq!(v["validFrom"], "2020-01-01");
+        let s = serde_json::to_value(KeyMapRowId::static_key(vec!["A".into()])).unwrap();
+        assert!(s.get("validFrom").is_none());
     }
 }

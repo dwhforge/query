@@ -2710,6 +2710,15 @@ X1,reviewed,P100,BLUE-M,2024-01-01,2024-06-01\n";
     }
 
     #[test]
+    fn key_map_seed_name_sanitize_parity() {
+        assert_eq!(key_map_seed_name("supplier"), "map_supplier");
+        assert_eq!(key_map_seed_name("map_supplier"), "map_supplier");
+        assert_eq!(key_map_seed_name("12ab"), "map_q_12ab");
+        assert_eq!(key_map_seed_name(""), "map_q");
+        assert_eq!(key_map_seed_name("a-b.c"), "map_a_b_c");
+    }
+
+    #[test]
     fn apply_key_map_range_requires_as_of() {
         let step = TransformationStep::ApplyKeyMap {             columns: vec![],
             output_bindings: vec![],

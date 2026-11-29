@@ -213,12 +213,12 @@ mod tests {
             return;
         };
         let sql = "\
-CREATE SCHEMA IF NOT EXISTS dwh_import_gate; \
-CREATE TABLE IF NOT EXISTS dwh_import_gate.ro_map ( \
+DROP SCHEMA IF EXISTS dwh_import_gate_ro CASCADE; \
+CREATE SCHEMA dwh_import_gate_ro; \
+CREATE TABLE dwh_import_gate_ro.ro_map ( \
   supplier_id text PRIMARY KEY, product_id text \
 ); \
-INSERT INTO dwh_import_gate.ro_map (supplier_id, product_id) VALUES ('s1', 'p1') \
-ON CONFLICT (supplier_id) DO UPDATE SET product_id = 'p1';";
+INSERT INTO dwh_import_gate_ro.ro_map (supplier_id, product_id) VALUES ('s1', 'p1');";
         let run = Command::new("psql")
             .arg(&dsn)
             .arg("-v")
@@ -229,15 +229,112 @@ ON CONFLICT (supplier_id) DO UPDATE SET product_id = 'p1';";
             .expect("psql");
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let db = DbSession::new().expect("duckdb");
-        let err = write_key_map(&db, args(&dsn, registry(false, "confirmed"))).expect_err("gate");
+        let mut a = args(&dsn, registry(false, "confirmed"));
+        if let KeyMapStorage::Source {
+            source, db_schema, ..
+        } = &mut a.key_map.storage
+        {
+            *source = "dwh_import_gate_ro".into();
+            *db_schema = Some("dwh_import_gate_ro".into());
+        }
+        // Registry schema must match storage for the identity check path; write_back=false
+        // refuses before identity — keep registry schema as default and only assert gate.
+        let mut reg = registry(false, "confirmed");
+        reg.relations[0].schema = "dwh_import_gate_ro".into();
+        a.import_registry = Some(reg);
+        let err = write_key_map(&db, a).expect_err("gate");
         assert!(err.message().contains("write-back is not allowed"), "{}", err.message());
         let check = Command::new("psql")
             .arg(&dsn)
             .arg("-tA")
             .arg("-c")
-            .arg("SELECT product_id FROM dwh_import_gate.ro_map WHERE supplier_id = 's1'")
+            .arg("SELECT product_id FROM dwh_import_gate_ro.ro_map WHERE supplier_id = 's1'")
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&check.stdout).trim(), "p1");
+    }
+
+    #[test]
+    fn live_host_manual_bind_writes_and_import_write_back_succeeds() {
+        let Some(dsn) = std::env::var("DWH_PG_DSN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        else {
+            eprintln!("SKIP live host write-back: DWH_PG_DSN unset");
+            return;
+        };
+        let sql = "\
+DROP SCHEMA IF EXISTS dwh_import_gate_wb CASCADE; \
+CREATE SCHEMA dwh_import_gate_wb; \
+CREATE TABLE dwh_import_gate_wb.ro_map ( \
+  supplier_id text PRIMARY KEY, product_id text \
+); \
+CREATE TABLE dwh_import_gate_wb.manual_map ( \
+  supplier_id text PRIMARY KEY, product_id text \
+); \
+INSERT INTO dwh_import_gate_wb.ro_map VALUES ('s1', 'p1');";
+        let run = Command::new("psql")
+            .arg(&dsn)
+            .arg("-v")
+            .arg("ON_ERROR_STOP=1")
+            .arg("-c")
+            .arg(sql)
+            .output()
+            .expect("psql");
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+
+        let db = DbSession::new().expect("duckdb");
+
+        // Manual Source bind (no registry row for this map id) must mutate.
+        let mut manual = args(&dsn, registry(true, "confirmed"));
+        manual.key_map.id = "km_manual_live".into();
+        if let KeyMapStorage::Source {
+            source,
+            table,
+            db_schema,
+            ..
+        } = &mut manual.key_map.storage
+        {
+            *source = "dwh_import_gate_wb".into();
+            *table = "manual_map".into();
+            *db_schema = Some("dwh_import_gate_wb".into());
+        }
+        manual.import_registry = None;
+        write_key_map(&db, manual).expect("manual Host write");
+        let check = Command::new("psql")
+            .arg(&dsn)
+            .arg("-tA")
+            .arg("-c")
+            .arg("SELECT product_id FROM dwh_import_gate_wb.manual_map WHERE supplier_id = 's1'")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&check.stdout).trim(), "p9");
+
+        // Import-governed with write_back + identity match must mutate.
+        let mut a = args(&dsn, registry(true, "confirmed"));
+        if let KeyMapStorage::Source {
+            source, db_schema, ..
+        } = &mut a.key_map.storage
+        {
+            *source = "dwh_import_gate_wb".into();
+            *db_schema = Some("dwh_import_gate_wb".into());
+        }
+        let mut reg = registry(true, "confirmed");
+        reg.relations[0].schema = "dwh_import_gate_wb".into();
+        a.import_registry = Some(reg);
+        a.delta = Some(dwh_engine::KeyMapDirtyDelta {
+            upserts: vec![KeyMapEntry::pair("s1", "p2")],
+            ..Default::default()
+        });
+        write_key_map(&db, a).expect("import write-back");
+        let check = Command::new("psql")
+            .arg(&dsn)
+            .arg("-tA")
+            .arg("-c")
+            .arg("SELECT product_id FROM dwh_import_gate_wb.ro_map WHERE supplier_id = 's1'")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&check.stdout).trim(), "p2");
     }
 }

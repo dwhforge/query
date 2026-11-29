@@ -121,7 +121,7 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
             let current=found.get(&token);
             let existing=current.map(|e|e.output_values.clone()).unwrap_or_default();
             delta.baselines.push(KeyMapDirtyBaseline {
-                from_parts:key.clone(), existed:current.is_some(),
+                from_parts:key.clone(), valid_from:None, existed:current.is_some(),
                 outputs:out_cols.iter().enumerate().map(|(i,c)|(c.clone(),existing.get(i).cloned().unwrap_or_default())).collect::<BTreeMap<_,_>>(),
                 attrs:current.map(|e|e.attrs.iter().map(|(k,v)|(k.clone(),Some(v.clone()))).collect()).unwrap_or_default(),
             });

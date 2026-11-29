@@ -2,7 +2,7 @@
 
 **Status:** Slices 0–7 delivered for review. **Do not start Phase 1c / 1d / Phase 2** without review.  
 **Baseline:** `10e6ce5f3ff1ef8f5b1b05cccb6cb775ae01ad37`  
-**Tip (this report):** pin after Slice 7 commit (see git log below).  
+**Tip (this report):** `149dcf631b73d376564f4b7475c1b78d3d317023`  
 **Plan:** [rust-domain-authority-phase1b-plan.md](rust-domain-authority-phase1b-plan.md)  
 **Invariant audit:** [rust-domain-authority-phase1b-invariant-audit.md](rust-domain-authority-phase1b-invariant-audit.md)
 
@@ -19,7 +19,7 @@
 | 4 | `879d7d5` | Commit-plan → Phase 1a dirty delta + persist receipt |
 | 5 | `e92d1ff` | LLM register_run_candidates; observational DTOs; no cand:expand fabrication |
 | 6 | `2d8ad89` | Invariant ownership audit |
-| 7 | *(this commit)* | Measurements + completion report |
+| 7 | `149dcf631b73d376564f4b7475c1b78d3d317023` | Measurements + completion report |
 
 ---
 

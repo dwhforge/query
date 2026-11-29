@@ -25,8 +25,14 @@ import type { HostError } from "@dwhforge/contracts";
 export type HostProcessOptions = {
   /** Absolute path to dwh-host. Defaults to DWHQ_HOST_BIN or discoverable target/release. */
   hostBin?: string;
-  /** Request/readiness timeout in ms. Defaults to DWHQ_HOST_TIMEOUT_MS or 120_000. */
+  /** Request timeout in ms; 0 disables it. Defaults to DWHQ_HOST_TIMEOUT_MS or 120_000. */
   timeoutMs?: number;
+  /** Readiness/connect timeout, independent of long-running RPCs. */
+  startupTimeoutMs?: number;
+  /** Native library / resource working directory. */
+  cwd?: string;
+  /** Forward Host diagnostics to stderr (never pollute CLI JSON stdout). */
+  forwardLogs?: boolean;
   /** Optional working directory hint for discovery (pack root, not source tree). */
   searchFrom?: string;
   env?: NodeJS.ProcessEnv;
@@ -106,6 +112,10 @@ export class HostProcess {
     return this.options.timeoutMs ?? (Number(process.env.DWHQ_HOST_TIMEOUT_MS) || DEFAULT_TIMEOUT);
   }
 
+  private get startupTimeoutMs(): number {
+    return this.options.startupTimeoutMs ?? (this.timeoutMs || DEFAULT_TIMEOUT);
+  }
+
   constructor(options: HostProcessOptions = {}) {
     this.options = options;
   }
@@ -137,9 +147,16 @@ export class HostProcess {
     const child = spawn(binary, [], {
       stdio: ["pipe", "pipe", "pipe"],
       env: this.options.env ?? process.env,
+      cwd: this.options.cwd,
     });
     this.child = child;
-    child.stderr.resume();
+    if (this.options.forwardLogs) {
+      child.stdout.on("data", chunk => process.stderr.write(chunk));
+      child.stderr.on("data", chunk => process.stderr.write(chunk));
+    } else {
+      child.stderr.resume();
+    }
+    child.stdout.setEncoding("utf8");
     child.on("error", error => this.terminate(error));
     child.on("exit", code => this.terminate(new HostTransportError(`dwh-host exited (code ${code})`)));
     const signal = this.shutdown.signal;
@@ -151,8 +168,8 @@ export class HostProcess {
         signal.removeEventListener("abort", abort);
       };
       const abort = () => { cleanup(); fail(signal.reason); };
-      const data = (chunk: Buffer) => {
-        ready += chunk.toString("utf8");
+      const data = (chunk: string) => {
+        ready += chunk;
         // A chunk boundary is not a complete readiness line.
         const match = ready.match(/DWH_HOST_READY[ \t]+(unix|tcp)[ \t]+([^\r\n]+)\r?\n/);
         if (!match) {
@@ -162,7 +179,7 @@ export class HostProcess {
         cleanup();
         ok(match[1] === "unix" ? { path: match[2] } : { port: Number(match[2]) });
       };
-      const timer = setTimeout(() => this.terminate(new HostTransportError("dwh-host readiness timeout")), this.timeoutMs);
+      const timer = setTimeout(() => this.terminate(new HostTransportError("dwh-host readiness timeout")), this.startupTimeoutMs);
       signal.addEventListener("abort", abort, { once: true });
       child.stdout.on("data", data);
     });
@@ -170,10 +187,11 @@ export class HostProcess {
     child.stdout.resume();
     const socket = address.path ? connect(address.path) : connect({ host: "127.0.0.1", port: address.port! });
     this.socket = socket;
+    socket.setNoDelay(true);
     socket.on("data", (chunk: Buffer) => this.onData(chunk));
     socket.on("error", error => this.terminate(error));
     socket.on("close", () => this.terminate(new HostTransportError("dwh-host socket closed")));
-    await once(socket, "connect", { signal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) });
+    await once(socket, "connect", { signal: AbortSignal.any([signal, AbortSignal.timeout(this.startupTimeoutMs)]) });
   }
 
   private terminate(error: Error): void {
@@ -234,9 +252,9 @@ export class HostProcess {
     frame.writeUInt32LE(encoded.length, 0);
     encoded.copy(frame, 4);
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = this.timeoutMs > 0 ? setTimeout(() => {
         this.terminate(new HostTransportError(`${cmd} timed out`));
-      }, this.timeoutMs);
+      }, this.timeoutMs) : undefined;
       this.waiting.set(id, {
         resolve: (value) => {
           clearTimeout(timer);
@@ -255,7 +273,7 @@ export class HostProcess {
   }
 
   /** HostClient-compatible invoke. */
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  invoke<T>(command: string, args?: object): Promise<T> {
     return this.call<T>(command, args ?? {});
   }
 
@@ -264,6 +282,3 @@ export class HostProcess {
     this.terminate(new HostTransportError("Host closed"));
   }
 }
-
-/** @deprecated Use HostProcess — retained name for CLI migration shims. */
-export { HostProcess as LocalHost };

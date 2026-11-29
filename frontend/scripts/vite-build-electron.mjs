@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Cross-platform `DWH_ELECTRON_BUILD=1 vite build` (Windows CI cannot use Unix env=). */
+import "./build-desktop-host-runtime.mjs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

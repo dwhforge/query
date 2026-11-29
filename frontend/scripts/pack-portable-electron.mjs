@@ -6,6 +6,7 @@
  * Pack runtime layout keeps flat `dist/` + `electron/` beside `dwh-host`
  * (compatible with portable ROOT resolution). Source build lives in dist/desktop/.
  */
+import "./build-desktop-host-runtime.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

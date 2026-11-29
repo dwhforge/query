@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Start Vite + Electron against release dwh-host. */
+import "./build-desktop-host-runtime.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";

@@ -41,3 +41,6 @@ test-results/
 e2e/electron/fixtures/mapping-create/_e2e_saved_*.dwhproj.json
 tmp/
 .pg-test-data/
+
+# Generated Electron runtime (built from packages/node-adapter)
+hosts/desktop/electron/host-runtime.mjs

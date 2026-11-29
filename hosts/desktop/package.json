@@ -14,6 +14,7 @@
   "dependencies": {
     "@dwhforge/application": "file:../../packages/application",
     "@dwhforge/contracts": "file:../../packages/contracts",
+    "@dwhforge/node-adapter": "file:../../packages/node-adapter",
     "electron": "^37.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

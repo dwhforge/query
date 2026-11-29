@@ -142,6 +142,9 @@ export function ensureHostAndUiBuilt() {
       "WARNING: portable dwh-host beside the app takes precedence over target/release — rebuild that binary too if host sources changed.",
     );
   }
+  if (!fs.existsSync(path.join(desktopRoot, "electron/host-runtime.mjs"))) {
+    throw new Error("Desktop host runtime missing — run npm run build or npm run test:e2e:electron");
+  }
   const indexHtml = path.join(root, "dist/desktop/index.html");
   if (!fs.existsSync(indexHtml)) {
     throw new Error(

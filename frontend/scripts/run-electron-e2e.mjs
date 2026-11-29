@@ -2,6 +2,7 @@
 /**
  * Always rebuild host + E2E UI (DWH_E2E=1), then run Playwright Electron smoke.
  */
+import "./build-desktop-host-runtime.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

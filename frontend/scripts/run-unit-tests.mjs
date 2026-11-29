@@ -110,4 +110,7 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
+// The Electron IPC boundary is native ESM and does not require a TS bundle.
+const ipc = spawnSync(process.execPath, ["--test", join(repoRoot, "frontend/tests/desktop-host-ipc.spec.mjs")], { stdio: "inherit" });
+if (ipc.status !== 0) failed += 1;
 process.exit(failed === 0 ? 0 : 1);

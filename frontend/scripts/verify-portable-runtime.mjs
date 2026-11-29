@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(frontendRoot, "..");
@@ -62,6 +62,8 @@ for (const [p, label] of [
   [host, "dwh-host"],
   [duck, "DuckDB native lib"],
   [indexHtml, "UI index.html"],
+  [path.join(pack, "electron/host-runtime.mjs"), "shared desktop Host runtime"],
+  [path.join(pack, "electron/hostIpc.mjs"), "desktop IPC adapter"],
   [sample, "fixtures/sample.csv"],
 ]) {
   if (!fs.existsSync(p)) fail(`missing ${label}: ${p}`);
@@ -72,45 +74,30 @@ const extDir = path.join(pack, "extensions");
 if (!fs.existsSync(extDir)) fail("extensions/ missing from portable pack");
 ok("extensions/");
 
-// Host readiness (no Electron): spawn and wait for DWH_HOST_READY.
-const child = spawnSync(host, [], {
-  cwd: pack,
-  encoding: "utf8",
-  timeout: 20_000,
-  env: {
-    ...process.env,
-    DWH_EXTENSIONS_DIR: extDir,
-    DWH_FIXTURES_DIR: path.join(pack, "fixtures"),
-    HOME: path.join(outside, "home"),
-  },
-  // Kill after ready line — spawnSync waits for exit, so use a short wrapper via node.
-});
-// spawnSync with timeout will kill; check stdout for ready if any
-const readyProbe = spawnSync(
-  process.execPath,
-  [
-    "-e",
-    `
-    const {spawn}=require('child_process');
-    const host=${JSON.stringify(host)};
-    const pack=${JSON.stringify(pack)};
-    const ext=${JSON.stringify(extDir)};
-    const child=spawn(host,[],{cwd:pack,env:{...process.env,DWH_EXTENSIONS_DIR:ext,DWH_FIXTURES_DIR:pack+'/fixtures',HOME:pack+'/../home'}});
-    let buf='';
-    const timer=setTimeout(()=>{console.error('timeout'); process.exit(2);},15000);
-    child.stdout.on('data',d=>{buf+=d; if(/DWH_HOST_READY/.test(buf)){clearTimeout(timer); console.log(buf.trim().split(/\\n/).find(l=>/DWH_HOST_READY/.test(l))); child.kill(); process.exit(0);}});
-    child.stderr.on('data',()=>{});
-    child.on('exit',c=>{clearTimeout(timer); if(!/DWH_HOST_READY/.test(buf)){console.error('exit',c,buf.slice(0,500)); process.exit(1);}});
-    `,
-  ],
-  { encoding: "utf8", timeout: 25_000 },
-);
+// Exercise the exact shared adapter shipped with Electron, outside the source tree.
+const readyProbe = spawnSync(process.execPath, ["--input-type=module", "-e", `
+  import { HostProcess } from ${JSON.stringify(pathToFileURL(path.join(pack, "electron/host-runtime.mjs")).href)};
+  const host = new HostProcess({
+    hostBin: ${JSON.stringify(host)}, cwd: ${JSON.stringify(pack)}, startupTimeoutMs: 15000,
+    env: {...process.env,
+      [process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH"]: ${JSON.stringify([pack, process.env[process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH"]].filter(Boolean).join(path.delimiter))},
+      DWH_EXTENSIONS_DIR: ${JSON.stringify(extDir)},
+      DWH_FIXTURES_DIR: ${JSON.stringify(path.join(pack, "fixtures"))},
+      HOME: ${JSON.stringify(path.join(outside, "home"))}}
+  });
+  try {
+    await host.start();
+    const caps = await host.invoke("matching_caps", {});
+    if (!caps || typeof caps.trialUniqueKeys !== "number") throw new Error("missing matching capabilities");
+    console.log("connected and RPC verified");
+  } finally { host.close(); }
+`], { encoding: "utf8", timeout: 35000 });
 if (readyProbe.status !== 0) {
   console.error(readyProbe.stdout);
   console.error(readyProbe.stderr);
-  fail("portable dwh-host did not become ready outside the repo");
+  fail("portable shared Host adapter could not connect outside the repo");
 }
-ok(`host ready: ${readyProbe.stdout.trim()}`);
+ok(`shared Host adapter: ${readyProbe.stdout.trim()}`);
 
 // Real query via CLI if present beside pack, else repo CLI with DWHQ_HOST_BIN=portable host.
 const cliCandidates = [
@@ -167,4 +154,3 @@ if (!Array.isArray(cols) || cols.length === 0) {
 ok(`query preview columns=${cols.length}`);
 
 console.log(`\nOK: portable runtime acceptance passed (pack=${pack})`);
-void child;

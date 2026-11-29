@@ -3,7 +3,7 @@ import { readFile, writeFile, stat, mkdir, open, unlink } from "node:fs/promises
 import { existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
-import { LocalHost } from "./host";
+import { HostProcess } from "@dwhforge/node-adapter";
 import {
   emptyProject, newQueryId, newConnectionId, syncSourcesFromQueries,
   createApplication, createQueryEditingService,
@@ -128,8 +128,8 @@ function ensureEdit(result: ReturnType<ReturnType<typeof createQueryEditingServi
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.project;
 }
-async function withApp<T>(fn: (app: Application, host: LocalHost) => Promise<T>): Promise<T> {
-  const host = new LocalHost();
+async function withApp<T>(fn: (app: Application, host: HostProcess) => Promise<T>): Promise<T> {
+  const host = new HostProcess();
   try {
     await host.start();
     return await fn(createApplication({ host }), host);
@@ -138,20 +138,20 @@ async function withApp<T>(fn: (app: Application, host: LocalHost) => Promise<T>)
   }
 }
 /** @deprecated Prefer withApp — kept for call-site clarity during migration. */
-async function withHost<T>(fn: (host: LocalHost) => Promise<T>): Promise<T> {
+async function withHost<T>(fn: (host: HostProcess) => Promise<T>): Promise<T> {
   return withApp(async (_app, host) => fn(host));
 }
-async function load(host: LocalHost, path: string): Promise<Project> {
+async function load(host: HostProcess, path: string): Promise<Project> {
   const ctx = await createApplication({ host }).host.loadProject(path, false);
   return ctx.project;
 }
-async function save(host: LocalHost, path: string, project: Project): Promise<Project> {
+async function save(host: HostProcess, path: string, project: Project): Promise<Project> {
   // This Host RPC is intentionally independent of Electron's last-opened project.
   const ctx = await createApplication({ host }).host.saveProjectTool(path, project);
   return ctx.project;
 }
 /** Prevent two CLI writers from overwriting each other; checksum catches outside changes. */
-async function mutate(path: string, fn: (host: LocalHost, project: Project) => Promise<Project>): Promise<Result> {
+async function mutate(path: string, fn: (host: HostProcess, project: Project) => Promise<Project>): Promise<Result> {
   const ownerFile = `${path}.dwhq-owned`;
   const owner = await readFile(ownerFile, "utf8").catch(() => "");
   if (!owner && process.env.DWHQ_ALLOW_EXISTING_PROJECT_EDITS !== "1")

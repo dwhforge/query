@@ -6,9 +6,9 @@ import {
   Menu,
   shell,
 } from "electron";
-import { spawn } from "node:child_process";
+import { HostProcess } from "./host-runtime.mjs";
+import { invokeHost } from "./hostIpc.mjs";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,19 +27,8 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("disable-gpu");
 }
 
-/** @type {import('node:child_process').ChildProcess | null} */
-let hostProc = null;
-/** @type {{ kind: "unix", path: string } | { kind: "tcp", port: number } | null} */
-let hostEndpoint = null;
-/** @type {import('node:net').Socket | null} */
-let hostSock = null;
-/** @type {Promise<import('node:net').Socket> | null} */
-let hostConnecting = null;
-/** @type {Buffer} */
-let hostBuf = Buffer.alloc(0);
-let rpcNextId = 1;
-/** @type {Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void }>} */
-const rpcPending = new Map();
+/** @type {HostProcess | null} */
+let host = null;
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 
@@ -129,198 +118,30 @@ function resourceDirs() {
   };
 }
 
-function startHost() {
-  return new Promise((resolve, reject) => {
-    const bin = hostBinaryPath();
-    console.log(`[dwh] using host binary: ${bin}`);
-    if (!fs.existsSync(bin)) {
-      reject(
-        new Error(
-          `dwh-host not found at ${bin}. Run: (cd backend && cargo build -p dwh-host --release)`,
-        ),
-      );
-      return;
-    }
-    const dirs = resourceDirs();
-    const env = {
-      ...process.env,
-      DWH_EXTENSIONS_DIR: dirs.extensions,
-      DWH_FIXTURES_DIR: dirs.fixtures,
-    };
-    if (process.platform !== "win32") {
-      env.LD_LIBRARY_PATH = [
-        dirs.libDir,
-        process.env.LD_LIBRARY_PATH || "",
-      ]
-        .filter(Boolean)
-        .join(path.delimiter);
-    } else {
-      env.PATH = [dirs.libDir, process.env.PATH || ""].join(path.delimiter);
-    }
-
-    hostProc = spawn(bin, [], {
-      env,
-      cwd: dirs.libDir,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-
-    let settled = false;
-    const failTimer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        reject(new Error("dwh-host did not become ready in time"));
-      }
-    }, 20000);
-
-    const onData = (buf) => {
-      const text = buf.toString();
-      process.stderr.write(text);
-      // DWH_HOST_READY unix <path>  |  DWH_HOST_READY tcp <port>
-      // Legacy: DWH_HOST_READY <port>
-      const mUnix = text.match(/DWH_HOST_READY\s+unix\s+(\S+)/);
-      const mTcp = text.match(/DWH_HOST_READY\s+tcp\s+(\d+)/);
-      const mLegacy = text.match(/DWH_HOST_READY\s+(\d+)\b/);
-      if (settled) return;
-      if (mUnix) {
-        settled = true;
-        clearTimeout(failTimer);
-        hostEndpoint = { kind: "unix", path: mUnix[1] };
-        resolve(hostEndpoint);
-      } else if (mTcp) {
-        settled = true;
-        clearTimeout(failTimer);
-        hostEndpoint = { kind: "tcp", port: Number(mTcp[1]) };
-        resolve(hostEndpoint);
-      } else if (mLegacy) {
-        settled = true;
-        clearTimeout(failTimer);
-        hostEndpoint = { kind: "tcp", port: Number(mLegacy[1]) };
-        resolve(hostEndpoint);
-      }
-    };
-    hostProc.stdout?.on("data", onData);
-    hostProc.stderr?.on("data", (b) => process.stderr.write(b));
-    hostProc.on("exit", (code) => {
-      hostEndpoint = null;
-      closeHostSock("dwh-host exited");
-      if (!settled) {
-        settled = true;
-        clearTimeout(failTimer);
-        reject(new Error(`dwh-host exited early (code ${code})`));
-      }
-    });
+async function startHost() {
+  const bin = hostBinaryPath();
+  console.log(`[dwh] using host binary: ${bin}`);
+  if (!fs.existsSync(bin)) {
+    throw new Error(`dwh-host not found at ${bin}. Run: (cd backend && cargo build -p dwh-host --release)`);
+  }
+  const dirs = resourceDirs();
+  const env = {
+    ...process.env,
+    DWH_EXTENSIONS_DIR: dirs.extensions,
+    DWH_FIXTURES_DIR: dirs.fixtures,
+  };
+  const libraryPath = process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH";
+  env[libraryPath] = [dirs.libDir, process.env[libraryPath]].filter(Boolean).join(path.delimiter);
+  host = new HostProcess({
+    hostBin: bin,
+    cwd: dirs.libDir,
+    env,
+    forwardLogs: true,
+    startupTimeoutMs: 20_000,
+    // Preserve desktop's unlimited execution time unless explicitly configured.
+    timeoutMs: Number(process.env.DWHQ_HOST_TIMEOUT_MS) || 0,
   });
-}
-
-function closeHostSock(reason) {
-  hostConnecting = null;
-  if (hostSock) {
-    try {
-      hostSock.destroy();
-    } catch {
-      /* ignore */
-    }
-    hostSock = null;
-  }
-  hostBuf = Buffer.alloc(0);
-  for (const [, p] of rpcPending) {
-    p.reject(new Error(reason || "host socket closed"));
-  }
-  rpcPending.clear();
-}
-
-function onHostData(chunk) {
-  hostBuf = Buffer.concat([hostBuf, chunk]);
-  while (hostBuf.length >= 4) {
-    const len = hostBuf.readUInt32LE(0);
-    if (hostBuf.length < 4 + len) break;
-    const body = hostBuf.subarray(4, 4 + len);
-    hostBuf = hostBuf.subarray(4 + len);
-    let parsed;
-    try {
-      parsed = JSON.parse(body.toString("utf8"));
-    } catch (e) {
-      console.error("[dwh] bad host frame", e);
-      continue;
-    }
-    const id = parsed.id;
-    const pending = id != null ? rpcPending.get(id) : null;
-    if (pending) {
-      rpcPending.delete(id);
-      // ADR-0029: never reject() through ipcMain.handle — Electron strips custom
-      // fields. Always resolve an envelope; renderer throws HostRpcError.
-      if (parsed.ok) {
-        pending.resolve({ ok: true, result: parsed.result });
-      } else {
-        pending.resolve({
-          ok: false,
-          message: parsed.error || "host error",
-          errorDetail: parsed.error_detail ?? null,
-        });
-      }
-    }
-  }
-}
-
-function connectHostSock() {
-  if (!hostEndpoint) {
-    return Promise.reject(new Error("dwh-host is not running"));
-  }
-  if (hostSock && !hostSock.destroyed) {
-    return Promise.resolve(hostSock);
-  }
-  if (hostConnecting) return hostConnecting;
-
-  hostConnecting = new Promise((resolve, reject) => {
-    const sock =
-      hostEndpoint.kind === "unix"
-        ? net.createConnection(hostEndpoint.path)
-        : net.createConnection({ host: "127.0.0.1", port: hostEndpoint.port });
-    sock.setNoDelay(true);
-    sock.once("connect", () => {
-      hostSock = sock;
-      hostBuf = Buffer.alloc(0);
-      hostConnecting = null;
-      resolve(sock);
-    });
-    sock.on("data", onHostData);
-    sock.once("error", (e) => {
-      hostConnecting = null;
-      closeHostSock(String(e));
-      reject(e);
-    });
-    sock.on("close", () => {
-      if (hostSock === sock) {
-        hostSock = null;
-        for (const [, p] of rpcPending) {
-          p.reject(new Error("host socket closed"));
-        }
-        rpcPending.clear();
-      }
-    });
-  });
-  return hostConnecting;
-}
-
-async function rpc(cmd, args) {
-  const sock = await connectHostSock();
-  const id = rpcNextId++;
-  const payload = Buffer.from(
-    JSON.stringify({ id, cmd, args: args ?? {} }),
-    "utf8",
-  );
-  const header = Buffer.alloc(4);
-  header.writeUInt32LE(payload.length, 0);
-  return new Promise((resolve, reject) => {
-    rpcPending.set(id, { resolve, reject });
-    sock.write(Buffer.concat([header, payload]), (err) => {
-      if (err) {
-        rpcPending.delete(id);
-        closeHostSock(String(err));
-        reject(err);
-      }
-    });
-  });
+  await host.start();
 }
 
 function createWindow() {
@@ -389,7 +210,7 @@ function mapFilters(filters) {
   }));
 }
 
-ipcMain.handle("dwh:invoke", async (_e, cmd, args) => rpc(cmd, args));
+ipcMain.handle("dwh:invoke", (_e, cmd, args) => invokeHost(host, cmd, args));
 
 ipcMain.handle("dwh:open", async (_e, opts = {}) => {
   const properties = [];
@@ -460,10 +281,10 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (hostProc && !hostProc.killed) hostProc.kill();
+  host?.close();
   if (process.platform !== "darwin") app.quit();
 });
 
 app.on("before-quit", () => {
-  if (hostProc && !hostProc.killed) hostProc.kill();
+  host?.close();
 });

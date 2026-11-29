@@ -1,0 +1,882 @@
+diff --git a/.gitignore b/.gitignore
+index ba13cb9..4287748 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -40,4 +40,7 @@ playwright-report/
+ test-results/
+ e2e/electron/fixtures/mapping-create/_e2e_saved_*.dwhproj.json
+ tmp/
+-.pg-test-data/
+\ No newline at end of file
++.pg-test-data/
++
++# Generated Electron runtime (built from packages/node-adapter)
++hosts/desktop/electron/host-runtime.mjs
+diff --git a/frontend/e2e/electron/helpers/launch.mjs b/frontend/e2e/electron/helpers/launch.mjs
+index e87662f..97deaae 100644
+--- a/frontend/e2e/electron/helpers/launch.mjs
++++ b/frontend/e2e/electron/helpers/launch.mjs
+@@ -142,6 +142,9 @@ export function ensureHostAndUiBuilt() {
+       "WARNING: portable dwh-host beside the app takes precedence over target/release — rebuild that binary too if host sources changed.",
+     );
+   }
++  if (!fs.existsSync(path.join(desktopRoot, "electron/host-runtime.mjs"))) {
++    throw new Error("Desktop host runtime missing — run npm run build or npm run test:e2e:electron");
++  }
+   const indexHtml = path.join(root, "dist/desktop/index.html");
+   if (!fs.existsSync(indexHtml)) {
+     throw new Error(
+diff --git a/frontend/scripts/build-desktop-host-runtime.mjs b/frontend/scripts/build-desktop-host-runtime.mjs
+new file mode 100644
+index 0000000..e5289e3
+--- /dev/null
++++ b/frontend/scripts/build-desktop-host-runtime.mjs
+@@ -0,0 +1,15 @@
++/** Bundle the same Node adapter used by CLI into a self-contained desktop runtime.
++ * Electron main stays native ESM; no TS loader or monorepo packages in portable packs. */
++import { build } from "esbuild";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++
++const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
++await build({
++  entryPoints: [path.join(root, "packages/node-adapter/src/index.ts")],
++  outfile: path.join(root, "hosts/desktop/electron/host-runtime.mjs"),
++  platform: "node",
++  format: "esm",
++  bundle: true,
++  target: ["node20"],
++});
+diff --git a/frontend/scripts/electron-dev.mjs b/frontend/scripts/electron-dev.mjs
+index 6806b1d..71a9914 100644
+--- a/frontend/scripts/electron-dev.mjs
++++ b/frontend/scripts/electron-dev.mjs
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env node
+ /** Start Vite + Electron against release dwh-host. */
++import "./build-desktop-host-runtime.mjs";
+ import { spawn } from "node:child_process";
+ import fs from "node:fs";
+ import net from "node:net";
+diff --git a/frontend/scripts/pack-portable-electron.mjs b/frontend/scripts/pack-portable-electron.mjs
+index 8cc2e17..8bb360f 100644
+--- a/frontend/scripts/pack-portable-electron.mjs
++++ b/frontend/scripts/pack-portable-electron.mjs
+@@ -6,6 +6,7 @@
+  * Pack runtime layout keeps flat `dist/` + `electron/` beside `dwh-host`
+  * (compatible with portable ROOT resolution). Source build lives in dist/desktop/.
+  */
++import "./build-desktop-host-runtime.mjs";
+ import fs from "node:fs";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+diff --git a/frontend/scripts/run-electron-e2e.mjs b/frontend/scripts/run-electron-e2e.mjs
+index a93b678..b305769 100644
+--- a/frontend/scripts/run-electron-e2e.mjs
++++ b/frontend/scripts/run-electron-e2e.mjs
+@@ -2,6 +2,7 @@
+ /**
+  * Always rebuild host + E2E UI (DWH_E2E=1), then run Playwright Electron smoke.
+  */
++import "./build-desktop-host-runtime.mjs";
+ import { spawnSync } from "node:child_process";
+ import fs from "node:fs";
+ import path from "node:path";
+diff --git a/frontend/scripts/run-unit-tests.mjs b/frontend/scripts/run-unit-tests.mjs
+index e436e1d..170cf25 100644
+--- a/frontend/scripts/run-unit-tests.mjs
++++ b/frontend/scripts/run-unit-tests.mjs
+@@ -110,4 +110,7 @@ try {
+ } finally {
+   rmSync(dir, { recursive: true, force: true });
+ }
++// The Electron IPC boundary is native ESM and does not require a TS bundle.
++const ipc = spawnSync(process.execPath, ["--test", join(repoRoot, "frontend/tests/desktop-host-ipc.spec.mjs")], { stdio: "inherit" });
++if (ipc.status !== 0) failed += 1;
+ process.exit(failed === 0 ? 0 : 1);
+diff --git a/frontend/scripts/run-website-capture.mjs b/frontend/scripts/run-website-capture.mjs
+index ca246f2..55d6901 100644
+--- a/frontend/scripts/run-website-capture.mjs
++++ b/frontend/scripts/run-website-capture.mjs
+@@ -5,6 +5,7 @@
+  *   npm run capture:website
+  *   npm run capture:website -- --only join-lens
+  */
++import "./build-desktop-host-runtime.mjs";
+ import { spawnSync } from "node:child_process";
+ import fs from "node:fs";
+ import path from "node:path";
+@@ -50,7 +51,7 @@ if (
+ } else {
+   console.log("building UI (dist/desktop/) with DWH_CAPTURE=1…");
+   run("npm", ["run", "build"], {
+-    cwd: frontendRoot,
++    cwd: repoRoot,
+     env: {
+       ...process.env,
+       DWH_ELECTRON_BUILD: "1",
+diff --git a/frontend/scripts/verify-portable-runtime.mjs b/frontend/scripts/verify-portable-runtime.mjs
+index cd10bc7..e6c25ad 100644
+--- a/frontend/scripts/verify-portable-runtime.mjs
++++ b/frontend/scripts/verify-portable-runtime.mjs
+@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
+ import fs from "node:fs";
+ import os from "node:os";
+ import path from "node:path";
+-import { fileURLToPath } from "node:url";
++import { fileURLToPath, pathToFileURL } from "node:url";
+ 
+ const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+ const repoRoot = path.resolve(frontendRoot, "..");
+@@ -62,6 +62,8 @@ for (const [p, label] of [
+   [host, "dwh-host"],
+   [duck, "DuckDB native lib"],
+   [indexHtml, "UI index.html"],
++  [path.join(pack, "electron/host-runtime.mjs"), "shared desktop Host runtime"],
++  [path.join(pack, "electron/hostIpc.mjs"), "desktop IPC adapter"],
+   [sample, "fixtures/sample.csv"],
+ ]) {
+   if (!fs.existsSync(p)) fail(`missing ${label}: ${p}`);
+@@ -72,45 +74,30 @@ const extDir = path.join(pack, "extensions");
+ if (!fs.existsSync(extDir)) fail("extensions/ missing from portable pack");
+ ok("extensions/");
+ 
+-// Host readiness (no Electron): spawn and wait for DWH_HOST_READY.
+-const child = spawnSync(host, [], {
+-  cwd: pack,
+-  encoding: "utf8",
+-  timeout: 20_000,
+-  env: {
+-    ...process.env,
+-    DWH_EXTENSIONS_DIR: extDir,
+-    DWH_FIXTURES_DIR: path.join(pack, "fixtures"),
+-    HOME: path.join(outside, "home"),
+-  },
+-  // Kill after ready line — spawnSync waits for exit, so use a short wrapper via node.
+-});
+-// spawnSync with timeout will kill; check stdout for ready if any
+-const readyProbe = spawnSync(
+-  process.execPath,
+-  [
+-    "-e",
+-    `
+-    const {spawn}=require('child_process');
+-    const host=${JSON.stringify(host)};
+-    const pack=${JSON.stringify(pack)};
+-    const ext=${JSON.stringify(extDir)};
+-    const child=spawn(host,[],{cwd:pack,env:{...process.env,DWH_EXTENSIONS_DIR:ext,DWH_FIXTURES_DIR:pack+'/fixtures',HOME:pack+'/../home'}});
+-    let buf='';
+-    const timer=setTimeout(()=>{console.error('timeout'); process.exit(2);},15000);
+-    child.stdout.on('data',d=>{buf+=d; if(/DWH_HOST_READY/.test(buf)){clearTimeout(timer); console.log(buf.trim().split(/\\n/).find(l=>/DWH_HOST_READY/.test(l))); child.kill(); process.exit(0);}});
+-    child.stderr.on('data',()=>{});
+-    child.on('exit',c=>{clearTimeout(timer); if(!/DWH_HOST_READY/.test(buf)){console.error('exit',c,buf.slice(0,500)); process.exit(1);}});
+-    `,
+-  ],
+-  { encoding: "utf8", timeout: 25_000 },
+-);
++// Exercise the exact shared adapter shipped with Electron, outside the source tree.
++const readyProbe = spawnSync(process.execPath, ["--input-type=module", "-e", `
++  import { HostProcess } from ${JSON.stringify(pathToFileURL(path.join(pack, "electron/host-runtime.mjs")).href)};
++  const host = new HostProcess({
++    hostBin: ${JSON.stringify(host)}, cwd: ${JSON.stringify(pack)}, startupTimeoutMs: 15000,
++    env: {...process.env,
++      [process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH"]: ${JSON.stringify([pack, process.env[process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH"]].filter(Boolean).join(path.delimiter))},
++      DWH_EXTENSIONS_DIR: ${JSON.stringify(extDir)},
++      DWH_FIXTURES_DIR: ${JSON.stringify(path.join(pack, "fixtures"))},
++      HOME: ${JSON.stringify(path.join(outside, "home"))}}
++  });
++  try {
++    await host.start();
++    const caps = await host.invoke("matching_caps", {});
++    if (!caps || typeof caps.trialUniqueKeys !== "number") throw new Error("missing matching capabilities");
++    console.log("connected and RPC verified");
++  } finally { host.close(); }
++`], { encoding: "utf8", timeout: 35000 });
+ if (readyProbe.status !== 0) {
+   console.error(readyProbe.stdout);
+   console.error(readyProbe.stderr);
+-  fail("portable dwh-host did not become ready outside the repo");
++  fail("portable shared Host adapter could not connect outside the repo");
+ }
+-ok(`host ready: ${readyProbe.stdout.trim()}`);
++ok(`shared Host adapter: ${readyProbe.stdout.trim()}`);
+ 
+ // Real query via CLI if present beside pack, else repo CLI with DWHQ_HOST_BIN=portable host.
+ const cliCandidates = [
+@@ -167,4 +154,3 @@ if (!Array.isArray(cols) || cols.length === 0) {
+ ok(`query preview columns=${cols.length}`);
+ 
+ console.log(`\nOK: portable runtime acceptance passed (pack=${pack})`);
+-void child;
+diff --git a/frontend/scripts/vite-build-electron.mjs b/frontend/scripts/vite-build-electron.mjs
+index d93ed68..d02eb9c 100644
+--- a/frontend/scripts/vite-build-electron.mjs
++++ b/frontend/scripts/vite-build-electron.mjs
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env node
+ /** Cross-platform `DWH_ELECTRON_BUILD=1 vite build` (Windows CI cannot use Unix env=). */
++import "./build-desktop-host-runtime.mjs";
+ import { spawnSync } from "node:child_process";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+diff --git a/frontend/tests/desktop-host-ipc.spec.mjs b/frontend/tests/desktop-host-ipc.spec.mjs
+new file mode 100644
+index 0000000..d3c7038
+--- /dev/null
++++ b/frontend/tests/desktop-host-ipc.spec.mjs
+@@ -0,0 +1,22 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { invokeHost } from "../../hosts/desktop/electron/hostIpc.mjs";
++
++test("IPC wraps decoded domain result exactly once", async () => {
++  const value = { ok: false, result: { rows: [] } };
++  const args = { queryId: "q" };
++  const host = { async invoke(command, actualArgs) {
++    assert.equal(command, "preview");
++    assert.equal(actualArgs, args);
++    return value;
++  } };
++  assert.deepEqual(await invokeHost(host, "preview", args), { ok: true, result: value });
++});
++
++test("IPC preserves structured Host errors and normalizes transport failures", async () => {
++  const errorDetail = { kind: "conflict", message: "changed" };
++  const error = Object.assign(new Error("write refused"), { errorDetail });
++  const host = { async invoke() { throw error; } };
++  assert.deepEqual(await invokeHost(host, "save", {}), { ok: false, message: "write refused", errorDetail });
++  assert.deepEqual(await invokeHost(null, "save", {}), { ok: false, message: "dwh-host is not running", errorDetail: null });
++});
+diff --git a/hosts/cli/src/host.ts b/hosts/cli/src/host.ts
+deleted file mode 100644
+index 099fb4e..0000000
+--- a/hosts/cli/src/host.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-/** Shim → @dwhforge/node-adapter (ADR-0055). */
+-export { HostProcess as LocalHost, HostProcess, type HostProcessOptions, type HostClient } from "@dwhforge/node-adapter";
+diff --git a/hosts/cli/src/main.ts b/hosts/cli/src/main.ts
+index eb95f23..b33602c 100644
+--- a/hosts/cli/src/main.ts
++++ b/hosts/cli/src/main.ts
+@@ -3,7 +3,7 @@ import { readFile, writeFile, stat, mkdir, open, unlink } from "node:fs/promises
+ import { existsSync } from "node:fs";
+ import { resolve, dirname } from "node:path";
+ import { createHash } from "node:crypto";
+-import { LocalHost } from "./host";
++import { HostProcess } from "@dwhforge/node-adapter";
+ import {
+   emptyProject, newQueryId, newConnectionId, syncSourcesFromQueries,
+   createApplication, createQueryEditingService,
+@@ -128,8 +128,8 @@ function ensureEdit(result: ReturnType<ReturnType<typeof createQueryEditingServi
+   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+   return result.project;
+ }
+-async function withApp<T>(fn: (app: Application, host: LocalHost) => Promise<T>): Promise<T> {
+-  const host = new LocalHost();
++async function withApp<T>(fn: (app: Application, host: HostProcess) => Promise<T>): Promise<T> {
++  const host = new HostProcess();
+   try {
+     await host.start();
+     return await fn(createApplication({ host }), host);
+@@ -138,20 +138,20 @@ async function withApp<T>(fn: (app: Application, host: LocalHost) => Promise<T>)
+   }
+ }
+ /** @deprecated Prefer withApp — kept for call-site clarity during migration. */
+-async function withHost<T>(fn: (host: LocalHost) => Promise<T>): Promise<T> {
++async function withHost<T>(fn: (host: HostProcess) => Promise<T>): Promise<T> {
+   return withApp(async (_app, host) => fn(host));
+ }
+-async function load(host: LocalHost, path: string): Promise<Project> {
++async function load(host: HostProcess, path: string): Promise<Project> {
+   const ctx = await createApplication({ host }).host.loadProject(path, false);
+   return ctx.project;
+ }
+-async function save(host: LocalHost, path: string, project: Project): Promise<Project> {
++async function save(host: HostProcess, path: string, project: Project): Promise<Project> {
+   // This Host RPC is intentionally independent of Electron's last-opened project.
+   const ctx = await createApplication({ host }).host.saveProjectTool(path, project);
+   return ctx.project;
+ }
+ /** Prevent two CLI writers from overwriting each other; checksum catches outside changes. */
+-async function mutate(path: string, fn: (host: LocalHost, project: Project) => Promise<Project>): Promise<Result> {
++async function mutate(path: string, fn: (host: HostProcess, project: Project) => Promise<Project>): Promise<Result> {
+   const ownerFile = `${path}.dwhq-owned`;
+   const owner = await readFile(ownerFile, "utf8").catch(() => "");
+   if (!owner && process.env.DWHQ_ALLOW_EXISTING_PROJECT_EDITS !== "1")
+diff --git a/hosts/desktop/electron/hostIpc.mjs b/hosts/desktop/electron/hostIpc.mjs
+new file mode 100644
+index 0000000..75d0fe4
+--- /dev/null
++++ b/hosts/desktop/electron/hostIpc.mjs
+@@ -0,0 +1,14 @@
++/** Electron strips custom Error fields across ipcMain.handle. Preserve the
++ * existing IPC envelope; the shared HostProcess already decoded the socket reply. */
++export async function invokeHost(host, command, args) {
++  try {
++    if (!host) throw new Error("dwh-host is not running");
++    return { ok: true, result: await host.invoke(command, args) };
++  } catch (error) {
++    return {
++      ok: false,
++      message: error instanceof Error ? error.message : String(error),
++      errorDetail: error?.errorDetail ?? null,
++    };
++  }
++}
+diff --git a/hosts/desktop/electron/main.mjs b/hosts/desktop/electron/main.mjs
+index 58cb11d..158ab07 100644
+--- a/hosts/desktop/electron/main.mjs
++++ b/hosts/desktop/electron/main.mjs
+@@ -6,9 +6,9 @@ import {
+   Menu,
+   shell,
+ } from "electron";
+-import { spawn } from "node:child_process";
++import { HostProcess } from "./host-runtime.mjs";
++import { invokeHost } from "./hostIpc.mjs";
+ import fs from "node:fs";
+-import net from "node:net";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+ 
+@@ -27,19 +27,8 @@ if (process.platform === "linux") {
+   app.commandLine.appendSwitch("disable-gpu");
+ }
+ 
+-/** @type {import('node:child_process').ChildProcess | null} */
+-let hostProc = null;
+-/** @type {{ kind: "unix", path: string } | { kind: "tcp", port: number } | null} */
+-let hostEndpoint = null;
+-/** @type {import('node:net').Socket | null} */
+-let hostSock = null;
+-/** @type {Promise<import('node:net').Socket> | null} */
+-let hostConnecting = null;
+-/** @type {Buffer} */
+-let hostBuf = Buffer.alloc(0);
+-let rpcNextId = 1;
+-/** @type {Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void }>} */
+-const rpcPending = new Map();
++/** @type {HostProcess | null} */
++let host = null;
+ /** @type {BrowserWindow | null} */
+ let mainWindow = null;
+ 
+@@ -129,198 +118,30 @@ function resourceDirs() {
+   };
+ }
+ 
+-function startHost() {
+-  return new Promise((resolve, reject) => {
+-    const bin = hostBinaryPath();
+-    console.log(`[dwh] using host binary: ${bin}`);
+-    if (!fs.existsSync(bin)) {
+-      reject(
+-        new Error(
+-          `dwh-host not found at ${bin}. Run: (cd backend && cargo build -p dwh-host --release)`,
+-        ),
+-      );
+-      return;
+-    }
+-    const dirs = resourceDirs();
+-    const env = {
+-      ...process.env,
+-      DWH_EXTENSIONS_DIR: dirs.extensions,
+-      DWH_FIXTURES_DIR: dirs.fixtures,
+-    };
+-    if (process.platform !== "win32") {
+-      env.LD_LIBRARY_PATH = [
+-        dirs.libDir,
+-        process.env.LD_LIBRARY_PATH || "",
+-      ]
+-        .filter(Boolean)
+-        .join(path.delimiter);
+-    } else {
+-      env.PATH = [dirs.libDir, process.env.PATH || ""].join(path.delimiter);
+-    }
+-
+-    hostProc = spawn(bin, [], {
+-      env,
+-      cwd: dirs.libDir,
+-      stdio: ["ignore", "pipe", "pipe"],
+-    });
+-
+-    let settled = false;
+-    const failTimer = setTimeout(() => {
+-      if (!settled) {
+-        settled = true;
+-        reject(new Error("dwh-host did not become ready in time"));
+-      }
+-    }, 20000);
+-
+-    const onData = (buf) => {
+-      const text = buf.toString();
+-      process.stderr.write(text);
+-      // DWH_HOST_READY unix <path>  |  DWH_HOST_READY tcp <port>
+-      // Legacy: DWH_HOST_READY <port>
+-      const mUnix = text.match(/DWH_HOST_READY\s+unix\s+(\S+)/);
+-      const mTcp = text.match(/DWH_HOST_READY\s+tcp\s+(\d+)/);
+-      const mLegacy = text.match(/DWH_HOST_READY\s+(\d+)\b/);
+-      if (settled) return;
+-      if (mUnix) {
+-        settled = true;
+-        clearTimeout(failTimer);
+-        hostEndpoint = { kind: "unix", path: mUnix[1] };
+-        resolve(hostEndpoint);
+-      } else if (mTcp) {
+-        settled = true;
+-        clearTimeout(failTimer);
+-        hostEndpoint = { kind: "tcp", port: Number(mTcp[1]) };
+-        resolve(hostEndpoint);
+-      } else if (mLegacy) {
+-        settled = true;
+-        clearTimeout(failTimer);
+-        hostEndpoint = { kind: "tcp", port: Number(mLegacy[1]) };
+-        resolve(hostEndpoint);
+-      }
+-    };
+-    hostProc.stdout?.on("data", onData);
+-    hostProc.stderr?.on("data", (b) => process.stderr.write(b));
+-    hostProc.on("exit", (code) => {
+-      hostEndpoint = null;
+-      closeHostSock("dwh-host exited");
+-      if (!settled) {
+-        settled = true;
+-        clearTimeout(failTimer);
+-        reject(new Error(`dwh-host exited early (code ${code})`));
+-      }
+-    });
+-  });
+-}
+-
+-function closeHostSock(reason) {
+-  hostConnecting = null;
+-  if (hostSock) {
+-    try {
+-      hostSock.destroy();
+-    } catch {
+-      /* ignore */
+-    }
+-    hostSock = null;
+-  }
+-  hostBuf = Buffer.alloc(0);
+-  for (const [, p] of rpcPending) {
+-    p.reject(new Error(reason || "host socket closed"));
++async function startHost() {
++  const bin = hostBinaryPath();
++  console.log(`[dwh] using host binary: ${bin}`);
++  if (!fs.existsSync(bin)) {
++    throw new Error(`dwh-host not found at ${bin}. Run: (cd backend && cargo build -p dwh-host --release)`);
+   }
+-  rpcPending.clear();
+-}
+-
+-function onHostData(chunk) {
+-  hostBuf = Buffer.concat([hostBuf, chunk]);
+-  while (hostBuf.length >= 4) {
+-    const len = hostBuf.readUInt32LE(0);
+-    if (hostBuf.length < 4 + len) break;
+-    const body = hostBuf.subarray(4, 4 + len);
+-    hostBuf = hostBuf.subarray(4 + len);
+-    let parsed;
+-    try {
+-      parsed = JSON.parse(body.toString("utf8"));
+-    } catch (e) {
+-      console.error("[dwh] bad host frame", e);
+-      continue;
+-    }
+-    const id = parsed.id;
+-    const pending = id != null ? rpcPending.get(id) : null;
+-    if (pending) {
+-      rpcPending.delete(id);
+-      // ADR-0029: never reject() through ipcMain.handle — Electron strips custom
+-      // fields. Always resolve an envelope; renderer throws HostRpcError.
+-      if (parsed.ok) {
+-        pending.resolve({ ok: true, result: parsed.result });
+-      } else {
+-        pending.resolve({
+-          ok: false,
+-          message: parsed.error || "host error",
+-          errorDetail: parsed.error_detail ?? null,
+-        });
+-      }
+-    }
+-  }
+-}
+-
+-function connectHostSock() {
+-  if (!hostEndpoint) {
+-    return Promise.reject(new Error("dwh-host is not running"));
+-  }
+-  if (hostSock && !hostSock.destroyed) {
+-    return Promise.resolve(hostSock);
+-  }
+-  if (hostConnecting) return hostConnecting;
+-
+-  hostConnecting = new Promise((resolve, reject) => {
+-    const sock =
+-      hostEndpoint.kind === "unix"
+-        ? net.createConnection(hostEndpoint.path)
+-        : net.createConnection({ host: "127.0.0.1", port: hostEndpoint.port });
+-    sock.setNoDelay(true);
+-    sock.once("connect", () => {
+-      hostSock = sock;
+-      hostBuf = Buffer.alloc(0);
+-      hostConnecting = null;
+-      resolve(sock);
+-    });
+-    sock.on("data", onHostData);
+-    sock.once("error", (e) => {
+-      hostConnecting = null;
+-      closeHostSock(String(e));
+-      reject(e);
+-    });
+-    sock.on("close", () => {
+-      if (hostSock === sock) {
+-        hostSock = null;
+-        for (const [, p] of rpcPending) {
+-          p.reject(new Error("host socket closed"));
+-        }
+-        rpcPending.clear();
+-      }
+-    });
+-  });
+-  return hostConnecting;
+-}
+-
+-async function rpc(cmd, args) {
+-  const sock = await connectHostSock();
+-  const id = rpcNextId++;
+-  const payload = Buffer.from(
+-    JSON.stringify({ id, cmd, args: args ?? {} }),
+-    "utf8",
+-  );
+-  const header = Buffer.alloc(4);
+-  header.writeUInt32LE(payload.length, 0);
+-  return new Promise((resolve, reject) => {
+-    rpcPending.set(id, { resolve, reject });
+-    sock.write(Buffer.concat([header, payload]), (err) => {
+-      if (err) {
+-        rpcPending.delete(id);
+-        closeHostSock(String(err));
+-        reject(err);
+-      }
+-    });
++  const dirs = resourceDirs();
++  const env = {
++    ...process.env,
++    DWH_EXTENSIONS_DIR: dirs.extensions,
++    DWH_FIXTURES_DIR: dirs.fixtures,
++  };
++  const libraryPath = process.platform === "win32" ? "PATH" : "LD_LIBRARY_PATH";
++  env[libraryPath] = [dirs.libDir, process.env[libraryPath]].filter(Boolean).join(path.delimiter);
++  host = new HostProcess({
++    hostBin: bin,
++    cwd: dirs.libDir,
++    env,
++    forwardLogs: true,
++    startupTimeoutMs: 20_000,
++    // Preserve desktop's unlimited execution time unless explicitly configured.
++    timeoutMs: Number(process.env.DWHQ_HOST_TIMEOUT_MS) || 0,
+   });
++  await host.start();
+ }
+ 
+ function createWindow() {
+@@ -389,7 +210,7 @@ function mapFilters(filters) {
+   }));
+ }
+ 
+-ipcMain.handle("dwh:invoke", async (_e, cmd, args) => rpc(cmd, args));
++ipcMain.handle("dwh:invoke", (_e, cmd, args) => invokeHost(host, cmd, args));
+ 
+ ipcMain.handle("dwh:open", async (_e, opts = {}) => {
+   const properties = [];
+@@ -460,10 +281,10 @@ app.whenReady().then(async () => {
+ });
+ 
+ app.on("window-all-closed", () => {
+-  if (hostProc && !hostProc.killed) hostProc.kill();
++  host?.close();
+   if (process.platform !== "darwin") app.quit();
+ });
+ 
+ app.on("before-quit", () => {
+-  if (hostProc && !hostProc.killed) hostProc.kill();
++  host?.close();
+ });
+diff --git a/hosts/desktop/package.json b/hosts/desktop/package.json
+index 7c10161..9ba2ad1 100644
+--- a/hosts/desktop/package.json
++++ b/hosts/desktop/package.json
+@@ -14,6 +14,7 @@
+   "dependencies": {
+     "@dwhforge/application": "file:../../packages/application",
+     "@dwhforge/contracts": "file:../../packages/contracts",
++    "@dwhforge/node-adapter": "file:../../packages/node-adapter",
+     "electron": "^37.2.0",
+     "react": "^19.1.0",
+     "react-dom": "^19.1.0",
+diff --git a/package-lock.json b/package-lock.json
+index 9dac1f5..4a58fa8 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -43,6 +43,7 @@
+       "dependencies": {
+         "@dwhforge/application": "file:../../packages/application",
+         "@dwhforge/contracts": "file:../../packages/contracts",
++        "@dwhforge/node-adapter": "file:../../packages/node-adapter",
+         "@dwhforge/ui": "file:../../packages/ui",
+         "electron": "^37.2.0",
+         "react": "^19.1.0",
+diff --git a/packages/node-adapter/src/hostClient.ts b/packages/node-adapter/src/hostClient.ts
+index d82e583..5747936 100644
+--- a/packages/node-adapter/src/hostClient.ts
++++ b/packages/node-adapter/src/hostClient.ts
+@@ -1,4 +1,4 @@
+ /** Platform-independent Host RPC port shape (ADR-0055). Implemented by HostProcess. */
+ export interface HostClient {
+-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
++  invoke<T>(command: string, args?: object): Promise<T>;
+ }
+diff --git a/packages/node-adapter/src/hostProcess.test.ts b/packages/node-adapter/src/hostProcess.test.ts
+index 1f2f51d..304b4df 100644
+--- a/packages/node-adapter/src/hostProcess.test.ts
++++ b/packages/node-adapter/src/hostProcess.test.ts
+@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
+ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+-import { HostProcess } from "./hostProcess";
++import { HostProcess, HostTransportError, type HostProcessOptions } from "./hostProcess";
+ 
+ // Exercise the real process/socket boundary, without requiring a Rust build.
+ if (process.platform !== "win32") {
+@@ -14,6 +14,12 @@ if (process.env.FAKE_HOST_WAIT) { setInterval(() => {}, 1000); }
+ else {
+  const server = net.createServer(socket => {
+   let input = Buffer.alloc(0);
++  let delayed;
++  const send = reply => {
++    const body = Buffer.from(JSON.stringify(reply));
++    const header = Buffer.alloc(4); header.writeUInt32LE(body.length);
++    socket.write(Buffer.concat([header, body]));
++  };
+   socket.on('data', chunk => {
+    input = Buffer.concat([input, chunk]);
+    while (input.length >= 4 && input.length >= input.readUInt32LE(0) + 4) {
+@@ -22,22 +28,33 @@ else {
+     input = input.subarray(size + 4);
+     if (req.cmd === 'exit') process.exit(0);
+     if (req.cmd === 'wait') continue;
+-    const body = Buffer.from(JSON.stringify(req.cmd === 'invalid' ? null : { id: req.id, ok: true, result: req.args }));
+-    const header = Buffer.alloc(4); header.writeUInt32LE(body.length);
+-    socket.write(Buffer.concat([header, body]));
++    if (req.cmd === 'preview_workspace') { delayed = req.id; continue; }
++    if (req.cmd === 'cancel_running_query') {
++      send({id: req.id, ok: true, result: true});
++      send({id: delayed, ok: false, error: 'preview cancelled', error_detail: {kind: 'cancelled', message: 'preview cancelled'}});
++      continue;
++    }
++    const reply = req.cmd === 'invalid' ? null : req.cmd === 'conflict'
++      ? { id: req.id, ok: false, error: 'write refused', error_detail: {kind: 'conflict', message: 'changed'} }
++      : { id: req.id, ok: true, result: req.cmd === 'context' ? {cwd: process.cwd(), fixture: process.env.DWH_FIXTURES_DIR} : req.args };
++    send(reply);
+    }
+   });
+  });
+- server.listen(0, '127.0.0.1', () => {
+-  const line = 'DWH_HOST_READY tcp ' + server.address().port + '\\n';
+-  process.stdout.write(line.slice(0, -3));
+-  setTimeout(() => process.stdout.write(line.slice(-3)), 30);
+- });
++ const announce = () => {
++  const address = server.address();
++  const line = Buffer.from('DWH_HOST_READY ' + (typeof address === 'string' ? 'unix ' + address : 'tcp ' + address.port) + '\\n');
++  const split = process.env.FAKE_HOST_SOCKET ? line.indexOf(Buffer.from('é')) + 1 : line.length - 3;
++  process.stdout.write(line.subarray(0, split));
++  setTimeout(() => process.stdout.write(line.subarray(split)), 30);
++ };
++ if (process.env.FAKE_HOST_SOCKET) server.listen(process.env.FAKE_HOST_SOCKET, announce);
++ else server.listen(0, '127.0.0.1', announce);
+ }
+ `, { mode: 0o755 });
+   const hosts: HostProcess[] = [];
+-  function host(wait = false, timeoutMs = 2000) {
+-    const h = new HostProcess({ hostBin: bin, timeoutMs, env: { ...process.env, FAKE_HOST_WAIT: wait ? "1" : "" } });
++  function host(wait = false, timeoutMs = 2000, options: HostProcessOptions = {}) {
++    const h = new HostProcess({ hostBin: bin, timeoutMs, env: { ...process.env, FAKE_HOST_WAIT: wait ? "1" : "" }, ...options });
+     hosts.push(h);
+     return h;
+   }
+@@ -47,6 +64,16 @@ else {
+     assert.equal(normal.lifecycle, "ready");
+     assert.deepEqual(await normal.call("echo", { ok: false, data: 42 }), { ok: false, data: 42 });
+     assert.deepEqual(await Promise.all([normal.call("echo", 1), normal.call("echo", 2)]), [1, 2]);
++    await assert.rejects(normal.call("conflict", {}), (error: unknown) =>
++      error instanceof HostTransportError && error.errorDetail?.kind === "conflict");
++    assert.equal(normal.lifecycle, "ready", "domain refusal must not close transport");
++    const preview = normal.invoke("preview_workspace", {});
++    const cancelledPreview = assert.rejects(preview, (error: unknown) =>
++      error instanceof HostTransportError && error.errorDetail?.kind === "cancelled");
++    assert.equal(await normal.invoke("cancel_running_query", {}), true);
++    await cancelledPreview;
++    assert.equal(normal.lifecycle, "ready");
++    assert.deepEqual(await normal.invoke("echo", { afterCancel: true }), { afterCancel: true });
+     await assert.rejects(normal.call("exit", {}));
+     assert.equal(normal.lifecycle, "closed");
+     await assert.rejects(normal.start());
+@@ -66,6 +93,31 @@ else {
+     await assert.rejects(invalid.call("invalid", {}), /Invalid host response/);
+     assert.equal(invalid.lifecycle, "closed");
+ 
++    // Desktop uses a finite startup bound but allows long-running operations.
++    const desktop = host(false, 0, { startupTimeoutMs: 2000, cwd: dir,
++      env: { ...process.env, FAKE_HOST_WAIT: "", DWH_FIXTURES_DIR: join(dir, "fixtures") } });
++    await desktop.start();
++    assert.deepEqual(await desktop.call("context", {}), { cwd: dir, fixture: join(dir, "fixtures") });
++    const longRequest = desktop.call("wait", {});
++    const pendingState = await Promise.race([longRequest.then(() => "resolved", () => "rejected"),
++      new Promise(resolve => setTimeout(() => resolve("pending"), 50))]);
++    assert.equal(pendingState, "pending");
++    desktop.close();
++    await assert.rejects(longRequest, /Host closed/);
++
++    const unix = host(false, 2000, { env: { ...process.env, FAKE_HOST_WAIT: "", FAKE_HOST_SOCKET: join(dir, "é socket") } });
++    await unix.start();
++    assert.deepEqual(await unix.call("echo", { unix: true }), { unix: true });
++    unix.close();
++
++    const desktopStartup = host(true, 0, { startupTimeoutMs: 50 });
++    await assert.rejects(desktopStartup.start(), /readiness timeout/);
++
++    const timed = host(false, 1000);
++    await timed.start();
++    await assert.rejects(timed.call("wait", {}), /timed out/);
++    assert.equal(timed.lifecycle, "closed");
++
+     const waiting = host();
+     await waiting.start();
+     const pending = waiting.call("wait", {});
+diff --git a/packages/node-adapter/src/hostProcess.ts b/packages/node-adapter/src/hostProcess.ts
+index 8ea51b2..517e947 100644
+--- a/packages/node-adapter/src/hostProcess.ts
++++ b/packages/node-adapter/src/hostProcess.ts
+@@ -25,8 +25,14 @@ import type { HostError } from "@dwhforge/contracts";
+ export type HostProcessOptions = {
+   /** Absolute path to dwh-host. Defaults to DWHQ_HOST_BIN or discoverable target/release. */
+   hostBin?: string;
+-  /** Request/readiness timeout in ms. Defaults to DWHQ_HOST_TIMEOUT_MS or 120_000. */
++  /** Request timeout in ms; 0 disables it. Defaults to DWHQ_HOST_TIMEOUT_MS or 120_000. */
+   timeoutMs?: number;
++  /** Readiness/connect timeout, independent of long-running RPCs. */
++  startupTimeoutMs?: number;
++  /** Native library / resource working directory. */
++  cwd?: string;
++  /** Forward Host diagnostics to stderr (never pollute CLI JSON stdout). */
++  forwardLogs?: boolean;
+   /** Optional working directory hint for discovery (pack root, not source tree). */
+   searchFrom?: string;
+   env?: NodeJS.ProcessEnv;
+@@ -106,6 +112,10 @@ export class HostProcess {
+     return this.options.timeoutMs ?? (Number(process.env.DWHQ_HOST_TIMEOUT_MS) || DEFAULT_TIMEOUT);
+   }
+ 
++  private get startupTimeoutMs(): number {
++    return this.options.startupTimeoutMs ?? (this.timeoutMs || DEFAULT_TIMEOUT);
++  }
++
+   constructor(options: HostProcessOptions = {}) {
+     this.options = options;
+   }
+@@ -137,9 +147,16 @@ export class HostProcess {
+     const child = spawn(binary, [], {
+       stdio: ["pipe", "pipe", "pipe"],
+       env: this.options.env ?? process.env,
++      cwd: this.options.cwd,
+     });
+     this.child = child;
+-    child.stderr.resume();
++    if (this.options.forwardLogs) {
++      child.stdout.on("data", chunk => process.stderr.write(chunk));
++      child.stderr.on("data", chunk => process.stderr.write(chunk));
++    } else {
++      child.stderr.resume();
++    }
++    child.stdout.setEncoding("utf8");
+     child.on("error", error => this.terminate(error));
+     child.on("exit", code => this.terminate(new HostTransportError(`dwh-host exited (code ${code})`)));
+     const signal = this.shutdown.signal;
+@@ -151,8 +168,8 @@ export class HostProcess {
+         signal.removeEventListener("abort", abort);
+       };
+       const abort = () => { cleanup(); fail(signal.reason); };
+-      const data = (chunk: Buffer) => {
+-        ready += chunk.toString("utf8");
++      const data = (chunk: string) => {
++        ready += chunk;
+         // A chunk boundary is not a complete readiness line.
+         const match = ready.match(/DWH_HOST_READY[ \t]+(unix|tcp)[ \t]+([^\r\n]+)\r?\n/);
+         if (!match) {
+@@ -162,7 +179,7 @@ export class HostProcess {
+         cleanup();
+         ok(match[1] === "unix" ? { path: match[2] } : { port: Number(match[2]) });
+       };
+-      const timer = setTimeout(() => this.terminate(new HostTransportError("dwh-host readiness timeout")), this.timeoutMs);
++      const timer = setTimeout(() => this.terminate(new HostTransportError("dwh-host readiness timeout")), this.startupTimeoutMs);
+       signal.addEventListener("abort", abort, { once: true });
+       child.stdout.on("data", data);
+     });
+@@ -170,10 +187,11 @@ export class HostProcess {
+     child.stdout.resume();
+     const socket = address.path ? connect(address.path) : connect({ host: "127.0.0.1", port: address.port! });
+     this.socket = socket;
++    socket.setNoDelay(true);
+     socket.on("data", (chunk: Buffer) => this.onData(chunk));
+     socket.on("error", error => this.terminate(error));
+     socket.on("close", () => this.terminate(new HostTransportError("dwh-host socket closed")));
+-    await once(socket, "connect", { signal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) });
++    await once(socket, "connect", { signal: AbortSignal.any([signal, AbortSignal.timeout(this.startupTimeoutMs)]) });
+   }
+ 
+   private terminate(error: Error): void {
+@@ -234,9 +252,9 @@ export class HostProcess {
+     frame.writeUInt32LE(encoded.length, 0);
+     encoded.copy(frame, 4);
+     return new Promise<T>((resolve, reject) => {
+-      const timer = setTimeout(() => {
++      const timer = this.timeoutMs > 0 ? setTimeout(() => {
+         this.terminate(new HostTransportError(`${cmd} timed out`));
+-      }, this.timeoutMs);
++      }, this.timeoutMs) : undefined;
+       this.waiting.set(id, {
+         resolve: (value) => {
+           clearTimeout(timer);
+@@ -255,7 +273,7 @@ export class HostProcess {
+   }
+ 
+   /** HostClient-compatible invoke. */
+-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
++  invoke<T>(command: string, args?: object): Promise<T> {
+     return this.call<T>(command, args ?? {});
+   }
+ 
+@@ -264,6 +282,3 @@ export class HostProcess {
+     this.terminate(new HostTransportError("Host closed"));
+   }
+ }
+-
+-/** @deprecated Use HostProcess — retained name for CLI migration shims. */
+-export { HostProcess as LocalHost };
+diff --git a/packages/node-adapter/src/index.ts b/packages/node-adapter/src/index.ts
+index 56ad776..71a0f73 100644
+--- a/packages/node-adapter/src/index.ts
++++ b/packages/node-adapter/src/index.ts
+@@ -1,7 +1,6 @@
+ export type { HostClient } from "./hostClient";
+ export {
+   HostProcess,
+-  LocalHost,
+   HostTransportError,
+   type HostProcessOptions,
+ } from "./hostProcess";

@@ -5,6 +5,7 @@
  *   npm run capture:website
  *   npm run capture:website -- --only join-lens
  */
+import "./build-desktop-host-runtime.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,7 +51,7 @@ if (
 } else {
   console.log("building UI (dist/desktop/) with DWH_CAPTURE=1…");
   run("npm", ["run", "build"], {
-    cwd: frontendRoot,
+    cwd: repoRoot,
     env: {
       ...process.env,
       DWH_ELECTRON_BUILD: "1",

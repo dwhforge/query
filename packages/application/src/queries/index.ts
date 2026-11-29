@@ -17,5 +17,5 @@ export {
 } from "./operations";
 export { directUpstreamQueryIds, extractQueryPlaceholders } from "./graphDeps";
 export { QUALITY_JOIN } from "./qualityIds";
-export { resolveQueryDestination, type QueryDestination, type OpenQueryOptions } from "./navigation";
+export { resolveQueryDestination, type QueryDestination, type OpenQueryOptions } from "./queryNavigation";
 export { pairsToOn, type JoinKeyPair } from "./joinKeys";

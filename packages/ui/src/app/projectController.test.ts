@@ -11,8 +11,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
-const matchingDraft = () => emptyMatchingSession({ id: "s", title: "Draft", entry: "mapping",
-  scope: "selected", instructionText: "", plan: null, hasUnsavedDecisions: true, chatCollapsed: true });
+const matchingDraft = () => ({ ...emptyMatchingSession({ id: "s", title: "Draft", entry: "mapping",
+  scope: "selected", instructionText: "", plan: null, chatCollapsed: true }), decisions: [{ mapKey: ["A"], kind: "defer" as const, candidateId: null, proposalId: "dirty", expectedSemanticRevision: 1 }] });
 
 function harness() {
   let project: Project = emptyProject("work");

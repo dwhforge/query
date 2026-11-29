@@ -1,6 +1,6 @@
 /** Pure, explicit Query edits (ADR-0032). No UI or execution ownership. */
 import { pairsToOn, type JoinKeyPair } from "./joinKeys";
-import { directUpstreamQueryIds, extractQueryPlaceholders } from "./graphDeps";
+import { directUpstreamQueryIds, downstreamQueryIds, extractQueryPlaceholders } from "./graphDeps";
 import { QUALITY_JOIN } from "./qualityIds";
 import {
   isExternalTarget, localTargetId, newQueryId, syncSourcesFromQueries, targetKey,
@@ -61,22 +61,15 @@ export function isQueryRoot(step: TransformationStep): boolean {
 /** Durable owners must be rebound explicitly, never deleted as collateral. */
 function protectedInputOwner(project: Project, queryId: string): string | null {
   const workspace = project.workspace;
-  const byId = new Map(workspace.queries.map(q => [q.id, q]));
-  function needs(id: string, seen = new Set<string>()): boolean {
-    if (id === queryId) return true;
-    if (seen.has(id)) return false;
-    seen.add(id);
-    const query = byId.get(id);
-    return !!query && directUpstreamQueryIds(query, workspace.key_maps).some(dep => needs(dep, seen));
-  }
+  const affected = downstreamQueryIds(workspace, queryId);
   for (const map of workspace.key_maps ?? []) {
-    if (map.storage?.kind === "query" && needs(map.storage.query_id.trim())) {
+    if (map.storage?.kind === "query" && affected.has(map.storage.query_id.trim())) {
       return `Mapping "${map.name}" needs this Query. Rebind or remove the Mapping first.`;
     }
   }
   for (const check of project.mapping_checks ?? []) {
     const host = check.projection.kind === "attrs" ? check.projection.host_query_id : QUALITY_JOIN;
-    if ([...check.input_refs, host].some(id => needs(id))) {
+    if ([...check.input_refs, host].some(id => affected.has(id))) {
       return `Mapping Check "${check.name}" needs this Query. Rebind or remove the check first.`;
     }
   }
@@ -120,6 +113,19 @@ export type QueryRemovalConsequence = {
   operation: "Join" | "Append"; action: "remove_step" | "remove_input";
 };
 
+/** Shared removal rule for inspection and mutation. Query deletion only scrubs Join/Append. */
+function withoutInput(step: TransformationStep, key: string, kind?: "join" | "from" | "append"): TransformationStep | null {
+  if ((!kind || kind === "join") && step.type === "Join" && targetKey(step.payload.right_query_id) === key) return null;
+  if (kind === "from" && step.type === "FromQuery" && targetKey(step.payload.query_id) === key) return null;
+  if ((!kind || kind === "append") && step.type === "Append") {
+    const ids = step.payload.other_query_ids.filter(id => targetKey(id) !== key);
+    if (ids.length !== step.payload.other_query_ids.length) {
+      return ids.length ? { ...step, payload: { ...step.payload, other_query_ids: ids } } : null;
+    }
+  }
+  return step;
+}
+
 /** Deletion confirmation covers the graph, not just the deleted definition. */
 function removalRevision(project: Project, queryId: string): string {
   return JSON.stringify([project.id, project.project_uid, queryId, project.workspace.queries,
@@ -136,15 +142,10 @@ export function prepareRemoveQuery(project: Project, input: { queryId: string })
   for (const query of project.workspace.queries) {
     if (query.id === input.queryId) continue;
     query.steps.forEach((step, stepIndex) => {
-      if (step.type === "Join" && localTargetId(step.payload.right_query_id) === input.queryId) {
-        consequences.push({ queryId: query.id, queryName: query.name, stepIndex,
-          operation: "Join", action: "remove_step" });
-      } else if (step.type === "Append" &&
-        step.payload.other_query_ids.some(id => localTargetId(id) === input.queryId)) {
-        consequences.push({ queryId: query.id, queryName: query.name, stepIndex,
-          operation: "Append", action: step.payload.other_query_ids.every(id => localTargetId(id) === input.queryId)
-            ? "remove_step" : "remove_input" });
-      }
+      if (step.type !== "Join" && step.type !== "Append") return;
+      const next = withoutInput(step, input.queryId);
+      if (next !== step) consequences.push({ queryId: query.id, queryName: query.name, stepIndex,
+        operation: step.type, action: next === null ? "remove_step" : "remove_input" });
     });
   }
   return { ok: true, queryName: project.workspace.queries.find(q => q.id === input.queryId)?.name ?? input.queryId,
@@ -180,17 +181,7 @@ export function removeQuery(project: Project, input: {
     return failure(project, "stale_query", "Query graph changed since deletion was prepared. Review the consequences and retry.");
   }
   const queries = project.workspace.queries.filter(q => q.id !== input.queryId).map(q => {
-    const steps = q.steps.flatMap((step): TransformationStep[] => {
-      if (step.type === "Join" && localTargetId(step.payload.right_query_id) === input.queryId) return [];
-      if (step.type === "Append") {
-        const ids = step.payload.other_query_ids.filter(id => localTargetId(id) !== input.queryId);
-        if (!ids.length) return [];
-        if (ids.length !== step.payload.other_query_ids.length) {
-          return [{ type: "Append", payload: { other_query_ids: ids } }];
-        }
-      }
-      return [step];
-    });
+    const steps = q.steps.map(step => withoutInput(step, input.queryId)).filter((step): step is TransformationStep => step !== null);
     return steps.length === q.steps.length && steps.every((s, i) => s === q.steps[i])
       ? q : { ...q, steps };
   });
@@ -223,18 +214,9 @@ export function removeEdge(project: Project, input: {
       return failure(project, "invalid_step_index", "Edge step no longer exists.");
     }
     const otherKey = targetKey(input.other);
-    const steps = query.steps.flatMap((step, index): TransformationStep[] => {
-      if (input.stepIndex !== undefined && index !== input.stepIndex) return [step];
-      if (input.kind === "join" && step.type === "Join" && targetKey(step.payload.right_query_id) === otherKey) return [];
-      if (input.kind === "from" && step.type === "FromQuery" && targetKey(step.payload.query_id) === otherKey) return [];
-      if (input.kind === "append" && step.type === "Append") {
-        const ids = step.payload.other_query_ids.filter(id => targetKey(id) !== otherKey);
-        if (ids.length !== step.payload.other_query_ids.length) {
-          return ids.length ? [{ type: "Append", payload: { other_query_ids: ids } }] : [];
-        }
-      }
-      return [step];
-    });
+    const steps = query.steps.map((step, index) =>
+      input.stepIndex !== undefined && index !== input.stepIndex ? step : withoutInput(step, otherKey, input.kind)
+    ).filter((step): step is TransformationStep => step !== null);
     if (steps.length === query.steps.length && steps.every((s, i) => s === query.steps[i])) return success(project);
     if (input.kind === "from" && steps.length && !isQueryRoot(steps[0]!)) {
       return failure(project, "root_required", "Cannot remove FromQuery while later steps remain — delete those steps first.");

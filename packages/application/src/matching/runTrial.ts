@@ -1,6 +1,5 @@
 /** Apply plan → fixture or host retrieval proposals (ADR-0044). */
 import type { MatchingRetrieveResult } from "./hostTypes";
-import { MATCHING_CAPS } from "../lib/matchingCaps";
 import {
   FIXTURE_PLAN,
   fixtureCandidatesForPlan,
@@ -10,15 +9,9 @@ import type {
   MatchingCandidateView,
   MatchingPlanDraft,
   MatchingProposalView,
-  MatchingRunMetrics,
   MatchingTabSession,
 } from "./types";
 import { mapKeyToken } from "./types";
-
-/** @deprecated MatchingPlanDraft is already MatchingPlan — pass the plan directly. */
-export function planToWire(plan: MatchingPlanDraft): MatchingPlanDraft {
-  return plan;
-}
 
 function mapHostProposal(
   p: MatchingRetrieveResult["proposals"][number],
@@ -123,31 +116,12 @@ export function loadFixtureTrial(session: MatchingTabSession): MatchingTabSessio
     plan.outputs.length > 1
       ? proposals
       : proposals.filter((p) => p.proposalId !== "prop:multi-out");
-  const metrics: MatchingRunMetrics = {
-    mode: "trial",
-    keysRequested: filtered.length,
-    keysProcessed: filtered.length,
-    keysUnprocessed: 0,
-    candidatesScored: fixtureCandidatesForPlan(plan).length * filtered.length,
-    llmCalls: 0,
-    llmRetries: 0,
-    durationMs: 0,
-    stopReason: "complete",
-    caps: {
-      keyCap: MATCHING_CAPS.trialUniqueKeys,
-      shortlistPerKey: MATCHING_CAPS.retrievalShortlistPerKey,
-      llmPerKey: MATCHING_CAPS.llmCandidatesPerKey,
-      maxLlmCalls: MATCHING_CAPS.maxLlmCallsPerRun,
-      localUniverse: MATCHING_CAPS.localTargetUniverseRows,
-    },
-  };
   return {
     ...session,
     plan,
     candidates: fixtureCandidatesForPlan(plan),
     proposals: filtered,
     decisions: [],
-    runMetrics: metrics,
     selectedProposalId: filtered[0]?.proposalId ?? null,
     pageIndex: 0,
     reviewFilter: "needs_decision",
@@ -175,31 +149,12 @@ export function installMatchingRetrieval(
   out: MatchingRetrieveResult,
   enrichment?: TrialEnrichment,
 ): MatchingTabSession {
-  const metrics: MatchingRunMetrics = {
-    mode: "trial",
-    keysRequested: out.metrics.keysRequested,
-    keysProcessed: out.metrics.keysProcessed,
-    keysUnprocessed: out.metrics.keysUnprocessed,
-    candidatesScored: out.metrics.candidatesScored,
-    llmCalls: out.metrics.llmCalls,
-    llmRetries: out.metrics.llmRetries,
-    durationMs: out.metrics.durationMs,
-    stopReason: (out.metrics.stopReason as MatchingRunMetrics["stopReason"]) ?? "complete",
-    caps: {
-      keyCap: out.metrics.keyCap,
-      shortlistPerKey: out.metrics.shortlistPerKey,
-      llmPerKey: out.metrics.llmPerKey,
-      maxLlmCalls: out.metrics.maxLlmCalls,
-      localUniverse: out.metrics.localUniverse,
-    },
-  };
   const proposals = out.proposals.map(mapHostProposal).map((p) => applyProposalEnrichment(p, enrichment));
   return {
     ...session,
     candidates: out.candidates.map((c) => mapHostCandidate(c, enrichment)),
     proposals,
     decisions: [],
-    runMetrics: metrics,
     selectedProposalId: proposals[0]?.proposalId ?? null,
     pageIndex: 0,
     reviewFilter: "needs_decision",

@@ -9,7 +9,7 @@ const baseline: MappingProjection = { complete: true, coverage: "project definit
   { fromParts: [" a|b ", null], outputValues: ["right", ""] },
   { fromParts: ["saved-only", "DE"], outputValues: ["right", ""] },
 ] };
-let session = emptyMatchingSession({ id: "reverse", title: "reverse", entry: "query", scope: "full", instructionText: "", plan: null, hasUnsavedDecisions: false, chatCollapsed: true });
+let session = emptyMatchingSession({ id: "reverse", title: "reverse", entry: "query", scope: "full", instructionText: "", plan: null, chatCollapsed: true });
 session.candidates = ["independent-A", "independent-B"].map(id => ({ candidateId: id, targetId: id, outputValues: ["right", ""], fields: {}, evidenceRevision: 1 }));
 session.proposals = Array.from({ length: 10000 }, (_, i) => ({ proposalId: `p${i}`, mapKey: i ? [`source${i}`, "DE"] : [" a|b ", null],
   sourceValues: {}, affectedSourceRows: 3, proposedCandidateId: "independent-A", alternativeCandidateIds: ["independent-A", "independent-A"],

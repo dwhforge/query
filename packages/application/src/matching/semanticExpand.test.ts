@@ -57,7 +57,7 @@ import {
       scope: "cohort",
       instructionText: "",
       plan: FIXTURE_PLAN,
-      hasUnsavedDecisions: false,
+
       chatCollapsed: true,
     }),
     candidates: FIXTURE_CANDIDATES,
@@ -107,7 +107,7 @@ import {
       scope: "cohort",
       instructionText: "",
       plan: FIXTURE_PLAN,
-      hasUnsavedDecisions: false,
+
       chatCollapsed: true,
     }),
     candidates: FIXTURE_CANDIDATES,

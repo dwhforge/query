@@ -98,7 +98,7 @@ async function dispose(session: Session, dir: string) {
   await session.app.evaluate(() => { (globalThis as any).__release?.(); }).catch(() => {});
   await session.page.evaluate(() => { (window as any).__dwhE2ePatchProject((p: any) => p);
     for (const s of (window as any).__dwhE2eGetMatchingSessions())
-      (window as any).__dwhE2eOpenMatchingSession({ ...s, hasUnsavedDecisions: false });
+      (window as any).__dwhE2eOpenMatchingSession({ ...s, decisions: [] });
   }).catch(() => {});
   await session.page.waitForTimeout(50).catch(() => {});
   await closeIsolatedSession(session); fs.rmSync(dir, { recursive: true, force: true });

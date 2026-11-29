@@ -65,7 +65,7 @@ export class ProjectController {
 
   hasUnsavedEditorDrafts() {
     const { mappings, matching } = this.ports.drafts();
-    return matching.some((t) => t.hasUnsavedDecisions) ||
+    return matching.some((t) => (t.decisions.length > 0)) ||
       mappings.some((t) => t.localDraft || dirtyDeltaHasChanges(t.dirtyDelta ?? null));
   }
 

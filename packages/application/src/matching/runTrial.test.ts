@@ -5,7 +5,7 @@ import { emptyMatchingSession } from "./types";
 
 const session = emptyMatchingSession({
   id: "live", title: "Live", entry: "mapping", targetMapId: "user_map", scope: "selected",
-  instructionText: "", hasUnsavedDecisions: true, chatCollapsed: false,
+  instructionText: "", chatCollapsed: false,
   plan: { sourceRef: "user_source", targetRef: "user_target", mapKeyFields: ["key"],
     targetIdentityFields: ["id"], outputs: ["id"], comparisons: [], normalization: ["trim"],
     ambiguity: "leave_for_manual", scope: "selected", semanticRevision: 7, uiRevision: 0 },

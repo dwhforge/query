@@ -18,7 +18,7 @@ function example(width: number) {
       { right_index: 1, score: .2, field_scores: left.map(() => .2) },
     ] }], right_universe: [{ parts: to, occurrences: 3 }, { parts: left.map(() => "competitor"), occurrences: 2 }] };
   const seed = emptyMatchingSession({ id: "test", title: "Basic", entry: "lens", scope: "cohort", instructionText: "review",
-    hasUnsavedDecisions: false, chatCollapsed: false,
+    chatCollapsed: false,
     joinBinding: { projectIdentity: "project:0", contextFingerprint: "local-only", hostQueryId: "host", joinStepIndex: 1,
       leftOn: left, rightOn: right, rightQueryId: "target" },
     plan: buildLensMatchingPlan({ leftOn: left, rightOn: right, sourceRef: "host", targetRef: "target", targetColumns: ["target_id", ...right], scope: "cohort" }) });
@@ -30,7 +30,7 @@ for (const width of [1, 2, 3, 4, 5, 8]) {
   assert.deepEqual(session.plan?.outputs, report.right_on);
   assert.deepEqual(session.plan?.targetIdentityFields, ["target_id"]);
   assert.equal(session.decisions.length, 0, "retrieval never confirms");
-  assert.equal(session.hasUnsavedDecisions, false);
+  assert.equal((session.decisions.length > 0), false);
   assert.strictEqual(deriveMatchingReview(session).proposals, session.proposals, "presentation-only review retains sparse index dependencies");
   assert.deepEqual(session.proposals[0].mapKey, from);
   assert.deepEqual(session.candidates[0].outputValues, to);
@@ -143,7 +143,7 @@ console.log("Basic shared Matching model: nullable exact identity, arities 1–5
   assert.equal(ack.joinBinding?.joinStepIndex, 2);
   assert.equal(ack.joinBinding?.contextFingerprint, "committed");
   assert.equal(ack.commitLifecycle?.status, "acknowledged");
-  assert.equal(ack.hasUnsavedDecisions, false);
+  assert.equal((ack.decisions.length > 0), false);
   assert.deepEqual(ack.decisions, []); assert.deepEqual(ack.proposals, []); assert.deepEqual(ack.candidates, []);
   assert.equal(ack.basicRun, undefined, "acknowledgement does not auto-retrieve");
   for (const bad of [ { ...receipt, matchingSessionId: "foreign" }, { ...receipt, matchingRunId: "old" },

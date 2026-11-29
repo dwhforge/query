@@ -1,5 +1,5 @@
 import type { Project, QueryDef, TransformationStep, Workspace } from "../models/pipeline";
-import { stepUpstreamQueryIds } from "./graphDeps";
+import { stepUpstreamQueryIds, walkUpstreamQueries } from "./graphDeps";
 
 /** Renderer-only selection, never a project document or an execution scheduler. */
 export type QueryContext = {
@@ -35,26 +35,14 @@ import type { JoinNavigationTarget } from "../matching/navigationTypes";
 function joinInputRevision(workspace: Workspace, host: QueryDef, index: number): string | null {
   const step = host.steps[index];
   if (step?.type !== "Join") return null;
-  const byId = new Map(workspace.queries.map(q => [q.id, q]));
-  // Include transitive query inputs and all JOIN semantics, not just key names.
-  // Exclude map bodies: acknowledged map edits should still allow result inspection.
-  const definitions: [string, TransformationStep[]][] = [];
-  const seen = new Set<string>([host.id]);
-  function visit(steps: TransformationStep[]): boolean {
-    for (const s of steps) {
-      for (const id of stepUpstreamQueryIds(s)) {
-        if (seen.has(id)) continue;
-        const q = byId.get(id);
-        if (!q) return false;
-        seen.add(id);
-        definitions.push([id, q.steps]);
-        if (!visit(q.steps)) return false;
-      }
-    }
-    return true;
-  }
+  // Exclude map bodies: acknowledged map edits still allow result inspection.
   const steps = host.steps.slice(0, index + 1);
-  return visit(steps) ? JSON.stringify([steps, definitions]) : null;
+  const definitions: [string, TransformationStep[]][] = [];
+  for (const { id, query } of walkUpstreamQueries(workspace, steps.flatMap(s => stepUpstreamQueryIds(s)), false, [host.id])) {
+    if (!query) return null;
+    definitions.push([id, query.steps]);
+  }
+  return JSON.stringify([steps, definitions]);
 }
 
 export function captureJoinTarget(project: Project, hostQueryId: string, joinStepIndex: number): JoinNavigationTarget | null {

@@ -1068,14 +1068,9 @@ export function keyMapEntrySnapshotKey(entry: KeyMapEntry): string {
   });
 }
 
-/**
- * Mapping definition for dependency basis (ADR-0038 nested Apply).
- * - seed: schema + entry content (affects upstream Apply computation)
- * - query/source/ref: schema/binding only — not warehouse content
- */
-export function keyMapDefinitionFingerprint(map: KeyMapDef): string {
-  const kind = map.storage?.kind ?? "seed";
-  const schema = {
+/** Canonical schema/binding identity shared by local revision readers. */
+export function keyMapSchema(map: KeyMapDef) {
+  return {
     from_columns: fromColumnsEff(map),
     output_columns: outputColumnsEff(map),
     editable_columns: map.editable_columns ?? [],
@@ -1084,7 +1079,16 @@ export function keyMapDefinitionFingerprint(map: KeyMapDef): string {
     valid_to_column: map.valid_to_column ?? null,
     storage: map.storage ?? { kind: "seed" },
   };
-  if (kind !== "seed") {
+}
+
+/**
+ * Mapping definition for dependency basis (ADR-0038 nested Apply).
+ * - seed: schema + entry content (affects upstream Apply computation)
+ * - query/source/ref: schema/binding only — not warehouse content
+ */
+export function keyMapDefinitionFingerprint(map: KeyMapDef): string {
+  const schema = keyMapSchema(map);
+  if (schema.storage.kind !== "seed") {
     return JSON.stringify({ schema });
   }
   const rows = (map.entries ?? []).map(keyMapEntrySnapshotKey).sort();

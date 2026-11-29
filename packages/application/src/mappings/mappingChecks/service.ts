@@ -1030,14 +1030,12 @@ export function stageFrozenRemapChanges(
   fromValues: string[],
   toValues: string[],
 ): FrozenRemapPreview {
-  const staged = [...prev.changes];
+  const staged = new Map(prev.changes.map(c => [c.from, c]));
   for (let i = 0; i < fromValues.length; i++) {
     const from = fromValues[i]?.trim();
     const to = toValues[i]?.trim();
     if (!from || to == null || to === "") continue;
-    const idx = staged.findIndex((c) => c.from === from);
-    if (idx >= 0) staged[idx] = { from, to };
-    else staged.push({ from, to });
+    staged.set(from, { from, to });
   }
-  return { ...prev, changes: staged };
+  return { ...prev, changes: [...staged.values()] };
 }

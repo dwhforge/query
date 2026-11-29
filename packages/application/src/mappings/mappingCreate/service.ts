@@ -29,7 +29,7 @@ import type {
 } from "./types";
 import { fingerprintSteps, schemaDigest } from "./types";
 
-import { basisQueryFingerprints, directUpstreamQueryIds, stepUpstreamQueryIds } from "../../queries/graphDeps";
+import { basisQueryFingerprints, stepUpstreamQueryIds } from "../../queries/graphDeps";
 
 /** Local workspace queries only (no xref:…). */
 export function listLocalQueries(workspace: Workspace): QueryDef[] {

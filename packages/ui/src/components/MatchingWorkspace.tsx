@@ -454,7 +454,7 @@ export function MatchingWorkspace({
         : isBasic ? "Full input scope · bounded unmatched keys" : "all rows";
 
   function patchPlan(patch: Partial<MatchingPlanDraft>, semantic: boolean) {
-    if (semantic && session.hasUnsavedDecisions && !window.confirm(
+    if (semantic && (session.decisions.length > 0) && !window.confirm(
       "Changing the matching plan clears current suggestions and draft decisions. Continue?",
     )) return;
     const base = session.plan ?? plan;
@@ -700,20 +700,11 @@ export function MatchingWorkspace({
           // run_missing / Basic-without-cache: keep known candidates only; never fabricate.
         }
       }
-      let working = applyAllowlistToProposals(
+      const working = applyAllowlistToProposals(
         session,
         expanded.allowlistByProposal,
         registeredViews,
       );
-      if (expanded.llmCalls && working.runMetrics) {
-        working = {
-          ...working,
-          runMetrics: {
-            ...working.runMetrics,
-            llmCalls: working.runMetrics.llmCalls + expanded.llmCalls,
-          },
-        };
-      }
       onChange(working);
 
       if (expanded.cancelled || ac.signal.aborted) {
@@ -1138,7 +1129,7 @@ export function MatchingWorkspace({
                 <span>JOIN codes identify Mapping keys; descriptive fields can rank the actual entities.</span>
                 <button type="button" data-testid="matching-use-entity-attributes"
                   className="rounded border border-teal-700 px-2 py-1 text-teal-200 disabled:opacity-40"
-                  disabled={busy || !!session.commitLifecycle || session.hasUnsavedDecisions}
+                  disabled={busy || !!session.commitLifecycle || (session.decisions.length > 0)}
                   onClick={() => patchPlan({ comparisons: [{ ...attributeSuggestion }] }, true)}>
                   Compare {attributeSuggestion.sourceField} ↔ {attributeSuggestion.targetField} (Advanced)
                 </button>
@@ -1148,7 +1139,7 @@ export function MatchingWorkspace({
               <button
                 type="button"
                 data-testid="matching-apply-plan"
-                disabled={(isDemo && blockers.length > 0) || busy || !!session.commitLifecycle || (isBasic && session.hasUnsavedDecisions)
+                disabled={(isDemo && blockers.length > 0) || busy || !!session.commitLifecycle || (isBasic && (session.decisions.length > 0))
                   || (isBasic && !planRunsBasic && !planRunsAdvanced)}
                 title={isBasic && !planRunsBasic && !planRunsAdvanced
                   ? "The plan no longer matches the original ordered JOIN keys → outputs. Restore that shape, then Find matches."
@@ -1316,7 +1307,7 @@ export function MatchingWorkspace({
                 onChecked={setSelectedIds}
                 onChange={changeReview}
                 onCommit={() => void onCommit()}
-                commitBlocked={busy || !!session.commitLifecycle || !!originRefusal || !session.hasUnsavedDecisions}
+                commitBlocked={busy || !!session.commitLifecycle || !!originRefusal || session.decisions.length === 0}
                 commitReason={originRefusal}
                 previous={pinnedEvaluation}
                 onPin={setPinnedEvaluation}
@@ -1462,7 +1453,7 @@ export function MatchingWorkspace({
                     <button
                       type="button"
                       data-testid="matching-save"
-                      disabled={busy || !!session.commitLifecycle || !!originRefusal || !session.hasUnsavedDecisions}
+                      disabled={busy || !!session.commitLifecycle || !!originRefusal || session.decisions.length === 0}
                       title={originRefusal ?? undefined}
                       onClick={() => void onCommit()}
                       className="ml-auto rounded border border-amber-600/70 bg-amber-500/15 px-3 py-1 text-[12px] font-medium text-amber-50 disabled:opacity-40"

@@ -9,10 +9,10 @@ test.afterEach(async () => {
   if (session?.page && !session.page.isClosed()) {
     await session.page.evaluate(() => {
       const w = window as any;
-      for (const s of w.__dwhE2eGetMatchingSessions()) w.__dwhE2eOpenMatchingSession({ ...s, hasUnsavedDecisions: false });
+      for (const s of w.__dwhE2eGetMatchingSessions()) w.__dwhE2eOpenMatchingSession({ ...s, decisions: [] });
     });
     await expect.poll(() => session.page.evaluate(() =>
-      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => s.hasUnsavedDecisions))).toBe(false);
+      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => (s.decisions.length > 0)))).toBe(false);
   }
   await closeIsolatedSession(session);
 });
@@ -43,7 +43,7 @@ test("Matching returns to its original JOIN after selecting another Query, retai
   expect(matching.lensCtx.hostQueryId).toBe("dirty_recon");
   expect(matching.lensCtx.navigationTarget).toBeTruthy();
   await page.evaluate((s: any) => (window as any).__dwhE2eOpenMatchingSession({ ...s,
-    instructionText: "Retained original Join draft", hasUnsavedDecisions: true }), matching);
+    instructionText: "Retained original Join draft", decisions: [{ mapKey: ["draft"], kind: "defer", candidateId: null, proposalId: "draft", expectedSemanticRevision: s.plan?.semanticRevision ?? 0 }] }), matching);
   await page.getByRole("tab", { name: "Pipeline canvas", exact: true }).click();
   await page.getByRole("button", { name: "Inspect mapped example", exact: true }).click();
   await expect(page.getByRole("heading", { name: "sales_mapped", exact: true })).toBeVisible();
@@ -55,7 +55,7 @@ test("Matching returns to its original JOIN after selecting another Query, retai
   expect(after).toEqual(before);
   const retained = await page.evaluate(() => (window as any).__dwhE2eGetMatchingSessions()[0]);
   expect(retained.instructionText).toBe("Retained original Join draft");
-  expect(retained.hasUnsavedDecisions).toBe(true);
+  expect((retained.decisions.length > 0)).toBe(true);
 });
 
 for (const change of ["missing", "replaced"] as const) {

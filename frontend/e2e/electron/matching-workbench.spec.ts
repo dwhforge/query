@@ -142,7 +142,7 @@ test("existing vendor Help Lab: sequential review, unified reverse evidence, rea
     expect(canonicalRows((await execute(page)).rows)).toEqual(canonicalRows(after.rows));
     expect(await sessions(page)).toEqual([]);
   } finally {
-    await app.page.evaluate(() => { const w = window as any; for (const s of w.__dwhE2eGetMatchingSessions()) w.__dwhE2eOpenMatchingSession({ ...s, hasUnsavedDecisions: false }); }).catch(() => {});
+    await app.page.evaluate(() => { const w = window as any; for (const s of w.__dwhE2eGetMatchingSessions()) w.__dwhE2eOpenMatchingSession({ ...s, decisions: [] }); }).catch(() => {});
     await closeIsolatedSession(app); fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -159,7 +159,9 @@ export class JoinDiagnosticsController {
     if (!busy) {
       if (!this.state.lensBusy || lease !== this.generation.gen) return;
       this.stopPolling(); nextRequestGen(this.generation);
-      this.publish({ lensBusy: false, progress: null });
+      // Bumping generation orphans in-flight run()/finally — clear busy flags here
+      // so "Finding gaps…" cannot stick after Load sides completes.
+      this.publish({ lensBusy: false, prepareLoading: false, diagnosticsLoading: false, progress: null });
       void this.refreshStatus();
       return;
     }

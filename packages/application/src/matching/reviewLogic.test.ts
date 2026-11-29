@@ -17,7 +17,7 @@ function session() {
     scope: "cohort",
     instructionText: "",
     plan: FIXTURE_PLAN,
-    hasUnsavedDecisions: false,
+
     chatCollapsed: true,
   });
 }
@@ -81,7 +81,7 @@ function session() {
     after.proposals.find((p) => p.proposalId === "prop:a1-eurpope")?.state,
     "confirmed_in_draft",
   );
-  assert.ok(after.hasUnsavedDecisions);
+  assert.ok((after.decisions.length > 0));
 
   const alt = applyDecision(after, "prop:a1-eurpope", "choose_alternative", "cand:2");
   assert.equal(

@@ -78,7 +78,7 @@ const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "ts
   }
   function App(){
     const [session,setSession] = useState(emptyMatchingSession({id:'browser', title:'Basic review', entry:'lens', scope:window.scope ?? 'full',
-      instructionText:'Review tuples', hasUnsavedDecisions:false, chatCollapsed:false,
+      instructionText:'Review tuples', chatCollapsed:false,
       joinBinding:{projectIdentity:'p:0',contextFingerprint:'local',hostQueryId:'fact',joinStepIndex:1,leftOn:left,rightOn:right,rightQueryId:'dim'},
       lensCtx:{hostQueryId:'fact',joinStepIndex:1,leftOn:left,rightOn:right,rightQueryId:'dim',sourceColumns:['vendor_name','region'],targetColumns:['id','vendor_name','region']},
       queryOptions:['fact','dim'],

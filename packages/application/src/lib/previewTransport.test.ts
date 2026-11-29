@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   isHeavyPreviewFocus,
+  preparePreviewTransport,
   keyMapIdsNeededForFocus,
   previewTransportEntryCount,
   workspaceForPreviewTransport,
@@ -180,3 +181,10 @@ assert.equal(sqlSlim.key_maps!.find((m) => m.id === "seed_map")!.entries.length,
 assert.equal(sqlSlim.key_maps!.find((m) => m.id === "unused_map")!.entries.length, 0);
 
 console.log("previewTransport.test.ts: ok");
+
+const prepared = preparePreviewTransport(wsMapped);
+assert.equal(prepared.heavy, true);
+assert.equal(prepared.workspace.key_maps![0], wsMapped.key_maps![0], "needed seed map is preserved");
+const preparedLight = preparePreviewTransport(wsLight);
+assert.equal(preparedLight.heavy, false);
+assert.equal(preparedLight.workspace.key_maps![0]!.entries.length, 0);

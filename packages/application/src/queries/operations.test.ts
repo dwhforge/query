@@ -193,3 +193,13 @@ console.log("Query editing operation tests passed (delete/JOIN/steps/guards/snap
   const removed = ok(removeQuery(original, { queryId: "a", expectedRemovalRevision: inspection.revision }));
   equal(removed.project.workspace.queries[0]!.steps, [root(), { type: "Append", payload: { other_query_ids: ["b"] } }], "inspection and commit agree");
 }
+
+// Deletion must not silently clean an unrelated, incomplete Append draft.
+{
+  const emptyAppend: TransformationStep = { type: "Append", payload: { other_query_ids: [] } };
+  const original = freeze(project([query("a"), query("b", [root(), emptyAppend])]));
+  const prepared = prepareRemoveQuery(original, { queryId: "a" });
+  assert(prepared.ok && prepared.consequences.length === 0, "unrelated draft is not a consequence");
+  const removed = ok(removeQuery(original, { queryId: "a", expectedRemovalRevision: prepared.revision }));
+  assert(removed.project.workspace.queries[0] === original.workspace.queries[1], "unrelated draft remains unchanged");
+}

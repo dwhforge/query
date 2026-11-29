@@ -278,7 +278,6 @@ export async function applyLlmRankingToSession(
 
   const batches = chunk(rankable, LLM_RANK_BATCH_SIZE);
   const allPicks: LlmRankPick[] = [];
-  let llmCalls = 0;
   const batchErrors: string[] = [];
   const keysTotal = rankable.length;
   let keysDone = 0;
@@ -313,7 +312,6 @@ export async function applyLlmRankingToSession(
         cancelled = true;
         continue;
       }
-      llmCalls += 1;
       keysDone += batch.length;
       if (r.error && !r.picks.length) {
         batchErrors.push(`batch ${i + j + 1}: ${r.error}`);
@@ -341,15 +339,7 @@ export async function applyLlmRankingToSession(
 
   if (!allPicks.length && rankable.length > 0) {
     return {
-      session: {
-        ...session,
-        runMetrics: session.runMetrics
-          ? {
-              ...session.runMetrics,
-              llmCalls: session.runMetrics.llmCalls + llmCalls,
-            }
-          : session.runMetrics,
-      },
+      session,
       error: cancelled
         ? "Cancelled before any rank batch completed"
         : (batchErrors[0] ??
@@ -525,12 +515,6 @@ export async function applyLlmRankingToSession(
         firstReadyAny?.proposalId ??
         session.selectedProposalId,
       pageIndex: 0,
-      runMetrics: session.runMetrics
-        ? {
-            ...session.runMetrics,
-            llmCalls: session.runMetrics.llmCalls + llmCalls,
-          }
-        : session.runMetrics,
       generation: session.generation + 1,
     },
     error: errParts.length ? errParts.join("; ") : undefined,

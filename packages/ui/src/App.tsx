@@ -817,7 +817,7 @@ function App() {
   const baselineBindings = JSON.stringify(matchingTabs.map(s => [s.id, s.targetMapId, s.joinBinding]));
   const matchingBaselines = useMemo(() => new Map(matchingTabs.map(s => [s.id, projectMatchingBaseline(project.workspace, s)])),
     [project.workspace, baselineBindings]);
-  const matchingDirty = matchingTabs.some((t) => t.hasUnsavedDecisions);
+  const matchingDirty = matchingTabs.some((t) => (t.decisions.length > 0));
   const matchingTabsLiveRef = useRef(matchingTabs);
   matchingTabsLiveRef.current = matchingTabs;
   const matchingOwnReceipts = useRef(new Map<string, TupleBatchCommitReceipt>());
@@ -1118,7 +1118,9 @@ function App() {
   useEffect(() => { setCheckSetup(null); }, [queryContext.revision]);
 
   function cancelHeavyQuery() {
-    joinController.cancel(false);
+    // Always interrupt Host + clear Join diagnostics loading. Lens Cancel used to
+    // only call cancelRunningQuery, leaving diagnosticsLoading stuck on "Finding gaps…".
+    joinController.cancel(true);
     previewController.cancel();
   }
 
@@ -1560,7 +1562,7 @@ function App() {
 
   function closeMatchingTab(sessionId: string) {
     const session = matchingTabsLiveRef.current.find((t) => t.id === sessionId);
-    if (!session || !acceptTabClose(matchingTab(sessionId), session.hasUnsavedDecisions,
+    if (!session || !acceptTabClose(matchingTab(sessionId), (session.decisions.length > 0),
       "Matching has unsaved decisions. Close this tab? The draft will be lost.")) return;
     void matchingRunCacheEvict({
       projectUid: projectRef.current.project_uid,
@@ -3410,7 +3412,7 @@ function App() {
   async function runBasicMatching(session: MatchingTabSession): Promise<MatchingTabSession> {
     if (!basicPlanCompatible(session)) throw new Error("Advanced live matching is unavailable. Basic requires the original JOIN key plan.");
     if (!basicContextCurrent(session) || !session.joinBinding || matchingWriteRefusal(session)) throw new Error("Original JOIN context changed. Reopen Find Matches.");
-    if (session.hasUnsavedDecisions) throw new Error("Review decisions are still dirty. Undo or finish this review before retrieving again.");
+    if (session.decisions.length > 0) throw new Error("Review decisions are still dirty. Undo or finish this review before retrieving again.");
     const before = projectRef.current, revision = matchingSaveRevision(session), b = session.joinBinding;
     const current = () => {
       const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
@@ -3514,8 +3516,7 @@ function App() {
     const before = projectRef.current;
     return {
       workspace: before.workspace, connections: before.connections ?? [], sources: before.sources ?? [],
-      projectFile: projectPathRef.current ?? undefined, projectUid: before.project_uid, references: before.references ?? [],
-      connectionBindings: before.connection_bindings ?? [], executionEngine: before.execution_engine ?? before.target_dialect,
+      ...projectRefContext(before, projectPathRef.current),
     };
   }
 
@@ -5273,7 +5274,7 @@ function App() {
                 onClick={() => openMatchingSession(emptyMatchingSession({
                   id: newMatchingSessionId(), title: "Matching", entry: "query", scope: "full",
                   queryOptions: (project.workspace.queries ?? []).map(q => q.id),
-                  instructionText: "", plan: null, hasUnsavedDecisions: false, chatCollapsed: false,
+                  instructionText: "", plan: null, chatCollapsed: false,
                 }))}>
                 + Matching
               </button>
@@ -5854,7 +5855,6 @@ function App() {
                       ),
                       instructionText: "",
                       plan: null,
-                      hasUnsavedDecisions: false,
                       chatCollapsed: false,
                     });
                     openMatchingSession(session);
@@ -6101,6 +6101,7 @@ function App() {
                           if (busy && contextIsCurrent(queryContext)) setOpProgress((cur) => cur?.kind === "quality" ? null : cur);
                         }}
                         onRunDiagnostics={runJoinDiagnostics}
+                        onCancelDiagnostics={cancelHeavyQuery}
                         onOpenMatching={(opts) => {
                           const id = newMatchingSessionId();
                           const sourceRef =
@@ -6143,7 +6144,6 @@ function App() {
                             queryOptions,
                             instructionText: "",
                             plan,
-                            hasUnsavedDecisions: false,
                             chatCollapsed: false,
                           });
                           openMatchingSession(session);

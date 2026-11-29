@@ -3,8 +3,7 @@ import { projectRefContext, type HostOperations } from "../rpc/hostOperations";
 import { isHostCancelled } from "../rpc/hostRpc";
 import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
 import {
-  isHeavyPreviewFocus,
-  workspaceForPreviewTransport, PREVIEW_SAMPLE_LIMIT, type HeavyPreviewMode,
+  preparePreviewTransport, PREVIEW_SAMPLE_LIMIT, type HeavyPreviewMode,
 } from "../lib/previewTransport";
 import type { PreviewPhase } from "../preview/previewState";
 
@@ -105,8 +104,8 @@ export class QueryPreviewController {
     const request = nextRequestGen(this.generation);
     const base = { input, result: null, phase: "running" as const, mode, loading: true };
     this.publish(base);
-    const focus = ws.focus_query_id;
-    const heavy = isHeavyPreviewFocus(ws, focus);
+    const transport = preparePreviewTransport(ws);
+    const heavy = transport.heavy;
     const cached = heavy ? this.cache[mode] : undefined;
     if (cached) {
       this.publish({ ...base, result: cached, phase: "ready", loading: false });
@@ -114,7 +113,7 @@ export class QueryPreviewController {
       return;
     }
     try {
-      const result = await this.ports.preview(workspaceForPreviewTransport(ws),
+      const result = await this.ports.preview(transport.workspace,
         input.project.connections ?? [], input.project.sources ?? [],
         projectRefContext(input.project, input.projectFile),
         mode === "full" ? { fullPreview: true } : { rowLimit: PREVIEW_SAMPLE_LIMIT });

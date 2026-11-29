@@ -42,7 +42,7 @@ function advancedPlan(rev = 2) {
 function boundSession(plan = basicPlan()): MatchingTabSession {
   return emptyMatchingSession({
     id: "adv-test", title: "Advanced", entry: "lens", scope: plan.scope, instructionText: "match names",
-    hasUnsavedDecisions: false, chatCollapsed: true,
+    chatCollapsed: true,
     joinBinding: { projectIdentity: "project:0", contextFingerprint: "local", hostQueryId: "fact", joinStepIndex: 1,
       leftOn: left, rightOn: right, rightQueryId: "dim" },
     lensCtx: { hostQueryId: "fact", joinStepIndex: 1, leftOn: left, rightOn: right, rightQueryId: "dim",
@@ -106,6 +106,10 @@ for (const change of ["none", "decision", "stale", "closed", "plan", "source-rep
     execution: {} as never, latest: () => latest, isContextCurrent: s => s.commitLifecycle?.status !== "stale",
     lookup: async args => {
       assert.deepEqual(args.lookup.sourceParts, ["Acme", "US"]);
+      assert.equal(args.mode, latest!.advancedRun!.request.mode);
+      assert.equal(args.scope, latest!.advancedRun!.request.scope);
+      assert.equal(args.allowExpand, latest!.advancedRun!.request.allowExpand);
+      assert.equal(args.llmBudgetRemaining, latest!.advancedRun!.request.llmBudgetRemaining);
       assert.deepEqual(args.lookup.page, { text: "Widget", offset: 0 });
       if (change === "decision") latest = applyDecision(latest!, "prop:0", "defer", null);
       if (change === "stale") latest = { ...latest!, commitLifecycle: { status: "stale", reason: "ABA" } };
@@ -126,7 +130,7 @@ for (const change of ["none", "decision", "stale", "closed", "plan", "source-rep
   assert.ok(adapted.advancedRun && adapted.advancedRun.id === "adv-test:1");
   assert.equal(adapted.basicRun, undefined, "the producer run is exclusive");
   assert.equal(adapted.decisions.length, 0, "acquisition never confirms");
-  assert.equal(adapted.hasUnsavedDecisions, false);
+  assert.equal((adapted.decisions.length > 0), false);
   assert.equal(adapted.advancedRun!.request.allowExpand, false, "frozen acquisition input");
   assert.equal(adapted.advancedRun!.request.llmBudgetRemaining, 0);
   const p = adapted.proposals[0]!;
@@ -192,7 +196,7 @@ assert.throws(() => adaptAdvancedSnapshot(boundSession(advancedPlan()), { ...sna
     acquire: async () => acquired!, latest: () => ({ ...s, generation: s.generation + 1 }),
   }), /context changed while retrieving/i);
   // Dirty review blocks a re-run.
-  await assert.rejects(runAdvancedMatching({ ...s, hasUnsavedDecisions: true }, {
+  await assert.rejects(runAdvancedMatching({ ...s, decisions: [{ mapKey: ["A"], kind: "defer", candidateId: null, proposalId: "dirty", expectedSemanticRevision: 1 }] }, {
     execution: {} as never, targetRef: "dim", isContextCurrent: () => true,
     acquire: async () => snapshot(), latest: () => s,
   }), /decisions are still dirty/i);
@@ -219,7 +223,7 @@ assert.throws(() => adaptAdvancedSnapshot(boundSession(advancedPlan()), { ...sna
   assert.equal(cleared.advancedRun, undefined);
   assert.deepEqual(cleared.proposals, []);
   assert.deepEqual(cleared.decisions, []);
-  assert.equal(cleared.hasUnsavedDecisions, false);
+  assert.equal((cleared.decisions.length > 0), false);
   assert.equal(cleared.matchingMode, "advanced", "confirmed mode is display state, not cleared evidence");
   assert.notEqual(cleared.generation, s.generation);
   assert.ok(advancedPlanCompatible(cleared), "plan shape is retained after invalidation");
@@ -368,7 +372,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   assert.equal(acked.joinBinding?.contextFingerprint, "next");
   assert.equal(acked.matchingMode, "advanced", "the confirmed producer survives the receipt transition");
   assert.deepEqual(acked.decisions, []);
-  assert.equal(acked.hasUnsavedDecisions, false);
+  assert.equal((acked.decisions.length > 0), false);
   assert.ok(acked.lensCtx?.joinStepIndex === 2);
 
   // Context drift during verification refuses; the draft is retained.

@@ -1,5 +1,5 @@
 import { emptyProject, type Project } from "../models/pipeline";
-import { resolveQueryDestination } from "./navigation";
+import { resolveQueryDestination } from "./queryNavigation";
 import { createQueryEditingService, type QueryEditResult } from "./service";
 
 function assert(value: unknown, message: string): asserts value {

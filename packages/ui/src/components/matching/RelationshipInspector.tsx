@@ -185,8 +185,7 @@ export function RelationshipInspector({
         <button type="button" disabled={candidateLocked} onClick={() => {
           setPicks(current => { const next = { ...current }; delete next[proposal.proposalId]; return next; });
           const decisions = session.decisions.filter(d => d.proposalId !== proposal.proposalId);
-          onChange({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0,
-            proposals: session.proposals.map(p => p.proposalId === proposal.proposalId
+          onChange({ ...session, decisions, proposals: session.proposals.map(p => p.proposalId === proposal.proposalId
               ? { ...p, state: p.suggestionState ?? "proposed", userTouched: true } : p) });
         }}>Undo decision</button>
       </section>}

@@ -14,11 +14,11 @@ test.afterEach(async () => {
     await session.page.evaluate(() => {
       const w = window as any;
       for (const s of w.__dwhE2eGetMatchingSessions()) {
-        w.__dwhE2eOpenMatchingSession({ ...s, hasUnsavedDecisions: false });
+        w.__dwhE2eOpenMatchingSession({ ...s, decisions: [] });
       }
     });
     await expect.poll(() => session.page.evaluate(() =>
-      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => s.hasUnsavedDecisions))).toBe(false);
+      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => (s.decisions.length > 0)))).toBe(false);
   }
   await closeIsolatedSession(session);
 });
@@ -44,7 +44,8 @@ async function openMap(id = "canvas", name = "Reserved map") {
 async function openMatching(dirty = false) {
   // targetMapId without joinBinding keeps MatchingWorkspace (not Dataset Matching).
   const matching = emptyMatchingSession({ id: "x", title: "Matching: Tab test", entry: "mapping",
-    scope: "cohort", targetMapId: "canvas", hasUnsavedDecisions: dirty, chatCollapsed: true });
+    scope: "cohort", targetMapId: "canvas", chatCollapsed: true });
+  if (dirty) matching.decisions = [{ mapKey: ["draft"], kind: "defer", candidateId: null, proposalId: "draft", expectedSemanticRevision: 0 }];
   await session.page.evaluate((s) => (window as any).__dwhE2eOpenMatchingSession(s), matching);
   await expect(tab(session.page, matching.title)).toHaveAttribute("aria-selected", "true");
 }

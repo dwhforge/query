@@ -109,29 +109,6 @@ export type MatchingDecisionView = Omit<MatchingDecision, "mapKey" | "candidateI
   bulkToken?: string;
 };
 
-/**
- * Session run metrics with nested caps (UI layout).
- * Wire `MatchingRunMetrics` is flat host retrieve metrics — not a duplicate domain model.
- */
-export type MatchingRunMetrics = {
-  mode: "trial" | "mass";
-  keysRequested: number;
-  keysProcessed: number;
-  keysUnprocessed: number;
-  candidatesScored: number;
-  llmCalls: number;
-  llmRetries: number;
-  durationMs: number;
-  stopReason: "complete" | "budget" | "cancelled" | "universe_cap" | null;
-  caps: {
-    keyCap: number;
-    shortlistPerKey: number;
-    llmPerKey: number;
-    maxLlmCalls: number;
-    localUniverse: number;
-  };
-};
-
 export type MatchingReviewFilter =
   | "needs_decision"
   /** Fuzzy + high-confidence LLM proposals — combined outcome before Save. */
@@ -188,14 +165,12 @@ export type MatchingTabSession = {
   decisions: MatchingDecisionView[];
   /** Host auto-eligible proposal ids (Basic or Advanced). */
   hostAutoEligibleIds?: string[];
-  runMetrics: MatchingRunMetrics | null;
   reviewFilter: MatchingReviewFilter;
   selectedProposalId: string | null;
   pageIndex: number;
   pageSize: number;
-  hasUnsavedDecisions: boolean;
   chatCollapsed: boolean;
-  /** Explicit replace agreements for keys (joined with \0) */
+  /** Explicit replace agreements keyed by mapKeyToken (JSON tuple). */
   explicitReplaceKeys: string[];
   llmPermissionGranted: boolean;
   generation: number;
@@ -227,7 +202,6 @@ export function emptyMatchingSession(
     | "candidates"
     | "proposals"
     | "decisions"
-    | "runMetrics"
     | "reviewFilter"
     | "selectedProposalId"
     | "pageIndex"
@@ -243,7 +217,6 @@ export function emptyMatchingSession(
     candidates: [],
     proposals: [],
     decisions: [],
-    runMetrics: null,
     reviewFilter: "needs_decision",
     selectedProposalId: null,
     pageIndex: 0,

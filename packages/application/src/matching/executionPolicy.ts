@@ -18,7 +18,7 @@ export function createMatchingDemoSession(): MatchingTabSession {
     ...emptyMatchingSession({
       id: newMatchingSessionId(), title: "Matching: Demo fixtures", entry: "query",
       scope: "cohort", instructionText: "", plan: structuredClone(FIXTURE_PLAN),
-      hasUnsavedDecisions: false, chatCollapsed: true,
+      chatCollapsed: true,
     }),
     executionMode: "demo",
   };

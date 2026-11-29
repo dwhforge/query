@@ -87,7 +87,7 @@ export function adaptBasicReport(
   });
   return { ...session, matchingMode: "basic", basicRun: { id: runId, evidenceRevision: revision, scoreCutoff, report: structuredClone(report) },
     advancedRun: undefined,
-    candidates, proposals, decisions: [], hasUnsavedDecisions: false, selectedProposalId: proposals[0]?.proposalId ?? null,
+    candidates, proposals, decisions: [], selectedProposalId: proposals[0]?.proposalId ?? null,
     reviewFilter: "all", pageIndex: 0, commitLifecycle: undefined, generation: session.generation + 1 };
 }
 
@@ -195,7 +195,6 @@ export function acknowledgeBasicReceipt(session: MatchingTabSession, receipt: Tu
     || fingerprint !== receipt.contextFingerprint) return { error: "Project or Matching session changed before acknowledgement. Inspect the project and reopen Find Matches." };
   return { ...session, joinBinding: { ...b, contextFingerprint: receipt.contextFingerprint, joinStepIndex: receipt.joinStepIndex },
     lensCtx: session.lensCtx ? { ...session.lensCtx, joinStepIndex: receipt.joinStepIndex, navigationTarget } : undefined,
-    basicRun: undefined, proposals: [], candidates: [], decisions: [], hasUnsavedDecisions: false,
-    generation: session.generation + 1, selectedProposalId: null,
+    basicRun: undefined, proposals: [], candidates: [], decisions: [], generation: session.generation + 1, selectedProposalId: null,
     commitLifecycle: { status: "acknowledged", runId: run.id, receipt } };
 }

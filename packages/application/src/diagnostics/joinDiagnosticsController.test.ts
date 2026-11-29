@@ -156,4 +156,27 @@ for (const error of [new Error("cancelled"), new Error("real failure")]) {
   assert.equal(h.owner.getSnapshot().error, error.message === "cancelled" ? null : "real failure");
   assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
 }
+// Cancel must clear Finding gaps even when the Host RPC never settles.
+{
+  const h = harness(); const run = h.owner.run("diagnostics");
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, true);
+  h.owner.cancel(true);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+  assert.equal(h.counts().cancelled, 2); // run() preempt cancel + cancel(true)
+  h.diagnostics[0].resolve(diag); await run; await flush();
+  assert.equal(h.owner.getSnapshot().diag, null);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+}
+// Stale Lens prepare lease must not clear a newer diagnostics run.
+{
+  const h = harness(), c = h.input().context;
+  const lease = h.owner.lensPrepareBusy(c, true);
+  const run = h.owner.run("diagnostics");
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, true);
+  h.owner.lensPrepareBusy(c, false, lease);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, true);
+  h.diagnostics[0].resolve(diag); await run;
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+  assert.equal(h.owner.getSnapshot().diag, diag);
+}
 console.log("Join diagnostics controller tests passed (supersede/status/poll/cancel/context/sample/Lens)");

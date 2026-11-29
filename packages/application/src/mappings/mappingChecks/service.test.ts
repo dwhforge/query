@@ -809,3 +809,12 @@ assert(frozen.changes.length === 1 && frozen.changes[0].to === "NEW", "stage");
 }
 
 console.log("mappingChecks/service.test.ts: ok");
+
+// Batch staging uses last-write-wins, retaining first insertion order.
+{
+  const staged = stageFrozenRemapChanges(frozen, ["x", "new", "x", "", "new"], ["B", "1", "C", "ignored", "2"]);
+  assert(staged.changes.filter(c => c.from === "x").length === 1, "staging does not duplicate an existing From");
+  assert(staged.changes.find(c => c.from === "x")?.to === "C", "last edit wins");
+  assert(staged.changes.find(c => c.from === "new")?.to === "2", "new staged entry updates in place");
+  assert(staged.changes.at(-1)?.from === "new", "updated key retains its initial position");
+}

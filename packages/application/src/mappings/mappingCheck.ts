@@ -19,6 +19,7 @@ import type {
   Workspace,
 } from "../models/pipeline";
 import { targetKey } from "../models/pipeline";
+import { stepUpstreamQueryIds } from "../queries/graphDeps";
 import {
   QUALITY_INSPECTION,
   QUALITY_JOIN,
@@ -33,7 +34,8 @@ import {
   fromColumnsEff,
   fromPartsEff,
   outputColumnsEff,
-  outputValuesEff,
+  keyMapEntrySnapshotKey,
+  keyMapSchema,
 } from "./keyMap";
 
 export type {
@@ -67,7 +69,6 @@ export function keyMapRevision(
 ): string {
   if (!map) return "missing_map";
   // ADR-0037: Apply output_bindings change remap semantics without map rows.
-  // Single-output / legacy wiring is omitted so existing revisions stay stable.
   const consumers = (workspace?.queries ?? [])
     .flatMap((q) =>
       q.steps.flatMap((step) =>
@@ -79,19 +80,7 @@ export function keyMapRevision(
       ),
     )
     .sort((a, b) => a.q.localeCompare(b.q));
-  const outCols = outputColumnsEff(map);
-  const schema = JSON.stringify({
-    from_columns: fromColumnsEff(map),
-    // Fingerprint key kept stable for persisted check revisions.
-    to_column: outCols[0] ?? "to",
-    ...(outCols.length > 1 ? { output_columns: outCols } : {}),
-    ...(consumers.length ? { consumers } : {}),
-    editable_columns: map.editable_columns ?? [],
-    time_mode: map.time_mode ?? "none",
-    valid_from_column: map.valid_from_column ?? null,
-    valid_to_column: map.valid_to_column ?? null,
-    storage: map.storage ?? { kind: "seed" },
-  });
+  const schema = keyMapSchema(map);
   // ADR-0036: query-backed SoT is the query definition, not entries.
   if (map.storage?.kind === "query") {
     const qid = map.storage.query_id.trim();
@@ -103,22 +92,10 @@ export function keyMapRevision(
           execution: q.execution ?? "local",
         })
       : `missing:${qid}`;
-    return `map:${map.id}:query:h=${fnv1a(qFinger + "|" + schema)}`;
+    return `v2:map:${map.id}:query:h=${fnv1a(JSON.stringify([qFinger, schema, consumers]))}`;
   }
-  const rows = [...map.entries]
-    .map((e) => {
-      const from = fromPartsEff(e).join("\0").trim();
-      const attrs = Object.entries(e.attrs ?? {})
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => `${k}=${v}`)
-        .join(";");
-      const outs = outputValuesEff(e)
-        .map((v) => v.trim())
-        .join("\0");
-      return `${from}\t${outs}\t${attrs}`;
-    })
-    .sort();
-  return `map:${map.id}:n=${rows.length}:h=${fnv1a(rows.join("\n") + "|" + schema)}`;
+  const rows = map.entries.map(keyMapEntrySnapshotKey).sort();
+  return `v2:map:${map.id}:n=${rows.length}:h=${fnv1a(JSON.stringify([rows, schema, consumers]))}`;
 }
 
 export function checkDefinitionRevision(check: MappingCheck): string {
@@ -137,110 +114,56 @@ export function checkDefinitionRevision(check: MappingCheck): string {
  * Path-only file loads and live Postgres cannot prove content identity → limited.
  * Known upstream revisions are folded into the digest (not only null-checked).
  */
-export function inputRevisionForQuery(
-  workspace: Workspace,
-  queryId: string,
-  seen = new Set<string>(),
-): CheckInputRevision {
-  if (seen.has(queryId)) {
-    return { ref_id: queryId, revision: `cycle:${queryId}` };
+function inputRevisionReader(workspace: Workspace) {
+  const queries = new Map(workspace.queries.map(q => [q.id, q]));
+  const memo = new Map<string, CheckInputRevision>();
+  const active = new Set<string>();
+  function read(queryId: string): CheckInputRevision {
+    const cached = memo.get(queryId);
+    if (cached) return cached;
+    const limited = (unknown_reason: string): CheckInputRevision => ({ ref_id: queryId, revision: null, unknown_reason });
+    if (active.has(queryId)) return limited(`query dependency cycle: ${queryId}`);
+    const q = queries.get(queryId);
+    if (!q) return limited("query missing");
+    active.add(queryId);
+    const result = compute(q, limited);
+    active.delete(queryId);
+    memo.set(queryId, result);
+    return result;
   }
-  seen.add(queryId);
-  const q = workspace.queries.find((x) => x.id === queryId);
-  if (!q) {
-    return {
-      ref_id: queryId,
-      revision: null,
-      unknown_reason: "query missing",
-    };
+  function compute(q: QueryDef, limited: (reason: string) => CheckInputRevision): CheckInputRevision {
+    const deps = new Set<string>();
+    for (const step of q.steps) {
+      switch (step.type) {
+        case "LoadCsv": case "LoadParquet": return limited(`${step.type} content version not tracked (path-only)`);
+        case "LoadPostgres": return limited("postgres relation version not tracked");
+        case "LoadDuckdb": return limited("duckdb file content version not tracked");
+        case "ApplyKeyMap": return limited("applied Mapping content version not tracked");
+        case "SqlModel": case "CustomSql":
+          // Do not claim full comparability for unresolved/external placeholders.
+          if ((step.payload.raw_sql ?? "").replace(/\{\{query:[^}]+\}\}/g, "").includes("{{"))
+            return limited(`${step.type} has unsupported placeholders`);
+      }
+      for (const id of stepUpstreamQueryIds(step)) deps.add(id);
+    }
+    const depRevs: string[] = [];
+    for (const id of deps) {
+      const dep = read(id);
+      if (dep.revision == null) return limited(dep.unknown_reason ?? `dependency ${id} has no reliable version`);
+      depRevs.push(JSON.stringify([id, dep.revision]));
+    }
+    return { ref_id: q.id,
+      revision: `v2:steps:${fnv1a(JSON.stringify(q.steps))}|deps:${fnv1a(JSON.stringify(depRevs.sort()))}` };
   }
-  const depRevs: string[] = [];
-  const noteLimited = (reason: string): CheckInputRevision => ({
-    ref_id: queryId,
-    revision: null,
-    unknown_reason: reason,
-  });
-
-  const takeDep = (dep: CheckInputRevision): CheckInputRevision | null => {
-    if (dep.revision == null) {
-      return noteLimited(
-        dep.unknown_reason ??
-          `dependency ${dep.ref_id} has no reliable version`,
-      );
-    }
-    depRevs.push(`${dep.ref_id}=${dep.revision}`);
-    return null;
-  };
-
-  for (const step of q.steps) {
-    if (step.type === "LoadCsv" || step.type === "LoadParquet") {
-      return noteLimited(
-        `${step.type} content version not tracked (path-only)`,
-      );
-    }
-    if (step.type === "LoadPostgres") {
-      return noteLimited("postgres relation version not tracked");
-    }
-    if (step.type === "LoadDuckdb") {
-      return noteLimited("duckdb file content version not tracked");
-    }
-    if (step.type === "FromQuery") {
-      const fail = takeDep(
-        inputRevisionForQuery(
-          workspace,
-          String(step.payload.query_id),
-          seen,
-        ),
-      );
-      if (fail) return fail;
-    }
-    if (step.type === "Join") {
-      const fail = takeDep(
-        inputRevisionForQuery(
-          workspace,
-          String(step.payload.right_query_id),
-          seen,
-        ),
-      );
-      if (fail) return fail;
-    }
-    if (step.type === "Append") {
-      for (const oid of step.payload.other_query_ids ?? []) {
-        const fail = takeDep(
-          inputRevisionForQuery(workspace, String(oid), seen),
-        );
-        if (fail) return fail;
-      }
-    }
-    if (step.type === "SqlModel") {
-      const sql = step.payload.raw_sql ?? "";
-      const placeholders = [
-        ...sql.matchAll(/\{\{\s*query:([a-zA-Z0-9_]+)\s*\}\}/g),
-      ].map((m) => m[1]!);
-      // Unresolved / non-query placeholders → limited rather than silent miss.
-      if (/\{\{/.test(sql) && placeholders.length === 0) {
-        return noteLimited(
-          "SqlModel has placeholders that are not {{query:id}}",
-        );
-      }
-      for (const pid of placeholders) {
-        const fail = takeDep(inputRevisionForQuery(workspace, pid, seen));
-        if (fail) return fail;
-      }
-    }
-  }
-  depRevs.sort();
-  return {
-    ref_id: queryId,
-    revision: `steps:${fnv1a(JSON.stringify(q.steps))}|deps:${fnv1a(depRevs.join("|"))}`,
-  };
+  return read;
 }
 
-export function collectInputRevisions(
-  workspace: Workspace,
-  check: MappingCheck,
-): CheckInputRevision[] {
-  return check.input_refs.map((id) => inputRevisionForQuery(workspace, id));
+export function inputRevisionForQuery(workspace: Workspace, queryId: string): CheckInputRevision {
+  return inputRevisionReader(workspace)(queryId);
+}
+
+export function collectInputRevisions(workspace: Workspace, check: MappingCheck): CheckInputRevision[] {
+  return check.input_refs.map(inputRevisionReader(workspace));
 }
 
 export function runComparability(
@@ -271,6 +194,9 @@ export function attributeDelta(
   if (prev.check_definition_revision !== next.check_definition_revision) {
     return "definition_changed";
   }
+  // Revision encoding changed with canonical row/graph identity. Old and new
+  // runs cannot establish change attribution merely by differing encodings.
+  if (prev.map_revision.startsWith("v2:") !== next.map_revision.startsWith("v2:")) return "limited";
   const mapChanged = prev.map_revision !== next.map_revision;
   const inputsChanged =
     JSON.stringify(prev.input_revisions) !==
@@ -346,9 +272,9 @@ export function applyFrozenRemapToMap(
 ): KeyMapDef {
   assertRemapConfirmable(freeze, map, workspace, check);
   const arity = fromColumnsEff(map).length;
-  if (arity > 1 || map.time_mode === "range_scd") {
+  if (arity !== 1 || outputColumnsEff(map).length !== 1 || map.time_mode === "range_scd") {
     throw new Error(
-      "Frozen batch remap v1 supports only static arity-1 maps (not composite / range SCD).",
+      "Frozen batch remap v1 supports only static arity-1 single-output maps (not composite / range SCD).",
     );
   }
   const isSource = map.storage?.kind === "source";

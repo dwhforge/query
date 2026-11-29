@@ -251,7 +251,7 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
             <span>Already reviewed: {inspectedDecision.kind}.</span>
             <button type="button" data-testid="matching-set-undo-single" className="ml-2 rounded border border-slate-600 px-2 py-1"
               onClick={() => { const decisions = session.decisions.filter(d => d.proposalId !== inspected.proposalId);
-                onChange(deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0 }));
+                onChange(deriveMatchingReview({ ...session, decisions }));
               }}>Undo decision</button>
           </div>}
           <p className="text-slate-500">Only acquired, source-bound candidates may be confirmed here. Additional verified lookup and exceptional decisions remain in the legacy review implementation until migrated.</p>

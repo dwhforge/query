@@ -5,10 +5,8 @@
  * - Heavy = large needed seed map only (no lab query-id allowlist).
  * - Auto-preview always samples; full is on demand.
  */
-import { directUpstreamQueryIds } from "../queries/graphDeps";
+import { walkUpstreamQueries } from "../queries/graphDeps";
 import type {
-  KeyMapDef,
-  QueryDef,
   Workspace,
 } from "../models/pipeline";
 import { targetKey } from "../models/pipeline";
@@ -28,69 +26,46 @@ export function keyMapIdsNeededForFocus(
 ): Set<string> {
   const needed = new Set<string>();
   if (!focusId) return needed;
-  const byId = new Map(workspace.queries.map((q) => [q.id, q]));
-  const maps = workspace.key_maps ?? [];
-  const visiting = new Set<string>();
-
-  const walk = (id: string) => {
-    if (visiting.has(id) || id.startsWith("xref:")) return;
-    const q = byId.get(id);
-    if (!q) return;
-    visiting.add(id);
-    for (const step of q.steps) {
-      if (step.type !== "ApplyKeyMap") continue;
-      const mid = targetKey(step.payload.map_id);
-      if (mid) needed.add(mid);
+  for (const { query } of walkUpstreamQueries(workspace, [focusId])) {
+    for (const step of query?.steps ?? []) {
+      if (step.type === "ApplyKeyMap") {
+        const id = targetKey(step.payload.map_id);
+        if (id) needed.add(id);
+      }
     }
-    for (const dep of directUpstreamQueryIds(q, maps)) {
-      walk(dep);
-    }
-  };
-
-  walk(focusId);
+  }
   return needed;
-}
-
-function stripUnusedMapEntries(
-  maps: KeyMapDef[],
-  needed: Set<string>,
-): KeyMapDef[] {
-  return maps.map((m) => {
-    if (needed.has(m.id) || m.entries.length === 0) return m;
-    // Keep metadata; preview of LoadCsv / unrelated queries must not ship rows.
-    return { ...m, entries: [] };
-  });
-}
-
-/**
- * Clone workspace for host preview/describe: drop seed rows not required by focus.
- * ApplyKeyMap that needs a map still receives full entries for that map id.
- */
-export function workspaceForPreviewTransport(workspace: Workspace): Workspace {
-  const maps = workspace.key_maps ?? [];
-  if (maps.every((m) => m.entries.length === 0)) return workspace;
-  const needed = keyMapIdsNeededForFocus(workspace, workspace.focus_query_id);
-  const nextMaps = stripUnusedMapEntries(maps, needed);
-  if (nextMaps.every((m, i) => m === maps[i])) return workspace;
-  return { ...workspace, key_maps: nextMaps };
 }
 
 export const HEAVY_ENTRY_FLOOR = 5_000;
 
-/** True when this focus pulls a large seed map (≥ {@link HEAVY_ENTRY_FLOOR} entries). */
-export function isHeavyPreviewFocus(
-  workspace: Workspace,
-  focusId: string | null | undefined,
-): boolean {
-  if (!focusId) return false;
-  const needed = keyMapIdsNeededForFocus(workspace, focusId);
-  if (needed.size === 0) return false;
+/** One graph walk for both IPC trimming and the heavy-preview decision. */
+export function preparePreviewTransport(workspace: Workspace): {
+  workspace: Workspace; heavy: boolean;
+} {
   const maps = workspace.key_maps ?? [];
-  for (const id of needed) {
-    const m = maps.find((x) => x.id === id);
-    if (m && m.entries.length >= HEAVY_ENTRY_FLOOR) return true;
-  }
-  return false;
+  if (maps.every(m => m.entries.length === 0)) return { workspace, heavy: false };
+  const needed = keyMapIdsNeededForFocus(workspace, workspace.focus_query_id);
+  let heavy = false;
+  const nextMaps = maps.map(m => {
+    if (needed.has(m.id)) {
+      heavy ||= m.entries.length >= HEAVY_ENTRY_FLOOR;
+      return m;
+    }
+    return m.entries.length === 0 ? m : { ...m, entries: [] };
+  });
+  return { workspace: nextMaps.every((m, i) => m === maps[i]) ? workspace : { ...workspace, key_maps: nextMaps }, heavy };
+}
+
+export function workspaceForPreviewTransport(workspace: Workspace): Workspace {
+  return preparePreviewTransport(workspace).workspace;
+}
+
+export function isHeavyPreviewFocus(workspace: Workspace, focusId: string | null | undefined): boolean {
+  const maps = workspace.key_maps ?? [];
+  if (!focusId || !maps.some(m => m.entries.length >= HEAVY_ENTRY_FLOOR)) return false;
+  const needed = keyMapIdsNeededForFocus(workspace, focusId);
+  return maps.some(m => needed.has(m.id) && m.entries.length >= HEAVY_ENTRY_FLOOR);
 }
 
 export type HeavyPreviewMode = "sample" | "full";
@@ -99,16 +74,4 @@ export type HeavyPreviewMode = "sample" | "full";
 export function previewTransportEntryCount(workspace: Workspace): number {
   const slim = workspaceForPreviewTransport(workspace);
   return (slim.key_maps ?? []).reduce((n, m) => n + m.entries.length, 0);
-}
-
-/** @internal walk helper for tests */
-export function queryDependsOnMap(
-  queries: QueryDef[],
-  focusId: string,
-  mapId: string,
-): boolean {
-  return keyMapIdsNeededForFocus(
-    { queries, focus_query_id: focusId, key_maps: [] },
-    focusId,
-  ).has(mapId);
 }

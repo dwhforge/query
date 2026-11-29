@@ -27,11 +27,11 @@ test.afterEach(async () => {
     await appSession.page.evaluate(() => {
       const w = window as any;
       for (const session of w.__dwhE2eGetMatchingSessions()) {
-        w.__dwhE2eOpenMatchingSession({ ...session, hasUnsavedDecisions: false });
+        w.__dwhE2eOpenMatchingSession({ ...session, decisions: [] });
       }
     });
     await expect.poll(() => appSession.page.evaluate(() =>
-      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => s.hasUnsavedDecisions))).toBe(false);
+      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => (s.decisions.length > 0)))).toBe(false);
   }
   await closeIsolatedSession(appSession);
 });
@@ -41,7 +41,7 @@ async function prepare(target: "present" | "missing" | "no_id" = "present", fail
   const empty = emptyMatchingSession({ id: "save-fixture", title: "Matching: Synthetic save test",
     targetMapId: target === "no_id" ? undefined : "save_test", entry: "mapping", scope: "cohort",
     instructionText: "Injected synthetic live evidence; retrieval not exercised", plan: SAVE_TEST_PLAN,
-    hasUnsavedDecisions: false, chatCollapsed: true });
+    chatCollapsed: true });
   const session = applyDecision({ ...empty, candidates: [{
     candidateId: "cand:2", targetId: "2", outputValues: ["2"],
     fields: { id: "2", name: "Synthetic save target" }, evidenceRevision: 1,
@@ -74,7 +74,7 @@ for (const target of ["missing", "no_id"] as const) {
     await prepare(target);
     await page.getByTestId("matching-save").click();
     await expect(page.getByText(/Save refused:/)).toBeVisible();
-    expect((await currentDraft()).hasUnsavedDecisions).toBe(true);
+    expect((await currentDraft()).decisions.length > 0).toBe(true);
     expect((await currentDraft()).proposals.find((p: any) => p.proposalId === "prop:a1-eurpope").state).toBe("confirmed_in_draft");
     await expect(page.getByText(/Mapping save acknowledged/)).toBeHidden();
     await expect(page.getByTestId("matching-save")).toBeEnabled();
@@ -86,14 +86,14 @@ test("Matching seed failure keeps a retryable draft and no success copy", async 
   await prepare("present", true); // Existing project file cannot be an export directory.
   await page.getByTestId("matching-save").click();
   await expect(page.getByText(/Save (error|conflict):/)).toBeVisible();
-  expect((await currentDraft()).hasUnsavedDecisions).toBe(true);
+  expect((await currentDraft()).decisions.length > 0).toBe(true);
   await expect(page.getByText(/Mapping save acknowledged/)).toBeHidden();
   await expect(page.getByTestId("matching-save")).toBeEnabled();
   // Retrying must get past host stale-baseline validation and reach the same
   // actual failed seed write, not claim already_matches as successful Saved.
   await page.getByTestId("matching-save").click();
   await expect(page.getByText(/Save (error|conflict):/)).toBeVisible();
-  expect((await currentDraft()).hasUnsavedDecisions).toBe(true);
+  expect((await currentDraft()).decisions.length > 0).toBe(true);
 });
 
 test("Matching acknowledges a real local save; project save/reopen retains exactly one tuple", async () => {
@@ -101,7 +101,7 @@ test("Matching acknowledges a real local save; project save/reopen retains exact
   await prepare();
   await page.getByTestId("matching-save").click();
   await expect(page.getByText(/Mapping save acknowledged/)).toBeVisible();
-  expect((await currentDraft()).hasUnsavedDecisions).toBe(false);
+  expect((await currentDraft()).decisions.length > 0).toBe(false);
   await expect(page.getByTestId("matching-save")).toBeDisabled();
   const savedPath = path.join(fixtureWorkDir, "matching-saved.dwhproj.json");
   await page.evaluate((savedPath) => (window as any).__dwhE2eSaveProject(savedPath), savedPath);
@@ -153,7 +153,7 @@ test("Live trial reports unavailable; explicit detached demo cannot write to the
   expect(project.workspace.key_maps[0].entries).toEqual([]);
   const retained = await page.evaluate(() => (window as any).__dwhE2eGetMatchingSessions());
   expect(retained[0]).toEqual(original);
-  expect(retained[1].hasUnsavedDecisions).toBe(true);
+  expect(retained[1].decisions.length > 0).toBe(true);
 });
 
 test("Fixture provenance in a live session does not authorize Mapping Save", async () => {
@@ -166,7 +166,7 @@ test("Fixture provenance in a live session does not authorize Mapping Save", asy
       proposals: s.proposals.map((p: any) => ({ ...p, provenance: "fixture" })) });
   });
   await expect(page.getByTestId("matching-save")).toBeDisabled();
-  expect((await currentDraft()).hasUnsavedDecisions).toBe(true);
+  expect((await currentDraft()).decisions.length > 0).toBe(true);
   const project = await page.evaluate(() => (window as any).__dwhE2eGetProject());
   expect(project.workspace.key_maps[0].entries).toEqual([]);
 });

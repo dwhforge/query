@@ -273,7 +273,6 @@ function applyDraftChanges(session: MatchingTabSession, changes: DraftChange[],
   }
   return changed ? {
     ...session, proposals: [...proposals.values()], decisions: [...decisions.values()],
-    hasUnsavedDecisions: true,
   } : session;
 }
 
@@ -326,7 +325,7 @@ export function undoMatchingBulk(session: MatchingTabSession): MatchingTabSessio
   const token = [...session.decisions].reverse().find(d => d.bulkToken)?.bulkToken;
   if (!token) return session;
   const decisions = session.decisions.filter(d => d.bulkToken !== token);
-  return deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0 });
+  return deriveMatchingReview({ ...session, decisions });
 }
 
 /** Explicit reviewed bulk is not an automatic confidence assertion. */

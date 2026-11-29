@@ -1458,6 +1458,11 @@ impl HostState {
     /// Cancel the DuckDB query currently running (preview / diagnostics).
     pub fn interrupt_running_query(&self) {
         self.preview_cancel.interrupt();
+        // Drop prepare/diagnostics progress so UI polling does not keep "active"
+        // after Cancel while the heavy worker unwinds the interrupted query.
+        if let Ok(mut g) = self.join_prep_progress.lock() {
+            *g = JoinPrepareProgress::default();
+        }
     }
 
     /// Heavy DuckDB RPCs: worker-threaded. Preview/analysis replace pending peers;

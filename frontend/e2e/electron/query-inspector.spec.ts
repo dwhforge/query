@@ -12,10 +12,10 @@ test.afterEach(async () => {
       const w = window as any;
       w.__dwhE2eReleaseDescribeHold();
       for (const draft of w.__dwhE2eGetMatchingSessions())
-        w.__dwhE2eOpenMatchingSession({ ...draft, hasUnsavedDecisions: false });
+        w.__dwhE2eOpenMatchingSession({ ...draft, decisions: [] });
     });
     await expect.poll(() => session.page.evaluate(() =>
-      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => s.hasUnsavedDecisions))).toBe(false);
+      (window as any).__dwhE2eGetMatchingSessions().some((s: any) => (s.decisions.length > 0)))).toBe(false);
   }
   await closeIsolatedSession(session);
 });
@@ -100,7 +100,8 @@ test("GroupBy formatting survives commit, recompute and mounted Mapping/Matching
   await page.getByTestId("preview-recompute").click();
   await page.evaluate(() => (window as any).__dwhE2eOpenMapping("draft_map"));
   const matching = emptyMatchingSession({ id: "inspector", title: "Matching: Inspector retention", entry: "mapping",
-    scope: "cohort", hasUnsavedDecisions: true, instructionText: "Retain this independent draft" });
+    scope: "cohort", instructionText: "Retain this independent draft" });
+  matching.decisions = [{ mapKey: ["draft"], kind: "defer", candidateId: null, proposalId: "draft", expectedSemanticRevision: 0 }];
   await page.evaluate((draft) => (window as any).__dwhE2eOpenMatchingSession(draft), matching);
   await page.getByRole("tab", { name: "Help Lab", exact: true }).click();
   await page.getByRole("tab", { name: "Pipeline canvas", exact: true }).click();

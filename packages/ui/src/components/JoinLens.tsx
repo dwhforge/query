@@ -541,6 +541,8 @@ export type JoinLensProps = {
   onPrepareBusy?: (busy: boolean) => void;
   /** Run Join diagnostics (Probe lists unmatched samples). */
   onRunDiagnostics?: () => void;
+  /** Clear App Join-diagnostics loading + interrupt Host (Cancel while Finding gaps). */
+  onCancelDiagnostics?: () => void;
   /**
    * ADR-0044: open Matching for contextual multi-field review.
    * Does not auto-start a run. Scope must be labelled (selected / cohort / full).
@@ -582,6 +584,7 @@ function JoinLensImpl({
   projectIdentity,
   onPrepareBusy,
   onRunDiagnostics,
+  onCancelDiagnostics,
   onModeChange,
   noMatchAccessory,
 }: JoinLensProps) {
@@ -1065,9 +1068,15 @@ function JoinLensImpl({
     setSamplesLoading(false);
     setLeftSideLoading(false);
     setRightSideLoading(false);
+    setNearMissLoading(false);
+    setPrepareLoading(false);
+    onPrepareBusy?.(false);
     if (!samplesLoaded) {
       setSamplesError("Load cancelled. Use Retry to load parent rows.");
     }
+    // App-owned diagnosticsLoading must clear here — Host interrupt alone is not enough
+    // if the heavy RPC never settles (stuck DuckDB / queued worker).
+    onCancelDiagnostics?.();
     void cancelRunningQuery().catch(() => {});
   }
 

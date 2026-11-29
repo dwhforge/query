@@ -533,3 +533,52 @@ assert(
 }
 
 console.log("mappingCheck.test.ts: ok");
+
+// Canonical row encoding: neither delimiter content nor whitespace can alias another row.
+{
+  const make = (value: string, attrs: Record<string, string>): KeyMapDef => ({
+    ...map, entries: [{ from_parts: ["a"], output_values: [value], attrs }],
+  });
+  assert(keyMapRevision(make("x", { a: "b;c=d" })) !== keyMapRevision(make("x", { a: "b", c: "d" })),
+    "attribute delimiters cannot alias a different map");
+  assert(keyMapRevision(make("x", {})) !== keyMapRevision(make(" x ", {})), "output whitespace is semantic");
+  assert(keyMapRevision(make("x", { a: "b", c: "d" })) === keyMapRevision(make("x", { c: "d", a: "b" })), "attribute order is irrelevant");
+  assert(keyMapRevision(map) === keyMapRevision({ ...map, entries: [...map.entries].reverse() }), "row order is irrelevant");
+  assert(attributeDelta({ ...runFullA, map_revision: "map:old:n=2:h=42" }, runFullB) === "limited", "revision encoding change is not a data change");
+}
+
+// Shared ancestors are not cycles. Cycles and unknown inputs are never full evidence.
+{
+  const graph: Workspace = { focus_query_id: "root", key_maps: [], queries: [
+    { id: "leaf", name: "leaf", steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 1" } }] },
+    { id: "left", name: "left", steps: [{ type: "FromQuery", payload: { query_id: "leaf" } }] },
+    { id: "right", name: "right", steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT * FROM {{query:leaf}}" } }] },
+    { id: "root", name: "root", steps: [{ type: "FromQuery", payload: { query_id: "left" } }, { type: "Append", payload: { other_query_ids: ["right"] } }] },
+  ] };
+  const r = inputRevisionForQuery(graph, "root");
+  assert(r.revision !== null, "diamond graph is not a cycle");
+  const changed: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "leaf" ? { ...q, steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 2" } }] } : q) };
+  assert(inputRevisionForQuery(changed, "root").revision !== r.revision, "shared dependency changes propagate");
+  const cyclic: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "leaf" ? { ...q, steps: [{ type: "FromQuery", payload: { query_id: "root" } }] } : q) };
+  assert(inputRevisionForQuery(cyclic, "root").revision === null, "cycle has unknown revision");
+  const unresolved: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "right" ? { ...q, steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT * FROM {{query:leaf}}, {{xref:unknown}}" } }] } : q) };
+  assert(inputRevisionForQuery(unresolved, "root").revision === null, "mixed unsupported placeholders remain limited");
+}
+
+// Scalar remap must not silently discard the other outputs of a tuple map.
+{
+  const multi: KeyMapDef = { ...map, output_columns: ["id", "region"], entries: [{ from_parts: ["a"], output_values: ["1", "US"] }] };
+  let refused = false;
+  try { applyFrozenRemapToMap(multi, { ...freeze, expected_map_revision: keyMapRevision(multi) }); }
+  catch (e) { refused = /single-output/.test(String(e)); }
+  assert(refused, "scalar frozen remap refuses multi-output map");
+}
+
+// Query steps alone are not a content revision for applied Mapping rows.
+{
+  const graph: Workspace = { focus_query_id: "mapped", key_maps: [map], queries: [{ id: "mapped", name: "mapped", steps: [
+    { type: "SqlModel", payload: { raw_sql: "SELECT 1" } },
+    { type: "ApplyKeyMap", payload: { map_id: map.id, columns: ["id"], entries: [] } },
+  ] }] };
+  assert(inputRevisionForQuery(graph, "mapped").revision === null, "applied map input content is not tracked");
+}

@@ -30,6 +30,7 @@ import type { JoinNavigationTarget } from "./navigationTypes";
 import { installMatchingRetrieval, type TrialEnrichment } from "./runTrial";
 import { matchingReceiptOwned, reconcileBasicContext } from "./basic";
 import { matchingSaveRevision } from "./saveRevision";
+import { projectRefArgs } from "../rpc/hostOperations";
 import { matchingAuthorizationRequest, authorizationMatchesReview, verificationMatchesAuthorization, matchingAuthorizationRefusal } from "./authorization";
 import type {
   MatchingCandidateView,
@@ -181,26 +182,29 @@ export function adaptAdvancedSnapshot(
     },
     advancedSettings: { expand: false, rank: false },
     decisions: [],
-    hasUnsavedDecisions: false,
     commitLifecycle: undefined,
   };
 }
 
 /** Current execution context supplied by the App for the immutable binding. */
-export type AdvancedExecutionContext = {
-  workspace: MatchingAcquireJoinArgs["workspace"];
-  connections: MatchingAcquireJoinArgs["connections"];
-  sources: MatchingAcquireJoinArgs["sources"];
-  projectFile?: string | null;
-  projectUid?: string;
-  references?: MatchingAcquireJoinArgs["references"];
-  connectionBindings?: MatchingAcquireJoinArgs["connectionBindings"];
-  executionEngine?: MatchingAcquireJoinArgs["executionEngine"];
-};
+export type AdvancedExecutionContext = Pick<MatchingAcquireJoinArgs, "workspace" | "connections" | "sources"> &
+  Partial<Pick<MatchingAcquireJoinArgs, "projectUid" | "references" | "connectionBindings" | "executionEngine">> & {
+    projectFile?: string | null;
+  };
 
-/** Override targetRef for the live JOIN right side; plan body is already MatchingPlan. */
-function advancedPlanForAcquire(plan: MatchingPlanDraft, targetRef: string): MatchingPlanDraft {
-  return { ...plan, targetRef };
+function acquisitionContext(session: MatchingTabSession, execution: AdvancedExecutionContext) {
+  const binding = session.joinBinding!; // caller has validated the original JOIN binding
+  return {
+    workspace: execution.workspace, connections: execution.connections, sources: execution.sources,
+    ...projectRefArgs(execution), projectFile: execution.projectFile ?? undefined,
+    queryId: binding.hostQueryId, joinIndex: binding.joinStepIndex, sessionId: session.id,
+  };
+}
+
+/** Replay exactly the producer request, not a reconstruction from display metrics. */
+function replayAcquisition(session: MatchingTabSession, execution: AdvancedExecutionContext): MatchingAcquireJoinArgs {
+  const run = session.advancedRun!;
+  return { ...acquisitionContext(session, execution), plan: run.snapshot.plan, ...run.request };
 }
 
 /** ADR-0051: explicit Advanced live run. Immutable JOIN binding acquisition
@@ -221,7 +225,7 @@ export async function runAdvancedMatching(
   if (!advancedPlanCompatible(session) || !plan) throw new Error("Advanced requires a confirmed plan that retains the original JOIN keys/outputs.");
   if (!ctx.isContextCurrent(session)) throw new Error("Original JOIN context changed. Reopen Find Matches.");
   if (session.commitLifecycle?.status === "pending" || session.commitLifecycle?.status === "stale") throw new Error("Matching review is locked or stale. Reopen Find Matches.");
-  if (session.hasUnsavedDecisions) throw new Error("Review decisions are still dirty. Undo or finish this review before re-running the plan.");
+  if (session.decisions.length > 0) throw new Error("Review decisions are still dirty. Undo or finish this review before re-running the plan.");
   // Neither a cohort definition nor an immutable selected source tuple is captured
   // by this session. Never reinterpret either label as all/unmatched source keys.
   if (session.scope !== "full" || plan.scope !== "full") {
@@ -229,19 +233,14 @@ export async function runAdvancedMatching(
   }
   const revision = matchingSaveRevision(session);
   const request: MatchingAcquireJoinArgs = {
-    workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
-    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
-    references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
-    executionEngine: ctx.execution.executionEngine ?? undefined,
-    queryId: b!.hostQueryId, joinIndex: b!.joinStepIndex, sessionId: session.id,
-    plan: advancedPlanForAcquire(plan, ctx.targetRef),
+    ...acquisitionContext(session, ctx.execution), plan: { ...plan, targetRef: ctx.targetRef },
     mode: "trial", scope: "all", allowExpand: true, llmBudgetRemaining: MATCHING_CAPS.maxLlmCallsPerRun,
   };
   const snapshot = await ctx.acquire(request);
   const latest = ctx.latest();
   if (!latest || matchingSaveRevision(latest) !== revision
     || latest.commitLifecycle?.status === "pending" || latest.commitLifecycle?.status === "stale"
-    || latest.hasUnsavedDecisions || !ctx.isContextCurrent(latest)) {
+    || (latest.decisions.length > 0) || !ctx.isContextCurrent(latest)) {
     throw new Error("Matching context changed while retrieving. No evidence was installed.");
   }
   if (snapshot.sessionId !== session.id
@@ -269,17 +268,10 @@ export async function lookupAdvancedMatching(session: MatchingTabSession, propos
   const proposal = session.proposals.find(p => p.proposalId === proposalId);
   if (!run || !b || !proposal || session.commitLifecycle || !ctx.isContextCurrent(session)) throw new Error("Lookup requires a current unlocked Advanced run.");
   const revision = matchingSaveRevision(session);
-  const snapshot = run.snapshot;
   const result = await ctx.lookup({
-    workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
-    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
-    references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
-    executionEngine: ctx.execution.executionEngine ?? undefined,
-    queryId: b.hostQueryId, joinIndex: b.joinStepIndex,
-    sessionId: session.id, plan: snapshot.plan,
-    mode: snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial", scope: snapshot.acquisition.scope,
-    allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
-    lookup: { runId: run.id, evidenceRevision: run.evidenceRevision, sourceParts: requireStringTuple(proposal.mapKey), page } });
+    ...replayAcquisition(session, ctx.execution),
+    lookup: { runId: run.id, evidenceRevision: run.evidenceRevision, sourceParts: requireStringTuple(proposal.mapKey), page },
+  });
   const latest = ctx.latest();
   if (!latest || latest.commitLifecycle || matchingSaveRevision(latest) !== revision || !ctx.isContextCurrent(latest)
     || result.sessionId !== session.id || result.runId !== run.id || result.evidenceRevision !== run.evidenceRevision
@@ -303,7 +295,6 @@ export function invalidateAdvancedOnJoinChange(
     proposals: [],
     candidates: [],
     decisions: [],
-    hasUnsavedDecisions: false,
     selectedProposalId: null,
     commitLifecycle: { status: "stale", reason },
     generation: session.generation + 1,
@@ -324,7 +315,6 @@ export function invalidateRunOnPlanChange(session: MatchingTabSession): Matching
     proposals: [],
     candidates: [],
     decisions: [],
-    hasUnsavedDecisions: false,
     selectedProposalId: null,
     generation: session.generation + 1,
   };
@@ -431,7 +421,6 @@ export async function commitAdvancedMatching(
   // 2) Freshness verify reacquires with frozen acquisition input.
   // 3) TS Apply / Mapping persist.
   const snapshot = run.snapshot;
-  const snapshotMode: "trial" | "mass" = snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial";
   const authorization = matchingAuthorizationRequest(session, ctx.execution, ctx.mapRows);
   if (authorization.producer !== "advanced") return refused("Advanced run is unavailable.");
   const authorized = await ctx.authorize(authorization.args);
@@ -439,17 +428,7 @@ export async function commitAdvancedMatching(
   if (!authorized.ok) return refused(matchingAuthorizationRefusal(authorized));
   const selectedByKey = new Map(selections.map(s => [mapKeyToken(s.sourceParts), s]));
   const decisionsByKey = new Map(session.decisions.map(d => [mapKeyToken(d.mapKey), d]));
-  const request: MatchingAcquireJoinArgs = {
-    workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
-    projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
-    references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
-    executionEngine: ctx.execution.executionEngine ?? undefined,
-    queryId: b.hostQueryId, joinIndex: b.joinStepIndex, sessionId: session.id,
-    plan: snapshot.plan,
-    mode: snapshotMode, scope: snapshot.acquisition.scope,
-    allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
-  };
-  const verified = await ctx.verify({ ...request,
+  const verified = await ctx.verify({ ...replayAcquisition(session, ctx.execution),
     verification: {
       expectedSemanticRevision: snapshot.plan.semanticRevision,
       runId: run.id,
@@ -517,7 +496,6 @@ export function acknowledgeAdvancedReceipt(
     proposals: [],
     candidates: [],
     decisions: [],
-    hasUnsavedDecisions: false,
     selectedProposalId: null,
     generation: session.generation + 1,
     commitLifecycle: { status: "acknowledged", runId: run.id, receipt },

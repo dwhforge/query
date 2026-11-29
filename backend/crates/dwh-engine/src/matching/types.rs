@@ -148,6 +148,17 @@ pub enum MatchingDecisionKind {
     NoSuitableTarget,
 }
 
+/// How a ConfirmProposed / ChooseAlternative decision was produced (ADR-0056 / Phase 1b).
+/// Automatic/bulk confirmation requires stronger evidence than explicit manual confirm.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchingConfirmMode {
+    /// User chose a specific candidate (ConfirmProposed / ChooseAlternative / lookup pick).
+    Manual,
+    /// High-confidence / reviewed-bulk / unambiguous-batch claims.
+    Automatic,
+}
+
 /// User draft decision keyed by map key.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]

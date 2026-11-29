@@ -3,6 +3,7 @@
 use crate::error::{HostError, RpcError};
 use dwh_engine::{
     accept_draft_decision, commit_blocked_reason, gate_commit_write_policy, matching_retrieve,
+    MatchingConfirmMode,
     plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, LlmIntakeRequest,
     MatchingCandidate, MatchingCheckpointPlan, MatchingDecision, MatchingMapRowSnapshot,
     MatchingMergeItem, MatchingPlan, MatchingProposal, MatchingRetrieveRequest,
@@ -375,6 +376,8 @@ pub struct MatchingDraftAcceptArgs {
     pub proposals: Vec<MatchingProposal>,
     pub candidates: Vec<MatchingCandidate>,
     pub decision: MatchingDecision,
+    /// Manual vs automatic/bulk confirmation eligibility (Phase 1b).
+    pub confirm_mode: MatchingConfirmMode,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -402,6 +405,7 @@ pub fn matching_accept_draft(args: MatchingDraftAcceptArgs) -> Result<Value, Rpc
         &proposals,
         &reg,
         &args.decision,
+        args.confirm_mode,
     )
     .map_err(map_err)?;
     let dto = MatchingDraftAcceptResult {
@@ -615,6 +619,7 @@ mod forged_host_tests {
                 proposal_id: "p1".into(),
                 expected_semantic_revision: 1,
             },
+            confirm_mode: MatchingConfirmMode::Manual,
         })
         .expect_err("session");
         assert!(

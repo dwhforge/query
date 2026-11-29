@@ -106,6 +106,7 @@ export type { MatchingCandidateScore } from "./MatchingCandidateScore";
 export type { MatchingCapsDto } from "./MatchingCapsDto";
 export type { MatchingCheckpoint } from "./MatchingCheckpoint";
 export type { MatchingCheckpointPlan } from "./MatchingCheckpointPlan";
+export type { MatchingConfirmMode } from "./MatchingConfirmMode";
 export type { MatchingDatasetPageArgs } from "./MatchingDatasetPageArgs";
 export type { MatchingDecision } from "./MatchingDecision";
 export type { MatchingDecisionKind } from "./MatchingDecisionKind";

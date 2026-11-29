@@ -23,8 +23,8 @@ pub use retrieve::{
     MatchingRunMetrics, MatchingRunMode, MatchingSourceRow, MatchingTargetRow,
 };
 pub use types::{
-    map_key_token, map_row_exists, MatchingAmbiguityPolicy, MatchingCandidate, MatchingDecision,
-    MatchingDecisionKind, MatchingFieldRole, MatchingMapRowSnapshot, MatchingPlan,
+    map_key_token, map_row_exists, MatchingAmbiguityPolicy, MatchingCandidate, MatchingConfirmMode,
+    MatchingDecision, MatchingDecisionKind, MatchingFieldRole, MatchingMapRowSnapshot, MatchingPlan,
     MatchingPlanComparison, MatchingProposal, MatchingProposalState, MatchingProvenance,
     MatchingScopeKind,
 };

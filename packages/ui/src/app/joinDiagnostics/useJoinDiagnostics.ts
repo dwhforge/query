@@ -27,21 +27,15 @@ export function useJoinDiagnostics(options: JoinInput & Pick<JoinPorts,
   }, [controller, options.context, options.skipStatus]);
   const context = options.context;
   const visible = state.context === context;
-  // Persist lease across renders — a fresh `let` each render made onPrepareBusy(false)
-  // pass undefined and leave lensBusy stuck (and could orphan diagnosticsLoading).
-  const lensLeaseRef = useRef<number | undefined>(undefined);
   return { controller,
     diag: visible ? state.diag : null, error: visible ? state.error : null,
     diagnosticsLoading: visible && state.diagnosticsLoading,
     prepareLoading: visible && state.prepareLoading, lensBusy: visible && state.lensBusy,
     prepareLabel: visible ? state.prepareLabel : null,
     sample: visible ? state.sample : null, progress: visible ? state.progress : null,
-    onPrepareBusy: (busy: boolean) => {
-      if (busy) lensLeaseRef.current = controller.lensPrepareBusy(context, true);
-      else {
-        controller.lensPrepareBusy(context, false, lensLeaseRef.current);
-        lensLeaseRef.current = undefined;
-      }
+    beginLensPrepare: () => {
+      const lease = controller.lensPrepareBusy(context, true);
+      return () => controller.lensPrepareBusy(context, false, lease);
     },
   };
 }

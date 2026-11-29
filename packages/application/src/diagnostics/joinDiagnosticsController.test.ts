@@ -69,19 +69,42 @@ const progress = (fraction: number): JoinPrepareProgress => ({ active: true, fra
   assert.equal(h.ticks.size, 0);
   assert.deepEqual(h.counts(), { cancelled: 2, preempted: 2, shown: 0 });
 }
-// Numeric polling, latest poll order, finite/clamped values, completion cleanup.
+// Numeric polling, single outstanding request, finite/clamped values, completion cleanup.
 {
   const h = harness(); const run = h.owner.run("prepare");
   h.tick(); h.progresses[0].resolve(progress(0.426)); await flush();
   assert.equal(h.owner.getSnapshot().progress?.percent, 43);
-  h.tick(); h.tick(); h.progresses[2].resolve(progress(1.5)); await flush();
-  h.progresses[1].resolve(progress(0.1)); await flush();
+  h.tick();
+  for (let i = 0; i < 1000; i++) h.tick();
+  assert.equal(h.progresses.length, 2, "a held poll must not queue more RPCs");
+  h.progresses[1].resolve(progress(1.5)); await flush();
   assert.equal(h.owner.getSnapshot().progress?.percent, 100);
-  h.tick(); h.progresses[3].resolve(progress(NaN)); await flush();
+  h.tick(); h.progresses[2].resolve(progress(NaN)); await flush();
   assert.equal(h.owner.getSnapshot().progress?.percent, 100);
   h.tick(); h.prepares[0].resolve(prepared); await run;
-  h.progresses[4].resolve(progress(0.7)); await flush();
+  h.progresses[3].resolve(progress(0.7)); await flush();
   assert.equal(h.owner.getSnapshot().progress, null);
+}
+// Cancel and supersession must not reset the physical in-flight RPC guard.
+for (const fail of [false, true]) {
+  const h = harness(); const a = h.owner.run("prepare"); h.tick();
+  h.owner.cancel();
+  const b = h.owner.run("diagnostics");
+  for (let i = 0; i < 1000; i++) h.tick();
+  assert.equal(h.progresses.length, 1);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, true);
+  if (fail) h.progresses[0].reject(new Error("old poll"));
+  else h.progresses[0].resolve(progress(0.99));
+  await flush();
+  assert.equal(h.owner.getSnapshot().progress?.percent, 5);
+  h.tick(); assert.equal(h.progresses.length, 2);
+  h.progresses[1].resolve(progress(0.6)); await flush();
+  assert.equal(h.owner.getSnapshot().progress?.percent, 60);
+  h.prepares[0].resolve(prepared); await a;
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, true);
+  h.diagnostics[0].resolve(diag); await b;
+  assert.equal(h.owner.getSnapshot().progress, null);
+  assert.equal(h.ticks.size, 0);
 }
 // Held success/error/status/poll across query, step, project, view ABA and graph edits.
 for (const reason of ["query", "step", "project", "view", "same-target", "graph"]) {

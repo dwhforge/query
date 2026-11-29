@@ -6092,9 +6092,12 @@ function App() {
                         onApplyNearMiss={handleApplyNearMiss}
                         onMapKey={handleMapKeyFromLens}
                         projectIdentity={`${project.project_uid}:${querySessionGenerationRef.current}`}
-                        onPrepareBusy={(busy) => {
-                          joinSession.onPrepareBusy(busy);
-                          if (busy && contextIsCurrent(queryContext)) setOpProgress((cur) => cur?.kind === "quality" ? null : cur);
+                        prepareContextRevision={queryContext.revision}
+                        prepareProgress={lensPrepareBusy ? joinSession.progress : null}
+                        onPrepareStart={() => {
+                          const release = joinSession.beginLensPrepare();
+                          if (contextIsCurrent(queryContext)) setOpProgress((cur) => cur?.kind === "quality" ? null : cur);
+                          return release;
                         }}
                         onRunDiagnostics={runJoinDiagnostics}
                         onCancelDiagnostics={cancelHeavyQuery}

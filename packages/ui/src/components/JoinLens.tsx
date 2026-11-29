@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   ColumnMetadata,
   ConnectionDef,
@@ -13,7 +13,6 @@ import {
   formatJoinPrepareHint,
   formatJoinPrepareStatusHint,
   joinKeyNearMiss,
-  joinPrepareProgress,
   joinPrepareStatus,
   prepareJoinInputs,
   previewPreparedJoinSide,
@@ -537,8 +536,10 @@ export type JoinLensProps = {
     },
   ) => void;
   projectIdentity: string;
-  /** Sync prepare busy to App so top bar doesn't say "computing" in parallel. */
-  onPrepareBusy?: (busy: boolean) => void;
+  /** The App controller owns progress polling. Release only the captured run. */
+  onPrepareStart?: () => () => void;
+  prepareContextRevision?: number;
+  prepareProgress?: Pick<import("@dwhforge/application/diagnostics/joinHost").OpProgressState, "phase" | "percent"> | null;
   /** Run Join diagnostics (Probe lists unmatched samples). */
   onRunDiagnostics?: () => void;
   /** Clear App Join-diagnostics loading + interrupt Host (Cancel while Finding gaps). */
@@ -582,7 +583,9 @@ function JoinLensImpl({
   onApplyNearMiss,
   onMapKey,
   projectIdentity,
-  onPrepareBusy,
+  onPrepareStart,
+  prepareContextRevision,
+  prepareProgress,
   onRunDiagnostics,
   onCancelDiagnostics,
   onModeChange,
@@ -604,8 +607,9 @@ function JoinLensImpl({
     null,
   );
   const [prepareHint, setPrepareHint] = useState<string | null>(null);
-  const [preparePct, setPreparePct] = useState<number | null>(null);
-  const [preparePhase, setPreparePhase] = useState<string | null>(null);
+  const prepareRunRef = useRef<{ release?: () => void } | null>(null);
+  const preparePct = prepareProgress?.percent ?? null;
+  const preparePhase = prepareProgress?.phase ?? null;
   /** Avoid re-firing auto-diag after cancel for the same Join. */
   const autoDiagAttemptedRef = useRef<string>("");
   /** Avoid re-firing auto Show rows for the same Join. */
@@ -675,6 +679,18 @@ function JoinLensImpl({
   // Schema refresh only when the Join identity changes — not on every workspace
   // object churn (that wiped samples and blocked auto Show rows via attempted ref).
   const joinParentsKey = `${hostQueryId}#${joinStepIndex}#${rightQueryId}#${leftOn.join("\0")}#${rightOn.join("\0")}`;
+
+  // Drop ownership on a changed execution scope or unmount. A late result
+  // from the previous Lens must not reload samples or end a newer run.
+  function releasePrepare() {
+    const run = prepareRunRef.current;
+    prepareRunRef.current = null;
+    run?.release?.();
+  }
+  useLayoutEffect(() => {
+    setPrepareLoading(false);
+    return releasePrepare;
+  }, [enabled, projectIdentity, joinParentsKey, workspace, projectRef, connections, sources, prepareContextRevision]);
 
   const connectionsRef = useRef(connections);
   const sourcesRef = useRef(sources);
@@ -858,23 +874,11 @@ function JoinLensImpl({
   ]);
 
   function runPrepare(force = false) {
-    if (!hostQueryId || joinStepIndex < 1 || prepareLoading) return;
+    if (!hostQueryId || joinStepIndex < 1 || prepareRunRef.current) return;
+    const run = { release: onPrepareStart?.() };
+    prepareRunRef.current = run;
     setPrepareLoading(true);
-    onPrepareBusy?.(true);
     void cancelRunningQuery().catch(() => {});
-    setPreparePct(0);
-    setPreparePhase("Queued…");
-    const poll = window.setInterval(() => {
-      void joinPrepareProgress()
-        .then((p) => {
-          if (!p.active && p.fraction <= 0) return;
-          setPreparePct(
-            Math.round(Math.min(1, Math.max(0, p.fraction)) * 100),
-          );
-          setPreparePhase(p.message || p.stage || "Preparing…");
-        })
-        .catch(() => {});
-    }, 250);
     void prepareJoinInputs(
       workspace,
       hostQueryId,
@@ -885,6 +889,7 @@ function JoinLensImpl({
       projectRef,
     )
       .then((r) => {
+        if (prepareRunRef.current !== run) return;
         setPrepared(true);
         setPrepareHint(formatJoinPrepareHint(r));
         setPrepareStatus({
@@ -907,14 +912,12 @@ function JoinLensImpl({
         void loadLinkedSamples({ forcePrepared: true, reason: "prepare" });
       })
       .catch(() => {
-        setPrepared(false);
+        if (prepareRunRef.current === run) setPrepared(false);
       })
       .finally(() => {
-        window.clearInterval(poll);
+        if (prepareRunRef.current !== run) return;
+        releasePrepare();
         setPrepareLoading(false);
-        onPrepareBusy?.(false);
-        setPreparePct(null);
-        setPreparePhase(null);
       });
   }
 
@@ -1069,8 +1072,8 @@ function JoinLensImpl({
     setLeftSideLoading(false);
     setRightSideLoading(false);
     setNearMissLoading(false);
+    releasePrepare();
     setPrepareLoading(false);
-    onPrepareBusy?.(false);
     if (!samplesLoaded) {
       setSamplesError("Load cancelled. Use Retry to load parent rows.");
     }

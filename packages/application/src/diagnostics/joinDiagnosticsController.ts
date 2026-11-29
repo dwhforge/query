@@ -50,6 +50,8 @@ export class JoinDiagnosticsController {
   private statusGeneration = 0;
   private sampleGeneration = 0;
   private stopPoll: (() => void) | null = null;
+  // Shared across polling generations: invalidation cannot cancel an outstanding RPC.
+  private progressInFlight = false;
   constructor(private ports: JoinPorts) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -82,15 +84,17 @@ export class JoinDiagnosticsController {
   private poll(context: QueryContext, generation: number, fallback: string) {
     this.stopPolling();
     let alive = true;
-    let latest = 0;
-    const tick = () => {
-      const request = ++latest;
-      void this.ports.host.progress().then((p) => {
-        if (!alive || request !== latest || !this.current(context, generation) || !Number.isFinite(p.fraction)) return;
+    const tick = async () => {
+      if (!alive || this.progressInFlight || !this.current(context, generation)) return;
+      this.progressInFlight = true;
+      try {
+        const p = await this.ports.host.progress();
+        if (!alive || !this.current(context, generation) || !Number.isFinite(p.fraction)) return;
         if (!p.active && p.fraction <= 0) return;
         this.publish({ progress: { kind: "prepare", phase: p.message || p.stage || fallback,
           percent: Math.round(Math.min(1, Math.max(0, p.fraction)) * 100) } });
-      }).catch(() => {});
+      } catch { /* Progress is optional; the operation owns its error state. */ }
+      finally { this.progressInFlight = false; }
     };
     const stop = this.ports.interval ? this.ports.interval(tick) : (() => {
       const timer = setInterval(tick, 250); return () => clearInterval(timer);

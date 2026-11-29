@@ -101,82 +101,73 @@ pub fn cte_name(query_id: &str, step_idx: usize) -> String {
     format!("q_{}_s{}", sanitize_id(query_id), step_idx)
 }
 
-/// All query ids reachable as dependencies of `root_id` (including itself).
-pub fn reachable_from(workspace: &Workspace, root_id: &str) -> Result<HashSet<String>, String> {
-    let ids: HashSet<String> = workspace.queries.iter().map(|q| q.id.clone()).collect();
-    if !ids.contains(root_id) {
-        return Err(format!("query '{root_id}' not found in workspace"));
+/// Collect the dependency graph for the supplied roots. Only visited queries are
+/// validated: an unrelated broken draft must not prevent focused compilation.
+fn dependency_closure(
+    workspace: &Workspace,
+    roots: impl IntoIterator<Item = String>,
+) -> Result<HashMap<String, Vec<String>>, String> {
+    // Preserve Workspace::query's first-match semantics; ID uniqueness is a
+    // document validation concern, not part of the focused graph traversal.
+    let mut queries = HashMap::new();
+    for q in &workspace.queries {
+        queries.entry(q.id.as_str()).or_insert(q);
     }
-    let mut need = HashSet::new();
-    let mut stack = vec![root_id.to_string()];
+    let mut graph = HashMap::new();
+    let mut stack: Vec<String> = roots.into_iter().collect();
     while let Some(id) = stack.pop() {
-        if !need.insert(id.clone()) {
+        if graph.contains_key(&id) {
             continue;
         }
-        let q = workspace
-            .query(&id)
-            .ok_or_else(|| format!("missing query {id}"))?;
-        for dep in direct_deps_ex(&q.steps, Some(&workspace.key_maps))? {
-            if !ids.contains(&dep) {
-                return Err(format!(
-                    "query '{id}' references unknown query '{dep}'"
-                ));
+        let q = queries.get(id.as_str())
+            .ok_or_else(|| format!("query '{id}' not found in workspace"))?;
+        let deps = direct_deps_ex(&q.steps, Some(&workspace.key_maps))?;
+        for dep in &deps {
+            if !queries.contains_key(dep.as_str()) {
+                return Err(format!("query '{id}' references unknown query '{dep}'"));
             }
-            if dep == id {
+            if dep == &id {
                 return Err(format!("query '{id}' cannot depend on itself"));
             }
-            stack.push(dep);
         }
+        stack.extend(deps.iter().cloned());
+        graph.insert(id, deps);
     }
-    Ok(need)
+    Ok(graph)
+}
+
+/// All query ids reachable as dependencies of `root_id` (including itself).
+pub fn reachable_from(workspace: &Workspace, root_id: &str) -> Result<HashSet<String>, String> {
+    Ok(dependency_closure(workspace, [root_id.to_string()])?.into_keys().collect())
 }
 
 /// Topological order of **all** query ids. Error on unknown deps or cycles.
 pub fn topo_queries(workspace: &Workspace) -> Result<Vec<String>, String> {
-    if !workspace
-        .queries
-        .iter()
-        .any(|q| q.id == workspace.focus_query_id)
-    {
+    if workspace.query(&workspace.focus_query_id).is_none() {
         return Err(format!(
             "focus_query_id '{}' not found in workspace",
             workspace.focus_query_id
         ));
     }
-    let all: HashSet<String> = workspace.queries.iter().map(|q| q.id.clone()).collect();
-    topo_subset(workspace, &all)
+    topo_order(dependency_closure(workspace, workspace.queries.iter().map(|q| q.id.clone()))?)
 }
 
 /// Topological order of `root_id` and its transitive deps only.
 /// Preview/compile of one query must not fail because an unrelated query is empty/broken.
 pub fn topo_queries_from(workspace: &Workspace, root_id: &str) -> Result<Vec<String>, String> {
-    let need = reachable_from(workspace, root_id)?;
-    topo_subset(workspace, &need)
+    topo_order(dependency_closure(workspace, [root_id.to_string()])?)
 }
 
-fn topo_subset(workspace: &Workspace, need: &HashSet<String>) -> Result<Vec<String>, String> {
-    let mut indegree: HashMap<String, usize> = HashMap::new();
+fn topo_order(graph: HashMap<String, Vec<String>>) -> Result<Vec<String>, String> {
+    let mut indegree = HashMap::new();
     let mut adj: HashMap<String, Vec<String>> = HashMap::new();
-
-    for id in need {
-        indegree.entry(id.clone()).or_insert(0);
-    }
-    for id in need {
-        let q = workspace
-            .query(id)
-            .ok_or_else(|| format!("missing query {id}"))?;
-        for dep in direct_deps_ex(&q.steps, Some(&workspace.key_maps))? {
-            if !need.contains(&dep) {
-                continue;
-            }
-            if dep == *id {
-                return Err(format!("query '{id}' cannot depend on itself"));
-            }
-            adj.entry(dep.clone()).or_default().push(id.clone());
-            *indegree.entry(id.clone()).or_insert(0) += 1;
-            indegree.entry(dep).or_insert(0);
+    for (id, deps) in graph {
+        indegree.insert(id.clone(), deps.len());
+        for dep in deps {
+            adj.entry(dep).or_default().push(id.clone());
         }
     }
+    let count = indegree.len();
 
     let mut queue: VecDeque<String> = indegree
         .iter()
@@ -202,7 +193,7 @@ fn topo_subset(workspace: &Workspace, need: &HashSet<String>) -> Result<Vec<Stri
         }
     }
 
-    if order.len() != need.len() {
+    if order.len() != count {
         return Err("cycle detected in query dependencies".into());
     }
     Ok(order)
@@ -263,7 +254,7 @@ pub fn join_left_input_is_expensive(
     if steps_are_derived_expensive(prefix) {
         return Ok(true);
     }
-    for dep in direct_deps(prefix)? {
+    for dep in direct_deps_ex(prefix, Some(&workspace.key_maps))? {
         if query_closure_is_expensive(workspace, &dep)? {
             return Ok(true);
         }
@@ -283,6 +274,66 @@ pub fn join_right_input_is_expensive(
 mod tests {
     use super::*;
     use crate::model::{JoinType, QueryDef, TransformationStep};
+
+    fn query(id: &str, steps: Vec<TransformationStep>) -> QueryDef {
+        QueryDef { id: id.into(), name: id.into(), steps, execution: Default::default() }
+    }
+
+    fn from(id: &str) -> TransformationStep {
+        TransformationStep::FromQuery { query_id: id.into() }
+    }
+
+    #[test]
+    fn focused_graph_ignores_unrelated_invalid_queries() {
+        let ws = Workspace {
+            queries: vec![
+                query("root", vec![from("a"), from("b"), from("a")]),
+                query("b", vec![from("shared")]),
+                query("a", vec![from("shared")]),
+                query("shared", vec![]),
+                query("broken", vec![from("missing")]),
+            ],
+            focus_query_id: "root".into(),
+            key_maps: vec![],
+        };
+        assert_eq!(topo_queries_from(&ws, "root").unwrap(), vec!["shared", "a", "b", "root"]);
+        assert_eq!(reachable_from(&ws, "root").unwrap().len(), 4);
+        assert!(topo_queries(&ws).unwrap_err().contains("unknown query 'missing'"));
+        assert!(topo_queries_from(&ws, "broken").is_err());
+    }
+
+    #[test]
+    fn focused_graph_rejects_cycles_and_self_dependencies() {
+        let ws = Workspace {
+            queries: vec![query("a", vec![from("b")]), query("b", vec![from("a")]),
+                query("self", vec![from("self")])],
+            focus_query_id: "a".into(),
+            key_maps: vec![],
+        };
+        assert_eq!(topo_queries_from(&ws, "a").unwrap_err(), "cycle detected in query dependencies");
+        assert!(topo_queries_from(&ws, "self").unwrap_err().contains("cannot depend on itself"));
+        assert!(topo_queries_from(&ws, "absent").is_err());
+    }
+
+    #[test]
+    fn join_left_expense_includes_query_backed_mapping() {
+        let mut map = crate::model::KeyMapDef::new("qm", "Mapping");
+        map.storage = KeyMapStorage::Query { query_id: "lookup".into() };
+        let apply = TransformationStep::ApplyKeyMap {
+            columns: vec![], output_bindings: vec![], as_of_column: None,
+            map_id: "qm".into(), entries: vec![],
+        };
+        let ws = Workspace {
+            queries: vec![
+                query("fact", vec![apply]),
+                query("lookup", vec![TransformationStep::CustomSql { raw_sql: "select 1".into() }]),
+            ],
+            focus_query_id: "fact".into(),
+            key_maps: vec![map],
+        };
+        assert_eq!(topo_queries_from(&ws, "fact").unwrap(), vec!["lookup", "fact"]);
+        assert!(join_left_input_is_expensive(&ws, "fact", 1).unwrap());
+    }
 
     #[test]
     fn topo_join_dependency() {

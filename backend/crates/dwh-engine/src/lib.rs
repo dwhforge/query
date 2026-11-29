@@ -78,7 +78,8 @@ pub use key_match::{FuzzyPair, KeyMatchOptions};
 pub use matching::{
     matching_pair_evidence, accept_draft_decision, bulk_saveable, classify_merge, commit_blocked_reason,
     detect_proposal_conflicts, gate_commit_write_policy, map_key_token, map_row_exists,
-    matching_retrieve, plan_bulk_confirm, validate_llm_intake, LlmIntakeRequest,
+    matching_persist_plan_fingerprint, matching_retrieve, merge_items_to_dirty_delta,
+    plan_bulk_confirm, validate_llm_intake, LlmIntakeRequest,
     MatchingAmbiguityPolicy, MatchingCandidate, MatchingCandidateScore, MatchingConfirmMode,
     MatchingDecision, MatchingDecisionKind, MatchingFieldRole, MatchingMapRowSnapshot,
     MatchingMergeItem, MatchingMergeOutcome,

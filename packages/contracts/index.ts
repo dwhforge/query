@@ -129,6 +129,7 @@ export type { MatchingLookupPage } from "./MatchingLookupPage";
 export type { MatchingMapRowSnapshot } from "./MatchingMapRowSnapshot";
 export type { MatchingMergeItem } from "./MatchingMergeItem";
 export type { MatchingMergeOutcome } from "./MatchingMergeOutcome";
+export type { MatchingPersistPlanReceipt } from "./MatchingPersistPlanReceipt";
 export type { MatchingPlan } from "./MatchingPlan";
 export type { MatchingPlanCommitArgs } from "./MatchingPlanCommitArgs";
 export type { MatchingPlanCommitResult } from "./MatchingPlanCommitResult";

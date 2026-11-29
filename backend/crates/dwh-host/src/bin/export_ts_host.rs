@@ -8,8 +8,8 @@ use dwh_host::commands::matching::{
     MatchingRunCacheEvictArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
-    MatchingPlanCommitResult, MatchingProgressArgs, MatchingProgressListArgs,
-    MatchingPublishSourceArgs,
+    MatchingPersistPlanReceipt, MatchingPlanCommitResult, MatchingProgressArgs,
+    MatchingProgressListArgs, MatchingPublishSourceArgs,
 };
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
@@ -143,6 +143,7 @@ fn main() {
     MatchingDraftAcceptResult::export_all_to(&out).expect("export MatchingDraftAcceptResult");
     MatchingPlanCommitArgs::export_all_to(&out).expect("export MatchingPlanCommitArgs");
     MatchingPlanCommitResult::export_all_to(&out).expect("export MatchingPlanCommitResult");
+    MatchingPersistPlanReceipt::export_all_to(&out).expect("export MatchingPersistPlanReceipt");
     MatchingRunCacheEvictArgs::export_all_to(&out).expect("export MatchingRunCacheEvictArgs");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.

@@ -1,9 +1,14 @@
 //! Map-key merge / bulk classify (ADR-0044). Fixtures before UI.
+//!
+//! Phase 1b: Host merge outcomes become Phase 1a [`KeyMapDirtyDelta`] inputs.
+//! Commit-plan ≠ durable Save — callers persist via `write_key_map_with_delta`.
 
 use super::types::{map_key_token, MatchingMapRowSnapshot};
 use super::validate::MaterializedDecision;
+use crate::key_map_delta::{KeyMapDirtyBaseline, KeyMapDirtyDelta};
+use dwh_pipeline::KeyMapEntry;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
@@ -204,6 +209,90 @@ pub fn commit_blocked_reason(items: &[MatchingMergeItem]) -> Option<&'static str
     None
 }
 
+/// Build a Phase 1a dirty delta from saveable merge items (Add / Replace only).
+/// AlreadyMatches are omitted (no warehouse mutation). Blocked outcomes refuse.
+///
+/// `output_columns` names Mapping outputs in order; must match proposed_outputs arity.
+pub fn merge_items_to_dirty_delta(
+    items: &[MatchingMergeItem],
+    output_columns: &[String],
+    live: &HashMap<String, MatchingMapRowSnapshot>,
+) -> Result<KeyMapDirtyDelta, &'static str> {
+    if commit_blocked_reason(items).is_some() {
+        return Err("commit_blocked");
+    }
+    let mut upserts = Vec::new();
+    let mut baselines = Vec::new();
+    for item in items {
+        match item.outcome {
+            MatchingMergeOutcome::AlreadyMatches => continue,
+            MatchingMergeOutcome::Add | MatchingMergeOutcome::Replace => {
+                let outs = item
+                    .proposed_outputs
+                    .as_ref()
+                    .ok_or("missing_proposed_outputs")?;
+                if outs.len() != output_columns.len() {
+                    return Err("output_arity_mismatch");
+                }
+                upserts.push(KeyMapEntry::parts_multi(item.map_key.clone(), outs.clone()));
+                let token = map_key_token(&item.map_key);
+                let live_row = live.get(&token);
+                let mut output_map = BTreeMap::new();
+                if let Some(live_r) = live_row {
+                    for (i, col) in output_columns.iter().enumerate() {
+                        output_map.insert(
+                            col.clone(),
+                            live_r.output_values.get(i).cloned().unwrap_or_default(),
+                        );
+                    }
+                }
+                baselines.push(KeyMapDirtyBaseline {
+                    from_parts: item.map_key.clone(),
+                    valid_from: None,
+                    existed: live_row.is_some(),
+                    outputs: output_map,
+                    attrs: BTreeMap::new(),
+                });
+            }
+            MatchingMergeOutcome::ConflictProposals
+            | MatchingMergeOutcome::NeedsExplicitReplace
+            | MatchingMergeOutcome::StaleBaseline => {
+                return Err("commit_blocked");
+            }
+        }
+    }
+    Ok(KeyMapDirtyDelta {
+        upserts,
+        deleted: vec![],
+        baselines,
+    })
+}
+
+/// Fingerprint the exact decision set + dirty delta submitted for Save (persistence receipt).
+pub fn matching_persist_plan_fingerprint(
+    decisions: &[MaterializedDecision],
+    delta: &KeyMapDirtyDelta,
+) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for d in decisions {
+        d.map_key.hash(&mut h);
+        d.candidate_id.hash(&mut h);
+        d.output_values.hash(&mut h);
+        d.proposal_id.hash(&mut h);
+    }
+    for u in &delta.upserts {
+        u.from_parts.hash(&mut h);
+        u.output_values.hash(&mut h);
+    }
+    for b in &delta.baselines {
+        b.from_parts.hash(&mut h);
+        b.existed.hash(&mut h);
+    }
+    format!("{:016x}", h.finish())
+}
+
 #[cfg(test)]
 mod merge_matrix_tests {
     use super::*;
@@ -238,6 +327,38 @@ mod merge_matrix_tests {
         let d = dec(&["a1", "Eurpope"], &["1"], 1);
         let item = classify_merge(&d, &HashMap::new(), &HashMap::new(), &HashSet::new());
         assert_eq!(item.outcome, MatchingMergeOutcome::Add);
+    }
+
+    #[test]
+    fn merge_items_emit_phase1a_dirty_delta_for_add_and_replace() {
+        let decisions = vec![
+            dec(&["new"], &["N"], 1),
+            dec(&["old"], &["O2"], 2),
+        ];
+        let live = map_of(vec![row(&["old"], &["O1"])]);
+        let baseline = map_of(vec![row(&["old"], &["O1"])]);
+        let mut explicit = HashSet::new();
+        explicit.insert(map_key_token(&["old".into()]));
+        let items = plan_bulk_confirm(&decisions, &baseline, &live, &explicit);
+        let delta = merge_items_to_dirty_delta(&items, &["id".into()], &live).expect("delta");
+        assert_eq!(delta.upserts.len(), 2);
+        assert_eq!(delta.baselines.len(), 2);
+        assert!(delta.baselines.iter().any(|b| b.from_parts == ["old"] && b.existed));
+        assert!(delta.baselines.iter().any(|b| b.from_parts == ["new"] && !b.existed));
+        let fp = matching_persist_plan_fingerprint(&decisions, &delta);
+        assert_eq!(fp.len(), 16);
+        assert_eq!(matching_persist_plan_fingerprint(&decisions, &delta), fp);
+    }
+
+    #[test]
+    fn blocked_merge_refuses_dirty_delta() {
+        let decisions = vec![dec(&["k"], &["1"], 1)];
+        let live = map_of(vec![row(&["k"], &["other"])]);
+        let items = plan_bulk_confirm(&decisions, &HashMap::new(), &live, &HashSet::new());
+        assert!(matches!(
+            merge_items_to_dirty_delta(&items, &["id".into()], &live),
+            Err("commit_blocked")
+        ));
     }
 
     #[test]

@@ -16,7 +16,8 @@ pub use caps::{
 };
 pub use merge::{
     bulk_saveable, classify_merge, commit_blocked_reason, detect_proposal_conflicts,
-    plan_bulk_confirm, MatchingMergeItem, MatchingMergeOutcome,
+    matching_persist_plan_fingerprint, merge_items_to_dirty_delta, plan_bulk_confirm,
+    MatchingMergeItem, MatchingMergeOutcome,
 };
 pub use retrieve::{
     matching_pair_evidence, matching_retrieve, MatchingCandidateScore, MatchingRetrieveRequest, MatchingRetrieveResult,

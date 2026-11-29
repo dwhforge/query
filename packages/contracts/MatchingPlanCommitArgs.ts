@@ -2,4 +2,8 @@
 import type { MatchingMapRowSnapshot } from "./MatchingMapRowSnapshot";
 import type { MaterializedDecision } from "./MaterializedDecision";
 
-export type MatchingPlanCommitArgs = { decisions: Array<MaterializedDecision>, baseline: Array<MatchingMapRowSnapshot>, live: Array<MatchingMapRowSnapshot>, explicitReplaceKeys: Array<Array<string>>, writeAllowed: boolean, writeRefusalReason?: string, };
+export type MatchingPlanCommitArgs = { decisions: Array<MaterializedDecision>, baseline: Array<MatchingMapRowSnapshot>, live: Array<MatchingMapRowSnapshot>, explicitReplaceKeys: Array<Array<string>>, writeAllowed: boolean, writeRefusalReason?: string, 
+/**
+ * Mapping output column names (arity must match materialized outputs).
+ */
+outputColumns: Array<string>, };

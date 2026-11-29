@@ -55,6 +55,7 @@ export type {
   MatchingDraftAcceptResult,
   MatchingPlanCommitArgs,
   MatchingPlanCommitResult,
+  MatchingPersistPlanReceipt,
   MatchingMergeItem,
   MatchingMergeOutcome,
   MaterializedDecision,

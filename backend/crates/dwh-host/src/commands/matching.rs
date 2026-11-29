@@ -3,8 +3,8 @@
 use crate::error::{HostError, RpcError};
 use dwh_engine::{
     accept_draft_decision, commit_blocked_reason, gate_commit_write_policy, matching_retrieve,
-    MatchingConfirmMode,
-    plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, LlmIntakeRequest,
+    matching_persist_plan_fingerprint, merge_items_to_dirty_delta, MatchingConfirmMode,
+    plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, KeyMapDirtyDelta, LlmIntakeRequest,
     MatchingCandidate, MatchingCheckpointPlan, MatchingDecision, MatchingMapRowSnapshot,
     MatchingMergeItem, MatchingPlan, MatchingProposal, MatchingRetrieveRequest,
     MatchingValidateError, MaterializedDecision,
@@ -486,6 +486,21 @@ pub struct MatchingPlanCommitArgs {
     #[serde(default)]
     #[ts(optional)]
     pub write_refusal_reason: Option<String>,
+    /// Mapping output column names (arity must match materialized outputs).
+    #[serde(default)]
+    pub output_columns: Vec<String>,
+}
+
+/// Binds the exact decision set + dirty delta planned for Save (Phase 1b).
+/// In-flight edits after this receipt must remain independent drafts.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingPersistPlanReceipt {
+    pub fingerprint: String,
+    #[ts(type = "number")]
+    pub decision_count: u32,
+    #[ts(type = "number")]
+    pub upsert_count: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -495,6 +510,13 @@ pub struct MatchingPlanCommitResult {
     #[ts(optional)]
     pub blocked_reason: Option<String>,
     pub items: Vec<MatchingMergeItem>,
+    /// Phase 1a dirty delta when `ok` — persist via `write_key_map` / dirty-delta only.
+    #[serde(default)]
+    #[ts(optional)]
+    pub dirty_delta: Option<KeyMapDirtyDelta>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub persist_receipt: Option<MatchingPersistPlanReceipt>,
 }
 
 fn matching_default_page_size() -> u64 {
@@ -567,8 +589,9 @@ pub struct MatchingPublishSourceArgs {
     pub max_batches: Option<u64>,
 }
 
-/// Plan a Matching commit: merge classify + write-policy gate.
+/// Plan a Matching commit: merge classify + write-policy gate + Phase 1a dirty delta.
 /// On conflict/stale/needs-replace in the set → ok=false, no implied partial Save.
+/// Persistence receipt binds the exact decision set and delta; Saved only after KeyMap write.
 pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcError> {
     gate_commit_write_policy(args.write_allowed, args.write_refusal_reason.as_deref())
         .map_err(map_err)?;
@@ -585,10 +608,36 @@ pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcEr
         .collect();
     let items = plan_bulk_confirm(&args.decisions, &baseline, &live, &explicit);
     let blocked = commit_blocked_reason(&items).map(|s| s.to_string());
+    let (dirty_delta, persist_receipt) = if blocked.is_none() && !args.output_columns.is_empty() {
+        match merge_items_to_dirty_delta(&items, &args.output_columns, &live) {
+            Ok(delta) => {
+                let fingerprint = matching_persist_plan_fingerprint(&args.decisions, &delta);
+                let receipt = MatchingPersistPlanReceipt {
+                    fingerprint,
+                    decision_count: args.decisions.len() as u32,
+                    upsert_count: delta.upserts.len() as u32,
+                };
+                (Some(delta), Some(receipt))
+            }
+            Err(reason) => {
+                return Ok(serde_json::to_value(MatchingPlanCommitResult {
+                    ok: false,
+                    blocked_reason: Some(reason.to_string()),
+                    items,
+                    dirty_delta: None,
+                    persist_receipt: None,
+                }).map_err(|e| RpcError::from(e.to_string()))?);
+            }
+        }
+    } else {
+        (None, None)
+    };
     let dto = MatchingPlanCommitResult {
         ok: blocked.is_none(),
         blocked_reason: blocked,
         items,
+        dirty_delta,
+        persist_receipt,
     };
     serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
 }
@@ -697,6 +746,7 @@ mod forged_host_tests {
             explicit_replace_keys: vec![],
             write_allowed: false,
             write_refusal_reason: Some("import write-back is not allowed".into()),
+            output_columns: vec![],
         })
         .expect_err("ro");
         assert!(err.message().contains("write_policy_refused"), "{}", err.message());
@@ -726,10 +776,38 @@ mod forged_host_tests {
             explicit_replace_keys: vec![],
             write_allowed: true,
             write_refusal_reason: None,
+            output_columns: vec!["id".into()],
         })
         .expect("rpc ok");
         assert_eq!(out["ok"], false);
         assert_eq!(out["blockedReason"], "stale_baseline");
+        assert!(out.get("dirtyDelta").map(|v| v.is_null()).unwrap_or(true));
+    }
+
+    #[test]
+    fn host_commit_emits_dirty_delta_and_persist_receipt() {
+        let out = matching_plan_commit(MatchingPlanCommitArgs {
+            decisions: vec![MaterializedDecision {
+                map_key: vec!["k".into()],
+                candidate_id: "c".into(),
+                target_id: "1".into(),
+                output_values: vec!["1".into()],
+                proposal_id: "p".into(),
+                affected_source_rows: 2,
+            }],
+            baseline: vec![],
+            live: vec![],
+            explicit_replace_keys: vec![],
+            write_allowed: true,
+            write_refusal_reason: None,
+            output_columns: vec!["id".into()],
+        })
+        .expect("rpc ok");
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["dirtyDelta"]["upserts"].as_array().unwrap().len(), 1);
+        assert_eq!(out["persistReceipt"]["upsertCount"], 1);
+        assert_eq!(out["persistReceipt"]["decisionCount"], 1);
+        assert!(out["persistReceipt"]["fingerprint"].as_str().unwrap().len() == 16);
     }
 
     #[test]

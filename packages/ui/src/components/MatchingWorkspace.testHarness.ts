@@ -23,8 +23,23 @@ const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "ts
   if (window.nullSource) report.sources[0].source.parts[0] = null;
   if (window.incomplete) report.right_truncated = true;
   window.report = report; window.calls = []; window.pendingLlm = []; window.saved = [];
+  // This harness mocks the Host boundary, not the merge algorithm. The real
+  // Rust authority and atomic project Apply remain covered by Electron tests.
+  function authorize(args){
+    const session = window.session;
+    const materialized = args.decisions.map(d => {
+      const proposal = session.proposals.find(p=>p.proposalId===d.proposalId);
+      const candidate = session.candidates.find(c=>c.candidateId===d.candidateId);
+      return {sourceParts:proposal.mapKey, outputValues:candidate.outputValues, candidateId:d.candidateId};
+    });
+    return {ok:true,sessionId:args.sessionId,runId:args.runId,evidenceRevision:args.evidenceRevision,
+      materialized,mergeItems:[],finalDiff:materialized.map(m=>({mapKey:m.sourceParts,kind:'add',newOutputs:m.outputValues,origin:'fixture',affectedSourceRows:1})),
+      finalDiffSummary:{adds:materialized.length,changes:0,unresolved:0,affectedSourceRows:materialized.length}};
+  }
+  const emptyBaseline = {complete:true,coverage:'fixture',rows:[]};
   setHostPlatform({invoke: async(cmd,args) => {
     window.calls.push({cmd,args});
+    if (cmd==='matching_authorize_basic_save'||cmd==='matching_authorize_join_save') return authorize(args);
     if (cmd==='llm_chat') return new Promise((resolve, reject) => window.pendingLlm.push({resolve, reject}));
     throw new Error(cmd);
   }, open: async () => null, save: async () => null, revealItemInDir: async () => {}});
@@ -77,13 +92,13 @@ const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "ts
     // The App's synchronous latest() (pending commit lifecycle) must be visible to the
     // producer commit before React re-renders, so onChange updates the live ref eagerly.
     function commit(next){ live.current = next; window.session = next; setSession(next); }
-    return createElement(MatchingWorkspace,{session,onChange:commit,baseline:window.baseline,
+    return createElement(MatchingWorkspace,{session,onChange:commit,baseline:window.baseline??emptyBaseline,
       onMergeBasicLlm:(runId,text,sent)=>setSession(s=>mergeBasicLlm(s,runId,text,sent)),
       onRunBasic:async s => { window.calls.push({cmd:'retrieve'});
         if(window.holdRetrieve) await new Promise(resolve => window.releaseRetrieve = resolve);
         if (s.matchingMode === 'advanced') return runAdvancedMatching(s, { execution: {}, targetRef: s.joinBinding.rightQueryId,
           isContextCurrent: () => true,
-          acquire: async (args) => { window.calls.push({cmd:'acquire',args}); const snapshot = advSnapshot(args.runId, args.plan.semanticRevision); snapshot.acquisition.joinIndex = args.joinIndex; snapshot.plan.scope = args.plan.scope; return snapshot; },
+          acquire: async (args) => { window.calls.push({cmd:'acquire',args}); const snapshot = advSnapshot(args.sessionId+':'+window.calls.length, args.plan.semanticRevision); snapshot.acquisition.joinIndex = args.joinIndex; snapshot.plan.scope = args.plan.scope; return snapshot; },
           latest: () => window.advancedLive.current });
         return adaptBasicReport(s,report,'browser:'+s.generation); },
       onSaveToMap:async({session:s}) => {
@@ -91,10 +106,10 @@ const harness = buildSync({ stdin: { resolveDir: COMPONENT_APP_ROOT, loader: "ts
           const receipt = { status: "applied", contextFingerprint: "next", projectIdentity: "p:0",
             joinStepIndex: 2, appliedCount: s.decisions.length,
             matchingSessionId: "browser", matchingRunId: s.advancedRun.id };
-          return commitAdvancedMatching(s, { execution: {},
+          return commitAdvancedMatching(s, { execution: {}, mapRows: [], authorize: async args => authorize(args),
             isContextCurrent: () => true,
             verify: async (args) => { window.calls.push({cmd:'verify'});
-              return { sessionId: "browser", runId: args.runId, evidenceRevision: args.evidenceRevision,
+              return { sessionId: "browser", runId: args.verification.runId, evidenceRevision: args.verification.evidenceRevision,
                 materialized: args.verification.decisions.map(d => ({ sourceParts: d.sourceParts, outputValues: d.outputValues, candidateId: d.candidateId })) }; },
             write: async (latest, materialized) => { window.saved.push(materialized);
               return { result: "applied", message: "Applied " + materialized.length, receipt: receipt }; },

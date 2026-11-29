@@ -1,10 +1,9 @@
+import { unpackInvokeReply, type InvokeReply } from "@dwhforge/application";
 import {
   HostRpcError,
   isHostCancelled,
   isHostConflict,
-  isTransportEnvelope,
   normalizeHostReject,
-  unpackInvokeReply,
 } from "./hostRpc";
 
 function assert(cond: boolean, msg: string) {
@@ -55,22 +54,14 @@ const nestedDomain = unpackInvokeReply({
 assert(nestedDomain.ok === false, "nested domain ok:false preserved");
 assert(nestedDomain.log === "dbt failed", "nested domain payload");
 
-assert(unpackInvokeReply(null) === null, "null passthrough");
-assert(unpackInvokeReply(42) === 42, "primitive passthrough");
-assert(unpackInvokeReply("x") === "x", "string passthrough");
-
-// Top-level domain {ok,log} is not a transport envelope (ADR-0056).
-const domainFail = { ok: false as const, log: "dbt failed", code: 1 };
-assert(!isTransportEnvelope(domainFail), "domain ok:false is not envelope");
-assert(
-  unpackInvokeReply(domainFail).ok === false &&
-    unpackInvokeReply(domainFail).log === "dbt failed",
-  "domain {ok,log} passthrough",
-);
-const domainOk = { ok: true as const, log: "ok" };
-assert(!isTransportEnvelope(domainOk), "domain ok:true without result");
-assert(unpackInvokeReply(domainOk).ok === true, "domain ok:true passthrough");
-
+assert(unpackInvokeReply({ ok: true, result: null }) === null, "null payload");
+assert(unpackInvokeReply({ ok: true, result: 42 }) === 42, "primitive payload");
+for (const malformed of [null, 42, { ok: true }, { ok: false, log: "dbt failed" }]) {
+  let rejected = false;
+  try { unpackInvokeReply(malformed as InvokeReply<unknown>); } catch { rejected = true; }
+  assert(rejected, "malformed transport reply is not a domain result");
+}
+assert(!isHostCancelled(new HostRpcError("cancelled?", {kind: "validation", message: "cancelled?"})), "typed errors override wording");
 try {
   unpackInvokeReply({
     ok: false as const,

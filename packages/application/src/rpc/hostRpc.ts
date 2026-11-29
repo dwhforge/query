@@ -33,18 +33,12 @@ export function isHostRpcError(e: unknown): e is HostRpcError {
 }
 
 export function isHostCancelled(e: unknown): boolean {
-  if (e instanceof HostRpcError && e.kind === "cancelled") return true;
-  const msg = e instanceof Error ? e.message : String(e);
-  // Also match `String(err)` forms ("Error: Preview superseded.") and bare banners.
-  if (/preview cancelled|superseded|cancelled/i.test(msg)) return true;
-  if (e instanceof Error && /preview cancelled|superseded|cancelled/i.test(String(e))) {
-    return true;
-  }
-  return false;
+  if (e instanceof HostRpcError && e.kind !== null) return e.kind === "cancelled";
+  return /preview cancelled|superseded|cancelled/i.test(e instanceof Error ? e.message : String(e));
 }
 
 export function isHostConflict(e: unknown): boolean {
-  if (e instanceof HostRpcError && e.kind === "conflict") return true;
+  if (e instanceof HostRpcError && e.kind !== null) return e.kind === "conflict";
   const msg = e instanceof Error ? e.message : String(e);
   return /refused|hash mismatch|conflict|concurrently/i.test(msg);
 }
@@ -63,36 +57,14 @@ export function normalizeHostReject(e: unknown): HostRpcError {
     const detail = rec.errorDetail ?? rec.error_detail ?? null;
     return new HostRpcError(message, detail);
   }
-  if (e instanceof Error) return new HostRpcError(e.message, null);
   return new HostRpcError(String(e), null);
 }
 
-/**
- * True when `reply` is an ADR-0029 transport envelope, not a domain payload.
- *
- * Domain results may contain an `ok` field (e.g. `{ ok, log }` from parse/build
- * export). Those are NOT envelopes: envelopes always carry `result` on success
- * or `message` / `errorDetail` / `error_detail` on failure (ADR-0056).
- */
-export function isTransportEnvelope(reply: unknown): reply is InvokeReply<unknown> {
-  if (!reply || typeof reply !== "object") return false;
-  const rec = reply as Record<string, unknown>;
-  if (typeof rec.ok !== "boolean") return false;
-  if (rec.ok === true) return "result" in rec;
-  return "message" in rec || "errorDetail" in rec || "error_detail" in rec;
-}
-
-/**
- * Unpack an ADR-0029 transport envelope.
- * For **adapters only** (Electron platform → HostClient). Application
- * `createInvoker` assumes the client already returns decoded payloads.
- * Domain payloads that happen to include `ok` must pass through unchanged.
- */
-export function unpackInvokeReply<T>(reply: InvokeReply<T> | T): T {
-  if (!isTransportEnvelope(reply)) return reply as T;
-  if (reply.ok) return reply.result as T;
-  throw normalizeHostReject({
-    message: reply.message,
-    errorDetail: reply.errorDetail ?? reply.error_detail ?? null,
-  });
+/** Decode the Electron IPC envelope at the desktop adapter, never a domain payload. */
+export function unpackInvokeReply<T>(reply: InvokeReply<T>): T {
+  if (reply && reply.ok === true && "result" in reply) return reply.result;
+  if (reply && reply.ok === false && typeof reply.message === "string") {
+    throw new HostRpcError(reply.message, reply.errorDetail ?? reply.error_detail ?? null);
+  }
+  throw new HostRpcError("Invalid Host IPC reply");
 }

@@ -11,6 +11,7 @@ import type {
   SourceDef,
   Workspace,
 } from "../models/pipeline";
+import type { JoinDiagnostics, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress, LoadProjectArgs } from "@dwhforge/contracts";
 import type { HostClient } from "../ports/hostClient";
 import { saveProjectArgs } from "./hostArgs";
 import { createInvoker, type Invoker } from "./createInvoker";
@@ -37,7 +38,7 @@ export function projectRefContext(
   };
 }
 
-function refArgs(projectRef?: ProjectRefContext): Record<string, unknown> {
+export function projectRefArgs(projectRef?: ProjectRefContext) {
   return {
     projectFile: projectRef?.projectFile,
     projectUid: projectRef?.projectUid,
@@ -54,8 +55,6 @@ export type PreviewWorkspaceOpts = {
 
 export type HostOperations = {
   readonly invoke: Invoker;
-  readonly client: HostClient;
-  projectRefContext: typeof projectRefContext;
   loadProject(path: string, remember?: boolean): Promise<ProjectContext>;
   /** Desktop save path (updates last-opened when remember semantics apply in Host). */
   saveProject(path: string, project: Project): Promise<ProjectContext>;
@@ -81,7 +80,10 @@ export type HostOperations = {
     connections?: ConnectionDef[],
     sources?: SourceDef[],
     projectRef?: ProjectRefContext,
-  ): Promise<Record<string, unknown>>;
+  ): Promise<JoinDiagnostics>;
+  prepareJoinInputs(workspace: Workspace, hostQueryId: string, joinStepIndex: number, connections?: ConnectionDef[], sources?: SourceDef[], force?: boolean, projectRef?: ProjectRefContext): Promise<JoinPrepareResult>;
+  joinPrepareStatus(workspace: Workspace, hostQueryId: string, joinStepIndex: number, sources?: SourceDef[], connections?: ConnectionDef[], projectRef?: ProjectRefContext): Promise<JoinPrepareStatus>;
+  joinPrepareProgress(): Promise<JoinPrepareProgress>;
   exportDbt(args: Record<string, unknown>): Promise<{ path: string; files: string[]; dbt_parse_ok: boolean }>;
   cancelRunningQuery(): Promise<boolean>;
 };
@@ -90,10 +92,8 @@ export function createHostOperations(client: HostClient): HostOperations {
   const invoke = createInvoker(client);
   return {
     invoke,
-    client,
-    projectRefContext,
     loadProject(path, remember = false) {
-      return invoke<ProjectContext>("load_project", { path, remember });
+      return invoke<ProjectContext>("load_project", { path, remember } satisfies LoadProjectArgs);
     },
     saveProject(path, project) {
       return invoke<ProjectContext>("save_project", saveProjectArgs(path, project));
@@ -106,7 +106,7 @@ export function createHostOperations(client: HostClient): HostOperations {
         workspace,
         connections,
         sources,
-        ...refArgs(projectRef),
+        ...projectRefArgs(projectRef),
         rowLimit: opts?.rowLimit,
         fullPreview: opts?.fullPreview === true,
       });
@@ -116,7 +116,7 @@ export function createHostOperations(client: HostClient): HostOperations {
         workspace,
         connections,
         sources,
-        ...refArgs(projectRef),
+        ...projectRefArgs(projectRef),
       });
     },
     joinDiagnostics(workspace, hostQueryId, joinStepIndex, connections = [], sources = [], projectRef) {
@@ -126,8 +126,17 @@ export function createHostOperations(client: HostClient): HostOperations {
         joinStepIndex,
         connections,
         sources,
-        ...refArgs(projectRef),
+        ...projectRefArgs(projectRef),
       });
+    },
+    prepareJoinInputs(workspace, hostQueryId, joinStepIndex, connections = [], sources = [], force = false, projectRef) {
+      return invoke("prepare_join_inputs", { workspace, hostQueryId, joinStepIndex, connections, sources, force, ...projectRefArgs(projectRef) });
+    },
+    joinPrepareStatus(workspace, hostQueryId, joinStepIndex, sources = [], connections = [], projectRef) {
+      return invoke("join_prepare_status", { workspace, hostQueryId, joinStepIndex, connections, sources, ...projectRefArgs(projectRef) });
+    },
+    joinPrepareProgress() {
+      return invoke("join_prepare_progress");
     },
     exportDbt(args) {
       return invoke("export_dbt", args);

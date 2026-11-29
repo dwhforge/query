@@ -257,3 +257,16 @@ for (const drift of ["edit", "replace"]) {
   assert.equal(h.calls.resets.length, 0);
 }
 console.log("projectController tests passed (slow Save/SaveAs/Open/lab, drafts, guards, acknowledgement and refresh)");
+
+// A replacement during a native Save As picker must not save the new project.
+{
+  const h = harness();
+  const picker = deferred<string | null>();
+  h.ports.pickSave = () => picker.promise;
+  const saving = h.controller.save(true);
+  h.controller.applyLoaded(projectContext(emptyProject("replacement"), "/replacement.json"));
+  picker.resolve("/old-copy.json");
+  assert.equal(await saving, false);
+  assert.equal(h.calls.saves.length, 0);
+  assert.equal(h.rootPath, "/replacement.json");
+}

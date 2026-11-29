@@ -1,4 +1,4 @@
-import type { MatchingMergeItem } from "@dwhforge/contracts";
+import type { MatchingMergeItem, MatchingJoinMaterialized } from "@dwhforge/contracts";
 import { QueryWorkspace } from "./components/query/QueryWorkspace";
 import type { JoinDraftReader } from "./components/query/QueryStepEditor";
 import {
@@ -133,11 +133,11 @@ import { saveDatasetMatching } from "./app/matching/saveDatasetMapping";
 import { createMatchingDemoSession } from "./app/matching/executionPolicy";
 import { buildLensMatchingPlan } from "./app/matching/planDefaults";
 import { matchingSaveRevision } from "./app/matching/saveRevision";
+import { matchingMapRows, matchingAuthorizationRequest, authorizationMatchesReview, verificationMatchesAuthorization, matchingAuthorizationRefusal } from "@dwhforge/application/matching/authorization";
 import type { MatchingSaveResult } from "./app/matching/matchingSaveResult";
 import {
   emptyMatchingSession,
   newMatchingSessionId,
-  requireStringTuple,
   type MatchingTabSession,
 } from "./app/matching/types";
 import { MappingQualityOverview } from "./components/mapping-quality/MappingQualityOverview";
@@ -832,8 +832,6 @@ function App() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [matchingDirty]);
   /** Live snapshots for post-await Confirm revalidation. */
-  const projectLiveRef = useRef(project);
-  projectLiveRef.current = project;
   const frozenRemapLiveRef = useRef(frozenRemap);
   frozenRemapLiveRef.current = frozenRemap;
   const keyMapTabsLiveRef = useRef(keyMapTabs);
@@ -3033,7 +3031,7 @@ function App() {
     if (confirmRemapInFlightRef.current) return;
     const frozenAtStart = frozenRemapLiveRef.current;
     if (!frozenAtStart) return;
-    const projectAtStart = projectLiveRef.current;
+    const projectAtStart = projectRef.current;
     const mapAtStart = (projectAtStart.workspace.key_maps ?? []).find(
       (m) => m.id === frozenAtStart.map_id,
     );
@@ -3068,9 +3066,9 @@ function App() {
             }
             // Re-resolve against live project after await.
             resolved = resolveKeyMapConnection(
-              projectLiveRef.current,
+              projectRef.current,
               mapAtStart,
-              conns.length ? conns : projectLiveRef.current.connections,
+              conns.length ? conns : projectRef.current.connections,
               true,
             );
           } catch {
@@ -3110,7 +3108,7 @@ function App() {
         }
       }
 
-      const liveProject = projectLiveRef.current;
+      const liveProject = projectRef.current;
       const liveFrozen = frozenRemapLiveRef.current;
       const liveMap = (liveProject.workspace.key_maps ?? []).find(
         (m) => m.id === frozenAtStart.map_id,
@@ -3406,18 +3404,22 @@ function App() {
     return !!b && session.commitLifecycle?.status !== "stale" &&
       b.projectIdentity === `${current.project_uid}:${querySessionGenerationRef.current}` &&
       b.contextFingerprint === batchContextFingerprint(current.workspace, b.hostQueryId, b.joinStepIndex,
-        current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPath));
+        current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPathRef.current));
   }
 
   async function runBasicMatching(session: MatchingTabSession): Promise<MatchingTabSession> {
     if (!basicPlanCompatible(session)) throw new Error("Advanced live matching is unavailable. Basic requires the original JOIN key plan.");
     if (!basicContextCurrent(session) || !session.joinBinding || matchingWriteRefusal(session)) throw new Error("Original JOIN context changed. Reopen Find Matches.");
     if (session.hasUnsavedDecisions) throw new Error("Review decisions are still dirty. Undo or finish this review before retrieving again.");
-    const before = projectRef.current, generation = session.generation, b = session.joinBinding;
+    const before = projectRef.current, revision = matchingSaveRevision(session), b = session.joinBinding;
+    const current = () => {
+      const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
+      return latest && matchingSaveRevision(latest) === revision && before === projectRef.current && basicContextCurrent(latest) ? latest : undefined;
+    };
     const result = await joinKeyFuzzySuggest(before.workspace, b.hostQueryId, b.joinStepIndex,
-      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before, projectPath), {}, session.id);
-    const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
-    if (!latest || latest.generation !== generation || latest.hasUnsavedDecisions || before !== projectRef.current || !basicContextCurrent(latest)) {
+      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before, projectPathRef.current), {}, session.id);
+    const latest = current();
+    if (!latest) {
       throw new Error("Matching context changed while retrieving. No evidence was installed.");
     }
     if (!result.tuple_report) throw new Error("The Host did not return complete tuple evidence.");
@@ -3426,10 +3428,11 @@ function App() {
     }
     const adapted = adaptBasicReport(latest, result.tuple_report, result.runId, result.score_cutoff, result.evidenceRevision);
     if (!adapted.plan || !adapted.basicRun) return adapted;
+    let eligibleIds: string[] = [];
     try {
       const eligible = await matchingBasicAutoEligible({
         projectUid: before.project_uid,
-        projectFile: projectPath ?? undefined,
+        projectFile: projectPathRef.current ?? undefined,
         sessionId: session.id,
         runId: adapted.basicRun.id,
         evidenceRevision: adapted.basicRun.evidenceRevision,
@@ -3437,24 +3440,26 @@ function App() {
         scoreCutoff: adapted.basicRun.scoreCutoff,
         userTouchedProposalIds: adapted.proposals.filter(p => p.userTouched).map(p => p.proposalId),
       });
-      return { ...adapted, hostAutoEligibleIds: eligible.proposalIds, hostFinalDiff: undefined, hostBlockedReason: null };
-    } catch {
-      return { ...adapted, hostAutoEligibleIds: [], hostFinalDiff: undefined, hostBlockedReason: null };
-    }
+      eligibleIds = eligible.proposalIds;
+    } catch { /* The Host may refuse automatic eligibility; manual review stays available. */ }
+    if (!current()) throw new Error("Matching context changed while retrieving eligibility. No evidence was installed.");
+    return { ...adapted, hostAutoEligibleIds: eligibleIds };
   }
 
-  /** Merge classify against the same Mapping rows Apply will mutate (current workspace). */
+  /** The authorized rows and Apply use the same current document, never a review-state copy. */
   function matchingMapSnapshotsForSave(session: MatchingTabSession) {
-    const projection = projectMatchingBaseline(projectRef.current.workspace, session);
-    if (!projection.complete) return [] as { fromParts: string[]; outputValues: string[] }[];
-    try {
-      return projection.rows.map((r) => ({
-        fromParts: requireStringTuple(r.fromParts),
-        outputValues: requireStringTuple(r.outputValues),
-      }));
-    } catch {
-      return [];
-    }
+    return matchingMapRows(projectMatchingBaseline(projectRef.current.workspace, session));
+  }
+
+  function applyMatchingMaterialized(session: MatchingTabSession, materialized: Pick<MatchingJoinMaterialized, "sourceParts" | "outputValues">[], mergeItems: MatchingMergeItem[]): Promise<TupleBatchCommitResult> {
+    const b = session.joinBinding, run = session.advancedRun ?? session.basicRun;
+    const step = b && projectRef.current.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
+    if (!b || !run || step?.type !== "Join") return Promise.resolve({ status: "error", error: "Original JOIN is no longer available." });
+    return handleAcceptTuplesFromLens(materialized.map(v => ({ leftOn: [...b.leftOn], rightOn: [...b.rightOn], fromParts: v.sourceParts, outputValues: v.outputValues })),
+      b.contextFingerprint, b.projectIdentity,
+      { hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex, rightQueryId: b.rightQueryId,
+        leftOn: [...b.leftOn], rightOn: [...b.rightOn], joinType: step.payload.join_type },
+      { sessionId: session.id, runId: run.id, mergeItems });
   }
 
   async function commitBasicMatching(session: MatchingTabSession): Promise<MatchingSaveResult> {
@@ -3472,45 +3477,13 @@ function App() {
     };
     mapWritesInFlight.current++;
     try {
-      const authorizeDecisions = session.decisions
-        .filter(d => ["confirm_proposed", "choose_alternative"].includes(d.kind))
-        .map(d => ({
-          proposalId: d.proposalId,
-          kind: d.kind as "confirm_proposed" | "choose_alternative",
-          candidateId: d.candidateId ?? undefined,
-          confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
-        }));
-      const mapRows = matchingMapSnapshotsForSave(session);
-      const authorized = await matchingAuthorizeBasicSave({
-        projectUid: before.project_uid,
-        projectFile: projectPath ?? undefined,
-        sessionId: session.id,
-        runId: run.id,
-        evidenceRevision: run.evidenceRevision,
-        plan: session.plan,
-        scoreCutoff: run.scoreCutoff,
-        decisions: authorizeDecisions,
-        mapBaseline: mapRows,
-        mapLive: mapRows,
-        explicitReplaceKeys: session.explicitReplaceKeys.map((token) => {
-          try { return JSON.parse(token) as string[]; } catch { return [token]; }
-        }),
-      });
-      if (!authorized.ok) {
-        setMatchingTabs((tabs) => tabs.map((s) => s.id === session.id ? {
-          ...s,
-          hostFinalDiff: authorized.finalDiff,
-          hostBlockedReason: authorized.blockedReason ?? null,
-          mapBaseline: mapRows,
-          mapLive: mapRows,
-        } : s));
-        return refused(authorized.blockedReason
-          ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
-          : "Host Basic authorize blocked Save. Draft retained.");
-      }
-      if (!authorized.materialized.length) return refused("Host authorize returned no saveable tuples. Draft retained.");
+      const authorization = matchingAuthorizationRequest(session, projectRefContext(before, projectPathRef.current), matchingMapSnapshotsForSave(session));
+      if (authorization.producer !== "basic") return refused("Basic run is unavailable.");
+      const authorized = await matchingAuthorizeBasicSave(authorization.args);
+      if (!authorizationMatchesReview(session, authorized)) return refused("Host authorize returned mismatched evidence. Draft retained.");
+      if (!authorized.ok) return refused(matchingAuthorizationRefusal(authorized));
       const verified = await matchingVerifyJoinTuples({ workspace: before.workspace, hostQueryId: b.hostQueryId,
-        joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before, projectPath),
+        joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before, projectPathRef.current),
         verification: { sessionId: session.id, runId: run.id, semanticRevision: session.plan.semanticRevision,
           expectedSemanticRevision: session.plan.semanticRevision, evidenceRevision: run.evidenceRevision,
           decisions: authorized.materialized.map(d => ({
@@ -3518,22 +3491,16 @@ function App() {
             outputValues: d.outputValues,
             runId: run.id, evidenceRevision: run.evidenceRevision,
           })) } });
-      if (mapWritesInFlight.current !== 1 || before !== projectRef.current || !latestCurrent() || verified.sessionId !== session.id || verified.runId !== run.id
-        || verified.evidenceRevision !== run.evidenceRevision || verified.materialized.length !== authorized.materialized.length) return refused("Context changed during live verification. Draft retained.");
-      const step = before.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
-      if (step?.type !== "Join") return refused("Original JOIN is no longer available.");
-      const materialized = verified.materialized.map(v => ({ leftOn: [...b.leftOn], rightOn: [...b.rightOn],
-        fromParts: v.sourceParts, outputValues: v.outputValues }));
-      const result = await handleAcceptTuplesFromLens(materialized, b.contextFingerprint, b.projectIdentity, {
-        hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex, rightQueryId: b.rightQueryId,
-        leftOn: [...b.leftOn], rightOn: [...b.rightOn], joinType: step.payload.join_type,
-      }, { sessionId: session.id, runId: run.id, mergeItems: authorized.mergeItems });
+      if (mapWritesInFlight.current !== 1 || before !== projectRef.current || !latestCurrent()
+        || !verificationMatchesAuthorization(authorized, verified)) return refused("Context changed during live verification. Draft retained.");
+      const result = await applyMatchingMaterialized(session, verified.materialized, authorized.mergeItems);
       if (result.status === "error") return { status: "error", message: result.error };
       const current = projectRef.current;
       const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
       if (!latest) return refused("Matching session was closed before acknowledgement. Inspect the project.");
+      if (matchingSaveRevision(latest) !== revision) return refused("Matching review changed before acknowledgement. Inspect the project; the current draft was not cleared.");
       const acknowledged = acknowledgeBasicReceipt(latest, result, `${current.project_uid}:${querySessionGenerationRef.current}`,
-        batchContextFingerprint(current.workspace, b.hostQueryId, result.joinStepIndex, current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPath)),
+        batchContextFingerprint(current.workspace, b.hostQueryId, result.joinStepIndex, current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPathRef.current)),
         captureJoinTarget(current, b.hostQueryId, result.joinStepIndex));
       if ("error" in acknowledged) return refused(acknowledged.error);
       return { status: "saved", message: `Applied ${result.appliedCount} complete tuple mappings. Save the project file separately.`, session: acknowledged };
@@ -3547,7 +3514,7 @@ function App() {
     const before = projectRef.current;
     return {
       workspace: before.workspace, connections: before.connections ?? [], sources: before.sources ?? [],
-      projectFile: projectPath ?? undefined, projectUid: before.project_uid, references: before.references ?? [],
+      projectFile: projectPathRef.current ?? undefined, projectUid: before.project_uid, references: before.references ?? [],
       connectionBindings: before.connection_bindings ?? [], executionEngine: before.execution_engine ?? before.target_dialect,
     };
   }
@@ -3555,7 +3522,7 @@ function App() {
   async function runAdvancedMatching(session: MatchingTabSession): Promise<MatchingTabSession> {
     const b = session.joinBinding;
     if (!b || !session.plan) throw new Error("Advanced requires a confirmed plan.");
-    const before = projectRef.current;
+    const before = projectRef.current, revision = matchingSaveRevision(session);
     const step = before.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
     if (step?.type !== "Join" || targetKey(step.payload.right_query_id) !== b.rightQueryId) throw new Error("Original JOIN is no longer available. Reopen Find Matches.");
     const out = await runAdvancedMatchingSvc(session, {
@@ -3566,10 +3533,11 @@ function App() {
       latest: () => matchingTabsLiveRef.current.find(s => s.id === session.id),
     });
     if (!out.advancedRun) return out;
+    let eligibleIds: string[] = [];
     try {
       const eligible = await matchingAutoEligible({
         projectUid: before.project_uid,
-        projectFile: projectPath ?? undefined,
+        projectFile: projectPathRef.current ?? undefined,
         sessionId: out.id,
         runId: out.advancedRun.id,
         evidenceRevision: out.advancedRun.evidenceRevision,
@@ -3577,10 +3545,12 @@ function App() {
         scoreCutoff: BATCH_HIGH_CONFIDENCE_SCORE,
         gapThreshold: BATCH_AMBIGUITY_GAP,
       });
-      return { ...out, hostAutoEligibleIds: eligible.proposalIds, hostFinalDiff: undefined, hostBlockedReason: null };
-    } catch {
-      return { ...out, hostAutoEligibleIds: [], hostFinalDiff: undefined, hostBlockedReason: null };
-    }
+      eligibleIds = eligible.proposalIds;
+    } catch { /* Manual review remains available. */ }
+    const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
+    if (!latest || matchingSaveRevision(latest) !== revision || before !== projectRef.current || !basicContextCurrent(latest))
+      throw new Error("Matching context changed while retrieving eligibility. No evidence was installed.");
+    return { ...out, hostAutoEligibleIds: eligibleIds };
   }
 
   async function commitAdvancedMatching(session: MatchingTabSession): Promise<MatchingSaveResult> {
@@ -3593,42 +3563,16 @@ function App() {
     try {
       let appliedReceipt: TupleBatchCommitReceipt | null = null;
       const mapRows = matchingMapSnapshotsForSave(session);
-      const outcome = await commitAdvancedMatchingSvc({
-        ...session,
-        mapBaseline: mapRows,
-        mapLive: mapRows,
-      }, {
-        execution: advancedExecutionContext(),
+      const outcome = await commitAdvancedMatchingSvc(session, {
+        execution: advancedExecutionContext(), mapRows,
         isContextCurrent: (s) => {
           const latest = matchingTabsLiveRef.current.find(x => x.id === s.id);
           return mapWritesInFlight.current === 1 && !!latest && matchingSaveRevision(latest) === revision && basicContextCurrent(latest);
         },
-        authorize: async (args) => {
-          const out = await matchingAuthorizeJoinSave({
-            ...args,
-            mapBaseline: mapRows,
-            mapLive: mapRows,
-          });
-          if (!out.ok) {
-            setMatchingTabs((tabs) => tabs.map((s) => s.id === session.id ? {
-              ...s,
-              hostFinalDiff: out.finalDiff,
-              hostBlockedReason: out.blockedReason ?? null,
-              mapBaseline: mapRows,
-              mapLive: mapRows,
-            } : s));
-          }
-          return out;
-        },
+        authorize: matchingAuthorizeJoinSave,
         verify: matchingVerifyJoinCandidates,
         write: async (s, materialized, mergeItems) => {
-          const step = projectRef.current.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
-          if (step?.type !== "Join") return { result: "error" as const, message: "Original JOIN is no longer available." };
-          const result = await handleAcceptTuplesFromLens(materialized.map(v => ({ leftOn: [...b.leftOn], rightOn: [...b.rightOn], fromParts: v.sourceParts, outputValues: v.outputValues })),
-            b.contextFingerprint, b.projectIdentity,
-            { hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex, rightQueryId: b.rightQueryId,
-              leftOn: [...b.leftOn], rightOn: [...b.rightOn], joinType: step.payload.join_type },
-            { sessionId: s.id, runId: s.advancedRun!.id, mergeItems });
+          const result = await applyMatchingMaterialized(s, materialized, mergeItems);
           if (result.status === "error") return { result: "error" as const, message: result.error };
           appliedReceipt = result;
           return { result: "applied" as const, message: `Applied ${result.appliedCount}`, receipt: result };
@@ -3637,7 +3581,7 @@ function App() {
         fingerprint: () => {
           const c = projectRef.current;
           const index = appliedReceipt?.joinStepIndex ?? b.joinStepIndex;
-          return batchContextFingerprint(c.workspace, b.hostQueryId, index, c.connections ?? [], c.sources ?? [], projectRefContext(c, projectPath));
+          return batchContextFingerprint(c.workspace, b.hostQueryId, index, c.connections ?? [], c.sources ?? [], projectRefContext(c, projectPathRef.current));
         },
         navigationTarget: () => {
           const index = appliedReceipt?.joinStepIndex ?? b.joinStepIndex;

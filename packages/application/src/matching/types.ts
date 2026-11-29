@@ -5,12 +5,10 @@ import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import type {
   MatchingCandidate,
   MatchingDecision,
-  MatchingMapRowSnapshot,
   MatchingProposal,
   MatchingCandidateObservation,
   MatchingDecisionKind,
   MatchingFieldRole,
-  MatchingFinalDiffRow as HostMatchingFinalDiffRow,
   MatchingPlan,
   MatchingPlanComparison,
   MatchingProposalState,
@@ -146,9 +144,6 @@ export type MatchingReviewFilter =
   | "stale"
   | "all";
 
-/** Generated Host FinalDiff row — no parallel handwritten domain IR. */
-export type MatchingFinalDiffRow = HostMatchingFinalDiffRow;
-
 export type MatchingTabSession = {
   id: string;
   title: string;
@@ -191,15 +186,8 @@ export type MatchingTabSession = {
   candidates: MatchingCandidateView[];
   proposals: MatchingProposalView[];
   decisions: MatchingDecisionView[];
-  /** Map baseline at prepare (From token → outputs) — wire MatchingMapRowSnapshot shape. */
-  mapBaseline: MatchingMapRowSnapshot[];
-  mapLive: MatchingMapRowSnapshot[];
-  /** Host authorize / Review Changes FinalDiff (SoT). */
-  hostFinalDiff?: MatchingFinalDiffRow[];
   /** Host auto-eligible proposal ids (Basic or Advanced). */
   hostAutoEligibleIds?: string[];
-  /** Last Host merge blocked reason from authorize preview. */
-  hostBlockedReason?: string | null;
   runMetrics: MatchingRunMetrics | null;
   reviewFilter: MatchingReviewFilter;
   selectedProposalId: string | null;
@@ -239,8 +227,6 @@ export function emptyMatchingSession(
     | "candidates"
     | "proposals"
     | "decisions"
-    | "mapBaseline"
-    | "mapLive"
     | "runMetrics"
     | "reviewFilter"
     | "selectedProposalId"
@@ -257,8 +243,6 @@ export function emptyMatchingSession(
     candidates: [],
     proposals: [],
     decisions: [],
-    mapBaseline: [],
-    mapLive: [],
     runMetrics: null,
     reviewFilter: "needs_decision",
     selectedProposalId: null,

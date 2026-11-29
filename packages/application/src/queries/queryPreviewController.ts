@@ -1,5 +1,5 @@
 import type { Project, Workspace, PreviewResult } from "../models/pipeline";
-import { projectRefContext } from "../rpc/hostOperations";
+import { projectRefContext, type HostOperations } from "../rpc/hostOperations";
 import { isHostCancelled } from "../rpc/hostRpc";
 import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
 import {
@@ -26,7 +26,7 @@ export type QueryPreviewState = {
 };
 export interface QueryPreviewPorts {
   current(): QueryPreviewInput;
-  preview: (...args: any[]) => Promise<PreviewResult>;
+  preview: HostOperations["previewWorkspace"];
   cancel(): Promise<unknown>;
   clientError(message: string | null): void;
 }

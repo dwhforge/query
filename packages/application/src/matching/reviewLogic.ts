@@ -6,7 +6,6 @@ import {
   type MatchingCandidateView,
   type MatchingDecisionKind,
   type MatchingDecisionView,
-  type MatchingFinalDiffRow,
   type MatchingProposalState,
   type MatchingProposalView,
   type MatchingReviewFilter,
@@ -274,7 +273,7 @@ function applyDraftChanges(session: MatchingTabSession, changes: DraftChange[],
   }
   return changed ? {
     ...session, proposals: [...proposals.values()], decisions: [...decisions.values()],
-    hasUnsavedDecisions: true, hostFinalDiff: undefined, hostBlockedReason: null,
+    hasUnsavedDecisions: true,
   } : session;
 }
 
@@ -327,7 +326,7 @@ export function undoMatchingBulk(session: MatchingTabSession): MatchingTabSessio
   const token = [...session.decisions].reverse().find(d => d.bulkToken)?.bulkToken;
   if (!token) return session;
   const decisions = session.decisions.filter(d => d.bulkToken !== token);
-  return deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0, hostFinalDiff: undefined, hostBlockedReason: null });
+  return deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0 });
 }
 
 /** Explicit reviewed bulk is not an automatic confidence assertion. */
@@ -367,30 +366,4 @@ export function confirmReviewedSelection(session: MatchingTabSession, ids: strin
     proposalId: p.proposalId, kind: "confirm_proposed" as const, candidateId: p.proposedCandidateId,
   }));
   return deriveMatchingReview(applyDraftChanges(session, changes, "reviewed_bulk", `reviewed:${Date.now()}:${session.decisions.length}`));
-}
-
-/**
- * Host FinalDiff only (ADR-0056). Populated by authorize / Review Changes preview.
- * Local drafts stay responsive; display waits for Host rows rather than a TS domain mirror.
- */
-export function buildFinalDiff(
-  session: MatchingTabSession,
-): MatchingFinalDiffRow[] {
-  return session.hostFinalDiff ?? [];
-}
-
-export function summarizeFinalDiff(rows: MatchingFinalDiffRow[]): {
-  adds: number;
-  changes: number;
-  unresolved: number;
-  affectedSourceRows: number;
-} {
-  return {
-    adds: rows.filter((r) => r.kind === "add").length,
-    changes: rows.filter((r) => r.kind === "change").length,
-    unresolved: rows.filter((r) => r.kind === "unresolved").length,
-    affectedSourceRows: rows
-      .filter((r) => r.kind === "add" || r.kind === "change" || r.kind === "noop")
-      .reduce((n, r) => n + r.affectedSourceRows, 0),
-  };
 }

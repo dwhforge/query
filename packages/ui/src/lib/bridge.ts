@@ -12,13 +12,10 @@ import type {
   WarehouseDialect,
   Workspace,
 } from "../types/pipeline";
-import {
-  normalizeHostReject,
-  unpackInvokeReply,
-  type InvokeReply,
-} from "./hostRpc";
 import { getHostPlatform } from "../platform";
-import type { HostClient } from "@dwhforge/application";
+import { createHostOperations, keyMapWhArgs, projectRefArgs, type ProjectRefContext } from "@dwhforge/application";
+export { projectRefContext } from "@dwhforge/application";
+export type { ProjectRefContext, PreviewWorkspaceOpts } from "@dwhforge/application";
 import type {
   JoinPrepareResult,
   JoinPrepareStatus,
@@ -133,40 +130,8 @@ export type {
   MatchingRetrieveRequest,
 };
 
-/** Optional explicit HostClient for headless / tests; UI defaults to platform.invoke. */
-let bridgeHostClient: HostClient | null = null;
-
-export function setBridgeHostClient(client: HostClient | null): void {
-  bridgeHostClient = client;
-}
-
-/**
- * Decoded HostClient without E2E holds (ADR-0056).
- * Explicit clients are assumed decoded; Electron platform still resolves
- * ADR-0029 envelopes — unwrap once here before Application/bridge callers.
- */
-function decodedHostClient(): HostClient {
-  if (bridgeHostClient) return bridgeHostClient;
-  const platform = getHostPlatform();
-  return {
-    async invoke<T>(command: string, args?: object): Promise<T> {
-      const reply = await platform.invoke(
-        command,
-        (args ?? {}) as Record<string, unknown>,
-      );
-      return unpackInvokeReply<T>(reply as InvokeReply<T> | T);
-    },
-  };
-}
-
-/**
- * HostClient adapter boundary: E2E holds apply here so shared Application
- * hostOperations (preview/describe/save) and bridge `invoke` share one path.
- * Do not restore duplicate RPC implementations for interception.
- */
-function activeHostClient(): HostClient {
-  const inner = decodedHostClient();
-  return {
+/** One Application client; platform resolution stays lazy for bootstrap and component tests. */
+const hostOps = createHostOperations({
     async invoke<T>(command: string, args?: object): Promise<T> {
       const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
       let e2eBridge: typeof import("./e2eBridge") | null = null;
@@ -184,7 +149,7 @@ function activeHostClient(): HostClient {
         await previewHold?.pending;
       }
       try {
-        const decoded = await inner.invoke<T>(command, args);
+        const decoded = await getHostPlatform().invoke<T>(command, args);
         if (joinHold) {
           joinHold.start();
           await joinHold.pending;
@@ -198,33 +163,12 @@ function activeHostClient(): HostClient {
         joinHold?.settle();
       }
     },
-  };
-}
-import type { LoadProjectArgs } from "../types/generated/LoadProjectArgs";
-import {
-  createHostOperations,
-  keyMapWhArgs,
-  projectRefContext as appProjectRefContext,
-  type HostOperations,
-  type PreviewWorkspaceOpts as AppPreviewWorkspaceOpts,
-  type ProjectRefContext,
-} from "@dwhforge/application";
-
-export type { ProjectRefContext };
-
-/** Shared Application Host ops for save/load/preview/describe (ADR-0056 Z1). */
-function hostOps(): HostOperations {
-  return createHostOperations(activeHostClient());
-}
-
-export type { InvokeReply };
+});
+const invoke = hostOps.invoke;
 
 export type DbtTarget = "v1" | "v2";
 function datasetContext(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest) {
-  return { workspace, connections, sources, projectFile: projectRef.projectFile,
-    projectUid: projectRef.projectUid, references: projectRef.references ?? [],
-    connectionBindings: projectRef.connectionBindings ?? [],
-    executionEngine: projectRef.executionEngine, request };
+  return { workspace, connections, sources, ...projectRefArgs(projectRef), request };
 }
 export function matchingDatasetEstimate(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingEstimate> {
   return invoke<DatasetMatchingEstimate>("matching_dataset_estimate", datasetContext(workspace, connections, sources, projectRef, request));
@@ -282,113 +226,12 @@ export function matchingDatasetCompare(runId: string, otherRunId: string): Promi
   return invoke<DatasetMatchingComparison>("matching_dataset_compare", { runId, otherRunId });
 }
 
-export function projectRefContext(
-  project: Project,
-  rootPath?: string | null,
-): ProjectRefContext {
-  return appProjectRefContext(project, rootPath);
-}
-
-function bridge() {
-  return getHostPlatform();
-}
-
-/** IPC → dwh-host via HostClient adapter (E2E holds live on that boundary). */
-async function invoke<T>(
-  cmd: string,
-  args?: object,
-): Promise<T> {
-  try {
-    return await activeHostClient().invoke<T>(cmd, args);
-  } catch (e: unknown) {
-    throw normalizeHostReject(e);
-  }
-}
-
-export type PreviewWorkspaceOpts = AppPreviewWorkspaceOpts;
-
-export function previewWorkspace(
-  workspace: Workspace,
-  connections: ConnectionDef[] = [],
-  sources: SourceDef[] = [],
-  projectRef?: ProjectRefContext,
-  opts?: PreviewWorkspaceOpts,
-): Promise<PreviewResult> {
-  return hostOps().previewWorkspace(workspace, connections, sources, projectRef, opts);
-}
-
-/** Schema only (`LIMIT 0`) — no sample rows. */
-export function describeWorkspace(
-  workspace: Workspace,
-  connections: ConnectionDef[] = [],
-  sources: SourceDef[] = [],
-  projectRef?: ProjectRefContext,
-): Promise<PreviewResult> {
-  return hostOps().describeWorkspace(workspace, connections, sources, projectRef);
-}
-
-/** Interrupt the DuckDB query currently running on the host. */
-export function cancelRunningQuery(): Promise<boolean> {
-  return invoke<boolean>("cancel_running_query", {});
-}
-
-
-
-
-function refArgs(projectRef?: ProjectRefContext) {
-  return {
-    projectFile: projectRef?.projectFile,
-    projectUid: projectRef?.projectUid,
-    references: projectRef?.references ?? [],
-    connectionBindings: projectRef?.connectionBindings ?? [],
-    executionEngine: projectRef?.executionEngine,
-  };
-}
-
-export function prepareJoinInputs(
-  workspace: Workspace,
-  hostQueryId: string,
-  joinStepIndex: number,
-  connections: ConnectionDef[] = [],
-  sources: SourceDef[] = [],
-  force = false,
-  projectRef?: ProjectRefContext,
-): Promise<JoinPrepareResult> {
-  return invoke<JoinPrepareResult>("prepare_join_inputs", {
-    workspace,
-    hostQueryId,
-    joinStepIndex,
-    connections,
-    sources,
-    force,
-    ...refArgs(projectRef),
-  });
-}
-
-export function joinPrepareStatus(
-  workspace: Workspace,
-  hostQueryId: string,
-  joinStepIndex: number,
-  sources: SourceDef[] = [],
-  connections: ConnectionDef[] = [],
-  projectRef?: ProjectRefContext,
-): Promise<JoinPrepareStatus> {
-  return invoke<JoinPrepareStatus>("join_prepare_status", {
-    workspace,
-    hostQueryId,
-    joinStepIndex,
-    sources,
-    connections,
-    ...refArgs(projectRef),
-  });
-}
+// Common RPC operations are bound once and shared with CLI/Application.
+export const { previewWorkspace, describeWorkspace, cancelRunningQuery,
+  prepareJoinInputs, joinPrepareStatus, joinPrepareProgress, joinDiagnostics, saveProject } = hostOps;
 
 export function clearJoinPrepare(): Promise<boolean> {
   return invoke<boolean>("clear_join_prepare", {});
-}
-
-export function joinPrepareProgress(): Promise<JoinPrepareProgress> {
-  return invoke<JoinPrepareProgress>("join_prepare_progress", {});
 }
 
 export function previewPreparedJoinSide(
@@ -428,7 +271,7 @@ export function previewDbtModel(
     targetDialect,
     connections,
     sources,
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -440,24 +283,6 @@ export function previewPipeline(
 }
 
 
-
-export function joinDiagnostics(
-  workspace: Workspace,
-  hostQueryId: string,
-  joinStepIndex: number,
-  connections: ConnectionDef[] = [],
-  sources: SourceDef[] = [],
-  projectRef?: ProjectRefContext,
-): Promise<JoinDiagnostics> {
-  return invoke<JoinDiagnostics>("join_diagnostics", {
-    workspace,
-    hostQueryId,
-    joinStepIndex,
-    connections,
-    sources,
-    ...refArgs(projectRef),
-  });
-}
 
 export function explainJoinRows(
   workspace: Workspace,
@@ -479,7 +304,7 @@ export function explainJoinRows(
     previewOffsets: opts.previewOffsets ?? null,
     connections,
     sources,
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -501,7 +326,7 @@ export function explainJoinKey(
     keyValues,
     connections,
     sources,
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -523,7 +348,7 @@ export function blameUnmatchedKey(
     keyValues,
     connections,
     sources,
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -541,7 +366,7 @@ export function joinKeyNearMiss(
     joinStepIndex,
     connections,
     sources,
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -580,7 +405,7 @@ export function joinKeyFuzzySuggest(
         }
       : {}),
     ...(matchingSessionId ? { matchingSessionId } : {}),
-    ...refArgs(projectRef),
+    ...projectRefArgs(projectRef),
   });
 }
 
@@ -597,7 +422,7 @@ export function matchingVerifyJoinTuples(args: {
 }): Promise<{ sessionId: string; runId: string; evidenceRevision: number;
   materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[] }> {
   const { projectRef, ...rest } = args;
-  return invoke("matching_verify_join_tuples", { ...rest, tuple: {}, ...refArgs(projectRef) });
+  return invoke("matching_verify_join_tuples", { ...rest, tuple: {}, ...projectRefArgs(projectRef) });
 }
 
 export function matchingAuthorizeJoinSave(
@@ -943,13 +768,6 @@ export function commitPgImport(
   return invoke("commit_pg_import", args);
 }
 
-export function saveProject(
-  path: string,
-  project: Project,
-): Promise<import("@dwhforge/contracts").ProjectContext> {
-  return hostOps().saveProject(path, project);
-}
-
 export type ReferenceState =
   | "ready"
   | "update_available"
@@ -1061,11 +879,7 @@ export function loadProject(
   path: string,
   opts?: { remember?: boolean },
 ): Promise<import("@dwhforge/contracts").ProjectContext> {
-  const args = {
-    path,
-    remember: opts?.remember ?? false,
-  } satisfies LoadProjectArgs;
-  return invoke("load_project", args as Record<string, unknown>);
+  return hostOps.loadProject(path, opts?.remember);
 }
 
 export function getLastProjectPath(): Promise<string | null> {
@@ -1168,18 +982,18 @@ export function openDialog(opts?: {
   directory?: boolean;
   filters?: { name: string; extensions: string[] }[];
 }): Promise<string | string[] | null> {
-  return bridge().open(opts);
+  return getHostPlatform().open(opts);
 }
 
 export function saveDialog(opts?: {
   defaultPath?: string;
   filters?: { name: string; extensions: string[] }[];
 }): Promise<string | null> {
-  return bridge().save(opts);
+  return getHostPlatform().save(opts);
 }
 
 export function revealItemInDir(path: string): Promise<void> {
-  return bridge().revealItemInDir(path);
+  return getHostPlatform().revealItemInDir(path);
 }
 
 export type WindowAction =

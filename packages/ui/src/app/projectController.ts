@@ -3,7 +3,7 @@ import { isQualityInspectionQuery, stripQualityInspectionQueries } from "../lib/
 import { ensureLabCheck } from "../lib/mappingCheck";
 import { dirtyDeltaHasChanges, type KeyMapTabSession } from "./keyMap";
 import type { MatchingTabSession } from "./matching/types";
-import { labProject, projectFingerprint, replaceProject, type SwitchDecision, type ReplacementState } from "./projectLifecycle";
+import { labProject, projectFingerprint, replaceProject, replacementStateMatches, type SwitchDecision, type ReplacementState } from "./projectLifecycle";
 import { projectContext } from "@dwhforge/application";
 
 /** Persistence excludes temporary quality inspection queries, never owner drafts. */
@@ -83,8 +83,7 @@ export class ProjectController {
 
   /** Startup restoration is not permission to discard work begun during startup. */
   unchangedSince(approved: ReplacementState): boolean {
-    const current = this.snapshot();
-    return !current.busy && current.token === approved.token && current.drafts === approved.drafts;
+    return replacementStateMatches(approved, this.snapshot());
   }
 
   private report(error: unknown) { this.ports.error(String(error)); }
@@ -137,12 +136,13 @@ export class ProjectController {
     if (this.saving) return false;
     this.saving = true;
     try {
+      const generation = this.generation;
       const initial = this.ports.project();
       let path = this.ports.rootPath();
       if (as || !path) {
         const picked = await this.ports.pickSave(as && path ? path.split(/[/\\]/).pop()! :
           `${initial.name.replace(/\s+/g, "_") || "project"}.dwhproj.json`);
-        if (picked === null) return false;
+        if (picked === null || generation !== this.generation) return false;
         path = picked;
       }
       // Read after the picker: edits made while it was open belong to this save.
@@ -187,7 +187,7 @@ export class ProjectController {
     this.ports.error(unchanged ? null : "Project saved, but newer edits remain unsaved. The current project is still open.");
     await this.ports.remember(savedPath).catch((error) => this.report(error));
     // An edit during MRU persistence must also stop Save-before-replace.
-    return unchanged && !this.isDirty();
+    return generation === this.generation && unchanged && !this.isDirty();
   }
 
   applyLoaded(loaded: ProjectContext, labId?: string) {

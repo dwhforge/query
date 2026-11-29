@@ -33,6 +33,7 @@ export { createApplication, type Application, type ApplicationOptions } from "./
 export {
   createHostOperations,
   projectRefContext,
+  projectRefArgs,
   type HostOperations,
   type ProjectRefContext,
   type PreviewWorkspaceOpts,
@@ -41,7 +42,6 @@ export { createInvoker, type Invoker } from "./rpc/createInvoker";
 export {
   HostRpcError,
   unpackInvokeReply,
-  isTransportEnvelope,
   normalizeHostReject,
   isHostRpcError,
   isHostCancelled,

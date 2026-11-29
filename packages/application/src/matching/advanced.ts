@@ -17,7 +17,7 @@
  * orchestration), mirroring `basic.ts`.
  */
 import type { MatchingLookupPage, MatchingJoinVerified, MatchingJoinVerifyDecision } from "./hostTypes";
-import type { MatchingAuthorizeJoinSaveArgs, MatchingAuthorizeJoinSaveResult, MatchingMergeItem } from "@dwhforge/contracts";
+import type { MatchingAuthorizeJoinSaveArgs, MatchingAuthorizeJoinSaveResult, MatchingMergeItem, MatchingMapRowSnapshot } from "@dwhforge/contracts";
 import type {
   MatchingAcquireJoinArgs,
   MatchingJoinLookupResult,
@@ -30,6 +30,7 @@ import type { JoinNavigationTarget } from "./navigationTypes";
 import { installMatchingRetrieval, type TrialEnrichment } from "./runTrial";
 import { matchingReceiptOwned, reconcileBasicContext } from "./basic";
 import { matchingSaveRevision } from "./saveRevision";
+import { matchingAuthorizationRequest, authorizationMatchesReview, verificationMatchesAuthorization, matchingAuthorizationRefusal } from "./authorization";
 import type {
   MatchingCandidateView,
   MatchingPlanDraft,
@@ -43,12 +44,6 @@ import { mapKeyToken, requireStringTuple } from "./types";
  * confirmation. Unknown evidence stays unknown. */
 export function sessionRun(session: MatchingTabSession): { id: string; evidenceRevision: number } | undefined {
   return session.advancedRun ?? session.basicRun;
-}
-
-/** Local-only async ownership token; never expose definition-bearing revisions. */
-function advancedReviewRevision(session: MatchingTabSession): string {
-  const run = sessionRun(session);
-  return JSON.stringify([matchingSaveRevision(session), session.scope, session.joinBinding, run?.id, run?.evidenceRevision]);
 }
 
 /** Advanced plan is usable when it retains the original ordered JOIN
@@ -186,8 +181,6 @@ export function adaptAdvancedSnapshot(
     },
     advancedSettings: { expand: false, rank: false },
     decisions: [],
-    mapBaseline: [],
-    mapLive: [],
     hasUnsavedDecisions: false,
     commitLifecycle: undefined,
   };
@@ -234,7 +227,7 @@ export async function runAdvancedMatching(
   if (session.scope !== "full" || plan.scope !== "full") {
     throw new Error("Advanced selected/cohort scope is unsupported: no exact selected tuple or cohort is bound to this session. No rows were acquired; full scope was not substituted.");
   }
-  const revision = advancedReviewRevision(session);
+  const revision = matchingSaveRevision(session);
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
     projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
@@ -246,7 +239,7 @@ export async function runAdvancedMatching(
   };
   const snapshot = await ctx.acquire(request);
   const latest = ctx.latest();
-  if (!latest || advancedReviewRevision(latest) !== revision
+  if (!latest || matchingSaveRevision(latest) !== revision
     || latest.commitLifecycle?.status === "pending" || latest.commitLifecycle?.status === "stale"
     || latest.hasUnsavedDecisions || !ctx.isContextCurrent(latest)) {
     throw new Error("Matching context changed while retrieving. No evidence was installed.");
@@ -275,7 +268,7 @@ export async function lookupAdvancedMatching(session: MatchingTabSession, propos
   const run = session.advancedRun, b = session.joinBinding;
   const proposal = session.proposals.find(p => p.proposalId === proposalId);
   if (!run || !b || !proposal || session.commitLifecycle || !ctx.isContextCurrent(session)) throw new Error("Lookup requires a current unlocked Advanced run.");
-  const revision = advancedReviewRevision(session);
+  const revision = matchingSaveRevision(session);
   const snapshot = run.snapshot;
   const result = await ctx.lookup({
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
@@ -288,7 +281,7 @@ export async function lookupAdvancedMatching(session: MatchingTabSession, propos
     allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
     lookup: { runId: run.id, evidenceRevision: run.evidenceRevision, sourceParts: requireStringTuple(proposal.mapKey), page } });
   const latest = ctx.latest();
-  if (!latest || latest.commitLifecycle || advancedReviewRevision(latest) !== revision || !ctx.isContextCurrent(latest)
+  if (!latest || latest.commitLifecycle || matchingSaveRevision(latest) !== revision || !ctx.isContextCurrent(latest)
     || result.sessionId !== session.id || result.runId !== run.id || result.evidenceRevision !== run.evidenceRevision
     || mapKeyToken(result.sourceParts) !== mapKeyToken(proposal.mapKey)
     || (result.page.text !== page.text || result.page.offset !== page.offset)) throw new Error("Lookup context changed; no candidates installed.");
@@ -400,6 +393,7 @@ export async function commitAdvancedMatching(
   ctx: {
     execution: AdvancedExecutionContext;
     isContextCurrent: (session: MatchingTabSession) => boolean;
+    mapRows: MatchingMapRowSnapshot[];
     /** Host authorize against cached evidence (accept_draft + FinalDiff). */
     authorize: (args: MatchingAuthorizeJoinSaveArgs) => Promise<MatchingAuthorizeJoinSaveResult>;
     verify: (args: MatchingAcquireJoinArgs & {
@@ -430,7 +424,7 @@ export async function commitAdvancedMatching(
   const selections = collectAdvancedDecisions(session);
   if ("error" in selections) return refused(selections.error);
   if (!selections.length) return refused("Confirm at least one complete tuple first.");
-  const revision = advancedReviewRevision(session);
+  const revision = matchingSaveRevision(session);
   // Mark pending so the shared UI freezes this session during the write.
   // The App applies this via onChange before awaiting (see App wiring).
   // 1) Host authorize: accept_draft + FinalDiff against cached evidence (no client outputs as SoT).
@@ -438,52 +432,13 @@ export async function commitAdvancedMatching(
   // 3) TS Apply / Mapping persist.
   const snapshot = run.snapshot;
   const snapshotMode: "trial" | "mass" = snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial";
-  const authorizeDecisions = session.decisions
-    .filter((d) => d.kind === "confirm_proposed" || d.kind === "choose_alternative")
-    .map((d) => {
-      const p = session.proposals.find((x) => x.proposalId === d.proposalId);
-      const manualLookup = d.candidateId ? p?.manualLookups?.[d.candidateId] : undefined;
-      return {
-        proposalId: d.proposalId,
-        kind: d.kind as "confirm_proposed" | "choose_alternative",
-        candidateId: d.candidateId ?? undefined,
-        confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
-        ...(manualLookup ? { manualLookup } : {}),
-      };
-    });
-  const authorized = await ctx.authorize({
-    projectUid: ctx.execution.projectUid,
-    projectFile: ctx.execution.projectFile ?? undefined,
-    sessionId: session.id,
-    runId: run.id,
-    evidenceRevision: run.evidenceRevision,
-    decisions: authorizeDecisions,
-    mapBaseline: session.mapBaseline,
-    mapLive: session.mapLive,
-    explicitReplaceKeys: session.explicitReplaceKeys.map((token) => {
-      try { return JSON.parse(token) as string[]; } catch { return [token]; }
-    }),
-  });
-  if (!authorized.ok) {
-    return {
-      status: "refused" as const,
-      message: authorized.blockedReason
-        ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
-        : "Host merge classify blocked Save. Draft retained.",
-      session: {
-        ...session,
-        hostFinalDiff: authorized.finalDiff ?? [],
-        hostBlockedReason: authorized.blockedReason ?? null,
-        mapBaseline: session.mapBaseline,
-        mapLive: session.mapLive,
-      },
-    };
-  }
-  if (authorized.sessionId !== session.id || authorized.runId !== run.id
-    || authorized.evidenceRevision !== run.evidenceRevision
-    || !authorized.materialized.length) {
-    return refused("Host authorize refused or returned mismatched evidence. Draft retained.");
-  }
+  const authorization = matchingAuthorizationRequest(session, ctx.execution, ctx.mapRows);
+  if (authorization.producer !== "advanced") return refused("Advanced run is unavailable.");
+  const authorized = await ctx.authorize(authorization.args);
+  if (!authorizationMatchesReview(session, authorized)) return refused("Host authorize returned mismatched evidence. Draft retained.");
+  if (!authorized.ok) return refused(matchingAuthorizationRefusal(authorized));
+  const selectedByKey = new Map(selections.map(s => [mapKeyToken(s.sourceParts), s]));
+  const decisionsByKey = new Map(session.decisions.map(d => [mapKeyToken(d.mapKey), d]));
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
     projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
@@ -500,10 +455,8 @@ export async function commitAdvancedMatching(
       runId: run.id,
       evidenceRevision: run.evidenceRevision,
       decisions: authorized.materialized.map((d) => {
-        const sel = selections.find((s) => s.candidateId === d.candidateId
-          && mapKeyToken(s.sourceParts) === mapKeyToken(d.sourceParts));
-        const draft = session.decisions.find((x) => x.candidateId === d.candidateId
-          && mapKeyToken(x.mapKey) === mapKeyToken(d.sourceParts));
+        const sel = selectedByKey.get(mapKeyToken(d.sourceParts));
+        const draft = decisionsByKey.get(mapKeyToken(d.sourceParts));
         return {
           candidateId: d.candidateId,
           manualLookup: sel?.manualLookup,
@@ -516,22 +469,15 @@ export async function commitAdvancedMatching(
       }),
     } });
   const latest = ctx.latest();
-  if (!latest || advancedReviewRevision(latest) !== revision || latest.commitLifecycle?.status !== "pending"
-    || latest.commitLifecycle.runId !== run.id || !ctx.isContextCurrent(latest) || verified.sessionId !== session.id || verified.runId !== run.id
-    || verified.evidenceRevision !== run.evidenceRevision
-    || verified.materialized.length !== authorized.materialized.length
-    || authorized.materialized.some(d => verified.materialized.filter(v => v.candidateId === d.candidateId
-      && mapKeyToken(v.sourceParts) === mapKeyToken(d.sourceParts)
-      && mapKeyToken(v.outputValues) === mapKeyToken(d.outputValues)).length !== 1))
+  if (!latest || matchingSaveRevision(latest) !== revision || latest.commitLifecycle?.status !== "pending"
+    || latest.commitLifecycle.runId !== run.id || !ctx.isContextCurrent(latest)
+    || !verificationMatchesAuthorization(authorized, verified))
     return refused("Context changed during live verification. Draft retained.");
-  const withDiff = authorized.finalDiff?.length
-    ? { ...latest, hostFinalDiff: authorized.finalDiff }
-    : latest;
-  const written = await ctx.write(withDiff, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })), authorized.mergeItems);
+  const written = await ctx.write(latest, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })), authorized.mergeItems);
   if (written.result !== "applied" || !written.receipt) return { status: written.result === "error" ? "error" : "refused", message: written.message };
   const after = ctx.latest();
   if (!after) return refused("Matching session was closed before acknowledgement. Inspect the project.");
-  if (advancedReviewRevision(after) !== revision)
+  if (matchingSaveRevision(after) !== revision)
     return refused("Matching review changed before acknowledgement. Inspect the project; the current draft was not cleared.");
   const acknowledged = acknowledgeAdvancedReceipt(after, written.receipt, ctx.identity(), ctx.fingerprint(), ctx.navigationTarget());
   if ("error" in acknowledged) return refused(acknowledged.error);

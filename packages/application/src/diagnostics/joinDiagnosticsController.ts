@@ -5,15 +5,12 @@ import {
   type JoinDiagSample,
   type JoinDiagKind,
   type OpProgressState,
-  type JoinPrepareResult,
-  type JoinPrepareStatus,
-  type JoinPrepareProgress,
 } from "./joinHost";
 import { isHostCancelled } from "../rpc/hostRpc";
 import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
-import type { ColumnMetadata, PreviewResult, Project, Workspace } from "../models/pipeline";
+import type { ColumnMetadata, Project, Workspace } from "../models/pipeline";
 import type { QueryContext } from "../queries/queryNavigation";
-import { projectRefContext } from "../rpc/hostOperations";
+import { projectRefContext, type HostOperations } from "../rpc/hostOperations";
 
 export type JoinInput = { project: Project; context: QueryContext; skipStatus: boolean };
 export type DiagnosticView = {
@@ -32,9 +29,9 @@ export interface JoinPorts {
   current(): JoinInput;
   isCurrent(context: QueryContext): boolean;
   host: {
-    diagnostics: (...args: any[]) => Promise<JoinDiagnostics>; prepare: (...args: any[]) => Promise<JoinPrepareResult>;
-    status: (...args: any[]) => Promise<JoinPrepareStatus>; progress: (...args: any[]) => Promise<JoinPrepareProgress>;
-    preview: (...args: any[]) => Promise<PreviewResult>; cancel(): Promise<unknown>;
+    diagnostics: HostOperations["joinDiagnostics"]; prepare: HostOperations["prepareJoinInputs"];
+    status: HostOperations["joinPrepareStatus"]; progress: HostOperations["joinPrepareProgress"];
+    preview: HostOperations["previewWorkspace"]; cancel(): Promise<unknown>;
   };
   preemptPreview(): void;
   sampleWorkspace(input: JoinInput, diag: JoinDiagnostics, kind: JoinDiagKind): Workspace;
@@ -108,7 +105,7 @@ export class JoinDiagnosticsController {
     const valid = () => status === this.statusGeneration && this.current(input.context, generation);
     try {
       const result = await this.ports.host.status(input.project.workspace, input.queryId, input.stepIndex,
-        input.project.sources ?? [], input.project.connections ?? [], projectRefContext(input.project));
+        input.project.sources ?? [], input.project.connections ?? [], projectRefContext(input.project, input.context.projectFile));
       if (!valid()) return;
       this.publish({ prepareLabel: result.prepared ? formatJoinPrepareStatusHint(result) : result.stale
         ? "Loaded sides are outdated — Reload sides after graph/source changes" : null });
@@ -135,11 +132,11 @@ export class JoinDiagnosticsController {
       const args = [input.project.workspace, input.queryId, input.stepIndex,
         input.project.connections ?? [], input.project.sources ?? []] as const;
       if (kind === "prepare") {
-        const result = await this.ports.host.prepare(...args, force, projectRefContext(input.project));
+        const result = await this.ports.host.prepare(...args, force, projectRefContext(input.project, input.context.projectFile));
         if (!this.current(input.context, generation)) return;
         this.publish({ prepareLabel: formatJoinPrepareHint(result) });
       } else {
-        const diag = await this.ports.host.diagnostics(...args, projectRefContext(input.project));
+        const diag = await this.ports.host.diagnostics(...args, projectRefContext(input.project, input.context.projectFile));
         if (!this.current(input.context, generation)) return;
         this.publish({ diag });
       }
@@ -191,7 +188,7 @@ export class JoinDiagnosticsController {
     try {
       if (!sample) this.ports.preemptPreview();
       const result = sample ?? await this.ports.host.preview(this.ports.sampleWorkspace(input, diag, kind),
-        input.project.connections ?? [], input.project.sources ?? [], projectRefContext(input.project));
+        input.project.connections ?? [], input.project.sources ?? [], projectRefContext(input.project, input.context.projectFile));
       if (!valid()) return;
       this.publish({ sample: { label, columns: result.columns, rows: result.rows,
         totalCount: sample ? sample.total_count : kind === "left" ? diag.left_count : kind === "right" ? diag.right_count : diag.output_count,

@@ -81,9 +81,6 @@ export function RelationshipInspector({
   const alts = proposal.alternativeCandidateIds
     .map((id) => candidateById(session, id))
     .filter(Boolean);
-  const live = session.mapLive.find(
-    (r) => mapKeyToken(r.fromParts) === mapKeyToken(proposal.mapKey),
-  );
   const tier = proposalCascadeTier(proposal);
   const decision = session.decisions.find(d => d.proposalId === proposal.proposalId);
   const decided = candidateById(session, decision?.candidateId);
@@ -98,7 +95,7 @@ export function RelationshipInspector({
   const baselineRows = baseline?.rows.filter(r => mapKeyToken(r.fromParts) === mapKeyToken(proposal.mapKey)) ?? [];
   const consequence = !baseline?.complete ? "Baseline not acquired — final verification still required" : baselineRows.length > 1
     ? "Conflict: duplicate existing From keys" : !baselineRows.length ? "Add one complete Mapping key" : comparison && mapKeyToken(baselineRows[0]!.outputValues) === mapKeyToken(comparison.outputValues)
-      ? "Already matches / no-op" : "Conflict: existing outputs differ; Write will refuse nonempty differing outputs";
+      ? "Already matches / no-op" : "Existing outputs differ; explicit replacement consent is required";
   const sourceBlock = tupleMappingBlock(proposal.mapKey);
   // Basic can browse its full verified retrieved universe, not just its shortlist.
   // Advanced manual results were source/plan verified by Host, beyond the shortlist.
@@ -343,7 +340,7 @@ export function RelationshipInspector({
         >
           No match in dictionary
         </button>
-        {live && (
+        {baseline?.complete && baselineRows.length === 1 && (
           <button
             type="button"
             onClick={() => onAgreeReplace(mapKeyToken(proposal.mapKey))}

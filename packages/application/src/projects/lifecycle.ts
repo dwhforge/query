@@ -56,6 +56,10 @@ export function labProject(id: string, workspace: Workspace, previous: Project, 
 export type SwitchDecision = "save" | "discard" | "cancel";
 export type ReplacementState = { token: string; drafts: string; busy: boolean };
 
+export function replacementStateMatches(approved: ReplacementState, current: ReplacementState): boolean {
+  return !current.busy && current.token === approved.token && current.drafts === approved.drafts;
+}
+
 /** Permission and staging are separate from commit; late edits never get discarded. */
 export async function replaceProject<T>(options: {
   read: () => ReplacementState;
@@ -65,17 +69,20 @@ export async function replaceProject<T>(options: {
   load: () => Promise<T>;
   commit: (loaded: T) => void;
 }): Promise<boolean> {
-  if (options.read().busy) throw new Error("A save is still in progress. Wait for it to finish before switching projects.");
+  const initial = options.read();
+  if (initial.busy) throw new Error("A save is still in progress. Wait for it to finish before switching projects.");
   if (options.dirty()) {
     const decision = await options.choose();
     if (decision === "cancel") return false;
+    if (decision === "discard" && !replacementStateMatches(initial, options.read()))
+      throw new Error("The current project changed during confirmation. Nothing was replaced. Try opening the project again.");
     if (decision === "save" && !(await options.save())) return false;
   }
   const approved = options.read();
   if (approved.busy) throw new Error("A save is still in progress. Wait for it to finish before switching projects.");
   const loaded = await options.load();
   const current = options.read();
-  if (current.busy || current.token !== approved.token || current.drafts !== approved.drafts) {
+  if (!replacementStateMatches(approved, current)) {
     throw new Error("The current project changed while loading. Nothing was replaced. Try opening the project again.");
   }
   options.commit(loaded);

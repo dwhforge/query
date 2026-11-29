@@ -2,7 +2,7 @@ import { highConfidenceIds } from "./reviewLogic";
 import assert from "node:assert/strict";
 import type { JoinTupleReport } from "./hostTypes";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPrompt, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./basic";
-import { applyBulkConfirm, applyDecision, buildFinalDiff, confirmReviewedSelection, deriveMatchingReview,
+import { applyBulkConfirm, applyDecision, confirmReviewedSelection, deriveMatchingReview,
   previewBulkConfirm, previewReviewedConfirm, undoMatchingBulk } from "./reviewLogic";
 import { emptyMatchingSession, mapKeyToken } from "./types";
 import { buildLensMatchingPlan } from "./planDefaults";
@@ -51,15 +51,6 @@ for (const width of [1, 2, 3, 4, 5, 8]) {
   assert.equal(accepted.decisions[0].expectedRunId, "test:1");
   assert.equal(deriveMatchingReview(accepted).proposals[0].state, "confirmed_in_draft");
   assert.deepEqual(collectBasicDecisions(accepted), [{ leftOn: report.left_on, rightOn: report.right_on, fromParts: from, outputValues: to }]);
-  const withDiff = {
-    ...accepted,
-    hostFinalDiff: [{
-      mapKey: from as string[], kind: "add" as const, oldOutputs: undefined, newOutputs: to as string[],
-      origin: "confirm_proposed", affectedSourceRows: 7,
-    }],
-  };
-  assert.equal(buildFinalDiff(withDiff)[0].kind, "add");
-  assert.equal(buildFinalDiff(accepted).length, 0, "FinalDiff is Host-only");
   const undone = undoMatchingBulk(accepted);
   assert.equal(undone.decisions.length, 0);
   assert.equal(undone.proposals[0].userTouched, true);

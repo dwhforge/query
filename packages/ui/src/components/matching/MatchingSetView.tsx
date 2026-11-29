@@ -1,6 +1,7 @@
 /** Set-first Matching result. No new mutation or commit authority. */
 import { useMemo, useState } from "react";
-import type { MatchingTabSession } from "../../app/matching/types";
+import type { MatchingAuthorizeJoinSaveResult } from "@dwhforge/contracts";
+import { mapKeyToken, type MatchingTabSession } from "../../app/matching/types";
 import { evaluationFromSession } from "../../app/matching/sessionEvaluation";
 import { compareSetEvaluations, type SetEvaluation, type SetEvaluationRow } from "../../app/matching/setEvaluation";
 import {
@@ -8,8 +9,6 @@ import {
   applyBulkConfirm,
   applyDecision,
   deriveMatchingReview,
-  buildFinalDiff,
-  summarizeFinalDiff,
   confirmReviewedSelection,
   undoMatchingBulk,
 } from "../../app/matching/reviewLogic";
@@ -26,6 +25,11 @@ type Props = {
   commitReason?: string | null;
   previous: SetEvaluation | null;
   onPin: (evaluation: SetEvaluation | null) => void;
+  showReview: boolean;
+  onShowReview: (open: boolean) => void;
+  reviewResult?: MatchingAuthorizeJoinSaveResult;
+  reviewError?: string;
+  onAgreeReplace: (token: string) => void;
 };
 
 const categories = ["all", "proposed", "ambiguous", "below_threshold", "no_proposal", "incomplete", "confirmed_draft", "other"] as const;
@@ -37,13 +41,12 @@ function category(row: SetEvaluationRow): Category {
   return row.outcome as Category;
 }
 
-export function MatchingSetView({ session, checked, onChecked, onChange, onCommit, commitBlocked, commitReason, previous, onPin }: Props) {
+export function MatchingSetView({ session, checked, onChecked, onChange, onCommit, commitBlocked, commitReason, previous, onPin, showReview, onShowReview, reviewResult, reviewError, onAgreeReplace }: Props) {
   const evaluation = useMemo(() => evaluationFromSession(session), [session]);
   const [filter, setFilter] = useState<Category>("all");
   const [query, setQuery] = useState("");
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
-  const [showReview, setShowReview] = useState(false);
   const [estimatePercent, setEstimatePercent] = useState(DEFAULT_ESTIMATE_SAMPLE_PERCENT);
   const [estimate, setEstimate] = useState<SampleEstimate | null>(null);
   const [estimateRun, setEstimateRun] = useState<string | null>(null);
@@ -74,8 +77,9 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
   const selectedCandidate = availableCandidates.find(c => c.candidateId === selectedCandidateId);
   const inspectedCanConfirm = !!inspected && !!selectedCandidate && !inspectedDecision &&
     !session.commitLifecycle && inspected.state !== "stale" && inspected.state !== "saved";
-  const finalDiff = buildFinalDiff(session);
-  const finalSum = summarizeFinalDiff(finalDiff);
+  const finalDiff = reviewResult?.finalDiff ?? [];
+  const finalSum = reviewResult?.finalDiffSummary;
+  const replaceKeys = new Set(reviewResult?.mergeItems.filter(item => item.outcome === "needs_explicit_replace").map(item => mapKeyToken(item.mapKey)));
   const confirmedCount = session.decisions.filter(d => d.kind === "confirm_proposed" || d.kind === "choose_alternative").length;
   const filtered = current.rows.filter(r =>
     (filter === "all" || category(r) === filter) &&
@@ -205,7 +209,7 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
       {session.decisions.some(d => d.bulkToken) && (
         <button type="button" onClick={() => onChange(undoMatchingBulk(session))}>Undo bulk acceptance</button>
       )}
-      <button type="button" data-testid="matching-set-review" onClick={() => setShowReview(true)}
+      <button type="button" data-testid="matching-set-review" onClick={() => onShowReview(true)}
         className="ml-auto rounded border border-slate-700 px-3 py-1 text-slate-200">
         Review {confirmedCount} decisions
       </button>
@@ -276,18 +280,21 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
         aria-label="Review Mapping changes" data-testid="matching-set-review-panel">
         <header className="flex items-center justify-between border-b border-slate-700 p-3">
           <strong className="text-[13px] text-teal-100">Review Mapping changes</strong>
-          <button type="button" className="rounded border border-slate-700 px-2 py-1 text-[11px]" onClick={() => setShowReview(false)}>Close</button>
+          <button type="button" className="rounded border border-slate-700 px-2 py-1 text-[11px]" onClick={() => onShowReview(false)}>Close</button>
         </header>
-        <div className="border-b border-slate-700 p-3 text-[11px] text-slate-400">{finalSum.adds} additions · {finalSum.changes} changes · {finalSum.unresolved} unresolved · {confirmedCount} confirmed drafts. Preview is not a write authorization.</div>
+        <div className="border-b border-slate-700 p-3 text-[11px] text-slate-400">{finalSum ? `${finalSum.adds} additions · ${finalSum.changes} changes · ${finalSum.unresolved} unresolved · ` : ""}{confirmedCount} confirmed drafts. Preview is not a write authorization.</div>
         <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3 text-[11px]">{finalDiff.map((row, i) =>
           <div key={i} className="rounded border border-slate-800 p-2 font-mono">
             <span className="text-slate-400">{row.kind} · {row.origin}</span>
-            <div className="mt-1">{tuple(row.mapKey)} → {row.newOutputs ? tuple(row.newOutputs) : "—"}</div>
+            <div className="mt-1">{tuple(row.mapKey)}: {row.oldOutputs ? tuple(row.oldOutputs) : "—"} → {row.newOutputs ? tuple(row.newOutputs) : "—"}</div>
+            {replaceKeys.has(mapKeyToken(row.mapKey)) && <button type="button" className="mt-1 text-amber-200 underline" disabled={!!session.commitLifecycle}
+              onClick={() => onAgreeReplace(mapKeyToken(row.mapKey))}>Agree replace existing</button>}
           </div>)}
-          {!finalDiff.length && <p className="text-slate-400">No acquired changes to review.</p>}
+          {reviewError ? <p role="alert" className="text-amber-200">{reviewError}</p> : !reviewResult && confirmedCount ? <p>Calculating changes…</p> : !finalDiff.length ? <p className="text-slate-400">No acquired changes to review.</p> : null}
+          {reviewResult?.blockedReason && <p className="text-amber-200">{reviewResult.blockedReason}</p>}
         </div>
         <footer className="flex justify-end gap-2 border-t border-slate-700 p-3">
-          <button type="button" className="rounded border border-slate-700 px-3 py-1" onClick={() => setShowReview(false)}>Back</button>
+          <button type="button" className="rounded border border-slate-700 px-3 py-1" onClick={() => onShowReview(false)}>Back</button>
           <button type="button" data-testid="matching-set-review-write" disabled={commitBlocked || confirmedCount === 0}
             title={commitReason ?? undefined} onClick={onCommit}
             className="rounded border border-amber-700 px-3 py-1 text-amber-100 disabled:opacity-40">Write {confirmedCount} to Mapping</button>

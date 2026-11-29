@@ -55,3 +55,10 @@ await assert.rejects(replaceProject({ read: () => ({ token: "same", drafts, busy
   load: async () => { drafts = "matching decision B"; return "lab"; },
   commit: () => assert.fail("Changed drafts must survive a late lab load") }), /project changed/);
 console.log("projectLifecycle tests passed");
+
+// Discard approval must not silently cover work created during the dialog.
+let confirmationToken = "before";
+await assert.rejects(replaceProject({ read: () => ({ token: confirmationToken, drafts: "", busy: false }), dirty: () => true,
+  choose: async () => { confirmationToken = "edited during confirmation"; return "discard"; },
+  save: async () => assert.fail("discard must not save"), load: async () => assert.fail("must not load"),
+  commit: () => assert.fail("must not replace") }), /changed during confirmation/);

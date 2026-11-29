@@ -20,7 +20,6 @@ const demo = createMatchingDemoSession();
 assert.equal(demo.executionMode, "demo");
 assert.equal(demo.targetMapId, undefined);
 assert.equal(demo.lensCtx, undefined);
-assert.deepEqual(demo.mapBaseline, []);
 const first = await runMatchingTrial(demo);
 const second = await runMatchingTrial(demo);
 assert.ok(first.proposals.length > 0);

@@ -1,10 +1,8 @@
-/** Desktop/browser host surface injected at application bootstrap. */
+/** Desktop/browser host surface injected at application bootstrap. RPC returns decoded payloads. */
+import type { HostClient } from "@dwhforge/application";
 
 export type DwhHostPlatform = {
-  invoke: <T = unknown>(
-    cmd: string,
-    args?: Record<string, unknown>,
-  ) => Promise<T>;
+  invoke: HostClient["invoke"];
   open: (opts?: {
     multiple?: boolean;
     directory?: boolean;

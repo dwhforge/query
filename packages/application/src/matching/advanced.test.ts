@@ -332,6 +332,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   const hostMaterialized = [{ sourceParts: ["Acme", "US"], outputValues: ["Acme Inc", "United States"], candidateId: "cand:t1" }];
   const ctx = {
     execution: {} as never,
+    mapRows: [],
     isContextCurrent: (_: MatchingTabSession) => true,
     authorize: async () => {
       authorizeCalls++;
@@ -460,7 +461,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
     materialized: [{ candidateId: "cand:t1", sourceParts: ["Acme", "US"], outputValues: ["Acme Inc", "United States"] }] };
   let writes = 0;
   const ctx = {
-    execution: {} as never, isContextCurrent: () => true,
+    execution: {} as never, mapRows: [], isContextCurrent: () => true,
     authorize: async () => ({ ok: true, ...verified, mergeItems: [], finalDiff: [], finalDiffSummary: { adds: 0, changes: 0, unresolved: 0, affectedSourceRows: 0 } }),
     verify: async () => verified,
     write: async () => { writes++; return { result: "error" as const, message: "not reached" }; },

@@ -21,15 +21,14 @@ import { buildLensMatchingPlan } from "../app/matching/planDefaults";
 import {
   applyBulkConfirm,
   highConfidenceIds,
-  buildFinalDiff,
   filterProposals,
   matchingCounters,
   pageSlice,
   previewBulkConfirm,
-  summarizeFinalDiff,
   type BulkConfirmScope,
 } from "../app/matching/reviewLogic";
-import { requireStringTuple } from "../app/matching/types";
+import { matchingMapRows, matchingAuthorizationRequest } from "@dwhforge/application/matching/authorization";
+import type { MatchingAuthorizeJoinSaveResult } from "@dwhforge/contracts";
 import {
   cascadeCounts,
   cascadeTierCounts,
@@ -412,85 +411,40 @@ export function MatchingWorkspace({
     onChange(next);
   }
   useEffect(() => { setRightFocus(null); setSelectedRight(null); setFocusEpoch(e => e + 1); }, [session.basicRun?.id, session.advancedRun?.id, session.commitLifecycle]);
-  // Host FinalDiff preview when Review Changes is open (local drafts stay editable meanwhile).
+  // One request for either Review Changes surface. Result is view-local and
+  // visible only for its own request, including the render/effect gap.
+  const changeRequest = useMemo(() => {
+    if (!showFinal || session.commitLifecycle || !session.plan || !(session.basicRun ?? session.advancedRun) ||
+      !session.decisions.some(d => d.kind === "confirm_proposed" || d.kind === "choose_alternative")) return null;
+    try {
+      return { request: matchingAuthorizationRequest(session, { projectUid, projectFile }, matchingMapRows(baseline)) };
+    } catch (error) { return { error: String(error) }; }
+  }, [showFinal, session.id, session.plan, session.commitLifecycle, session.basicRun, session.advancedRun,
+    session.proposals, session.decisions, session.explicitReplaceKeys, projectUid, projectFile, baseline]);
+  const [changePreview, setChangePreview] = useState<{ owner: typeof changeRequest; result?: MatchingAuthorizeJoinSaveResult; error?: string } | null>(null);
   useEffect(() => {
-    if (!showFinal || session.commitLifecycle || !session.plan) return;
-    const run = session.advancedRun ?? session.basicRun;
-    if (!run) return;
-    const decisions = session.decisions
-      .filter((d) => d.kind === "confirm_proposed" || d.kind === "choose_alternative")
-      .map((d) => {
-        const p = session.proposals.find((x) => x.proposalId === d.proposalId);
-        const manualLookup = d.candidateId ? p?.manualLookups?.[d.candidateId] : undefined;
-        return {
-          proposalId: d.proposalId,
-          kind: d.kind as "confirm_proposed" | "choose_alternative",
-          candidateId: d.candidateId ?? undefined,
-          confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
-          ...(manualLookup ? { manualLookup } : {}),
-        };
-      });
-    if (!decisions.length) {
-      onChange({ ...session, hostFinalDiff: [], hostBlockedReason: null });
-      return;
-    }
-    let mapRows: { fromParts: string[]; outputValues: string[] }[] = [];
-    if (baseline?.complete) {
-      try {
-        mapRows = baseline.rows.map((r) => ({
-          fromParts: requireStringTuple(r.fromParts),
-          outputValues: requireStringTuple(r.outputValues),
-        }));
-      } catch { mapRows = []; }
-    }
-    const explicitReplaceKeys = session.explicitReplaceKeys.map((token) => {
-      try { return JSON.parse(token) as string[]; } catch { return [token]; }
-    });
-    let cancelled = false;
-    (async () => {
-      try {
-        const preview = session.advancedRun
-          ? await matchingAuthorizeJoinSave({
-              projectUid, projectFile: projectFile ?? undefined,
-              sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision,
-              decisions, mapBaseline: mapRows, mapLive: mapRows, explicitReplaceKeys,
-            })
-          : await matchingAuthorizeBasicSave({
-              projectUid, projectFile: projectFile ?? undefined,
-              sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision,
-              plan: session.plan!, scoreCutoff: session.basicRun?.scoreCutoff ?? 0.88,
-              decisions, mapBaseline: mapRows, mapLive: mapRows, explicitReplaceKeys,
-            });
-        if (cancelled) return;
-        const latest = latestSession.current;
-        const blocked = preview.blockedReason ?? null;
-        if (latest.hostBlockedReason === blocked
-          && JSON.stringify(latest.hostFinalDiff ?? []) === JSON.stringify(preview.finalDiff)) {
-          return;
-        }
-        onChange({
-          ...latest,
-          hostFinalDiff: preview.finalDiff,
-          hostBlockedReason: blocked,
-          mapBaseline: mapRows,
-          mapLive: mapRows,
-        });
-      } catch {
-        if (!cancelled && latestSession.current.hostBlockedReason !== "preview_failed") {
-          onChange({ ...latestSession.current, hostBlockedReason: "preview_failed" });
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-    // Refresh when review ledger / replace consent / mapping projection changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional Host preview trigger set
-  }, [showFinal, session.decisions, session.explicitReplaceKeys, session.advancedRun?.id, session.basicRun?.id,
-    session.advancedRun?.evidenceRevision, session.basicRun?.evidenceRevision, baseline?.complete, baseline?.rows]);
+    if (!changeRequest?.request) return;
+    const { request } = changeRequest;
+    let active = true;
+    const timer = setTimeout(() => {
+      const pending = request.producer === "advanced" ? matchingAuthorizeJoinSave(request.args) : matchingAuthorizeBasicSave(request.args);
+      void pending.then(result => {
+        if (!active) return;
+        const { sessionId, runId, evidenceRevision } = request.args;
+        setChangePreview(result.sessionId === sessionId && result.runId === runId && result.evidenceRevision === evidenceRevision
+          ? { owner: changeRequest, result } : { owner: changeRequest, error: "Host returned mismatched review evidence." });
+      }, error => { if (active) setChangePreview({ owner: changeRequest, error: String(error) }); });
+    }, 150);
+    return () => { active = false; clearTimeout(timer); };
+  }, [changeRequest]);
+  const previewResult = changePreview?.owner === changeRequest ? changePreview?.result : undefined;
+  const previewError = changeRequest?.error ?? (changePreview?.owner === changeRequest ? changePreview?.error : undefined);
+  const finalDiff = previewResult?.finalDiff ?? [];
+  const finalSum = previewResult?.finalDiffSummary;
+  const agreeReplace = (token: string) => onChange({ ...session, explicitReplaceKeys: Array.from(new Set([...session.explicitReplaceKeys, token])) });
   const bulkPreview = previewBulkConfirm(session, "selection", bulkScope === "selection" ? selectedIds
     : (bulkScope === "page" ? page : filtered).map(p => p.proposalId));
   const reviewedPreview = previewReviewedConfirm(session, selectedIds);
-  const finalDiff = useMemo(() => buildFinalDiff(session), [session]);
-  const finalSum = summarizeFinalDiff(finalDiff);
 
   const scopeLabel =
     session.scope === "selected"
@@ -1366,6 +1320,8 @@ export function MatchingWorkspace({
                 commitReason={originRefusal}
                 previous={pinnedEvaluation}
                 onPin={setPinnedEvaluation}
+                showReview={showFinal} onShowReview={setShowFinal} reviewResult={previewResult} reviewError={previewError}
+                onAgreeReplace={agreeReplace}
               />
             ) : !hasProposals ? (
               <>
@@ -1430,7 +1386,7 @@ export function MatchingWorkspace({
                 <div className="flex h-[190px] max-h-[23%] min-h-[145px] shrink-0 flex-col overflow-hidden border-t border-slate-800">
                   <RelationshipInspector key={session.id} session={session} baseline={baseline}
                     focusEpoch={focusEpoch} browsedTarget={rightFocus ?? selectedRight} autoPickedTargetId={!rightFocus ? selectedRight?.targetId : undefined} onLookupAdvanced={onLookupAdvanced} proposal={selected} onChange={changeReview} onInspectTarget={inspectRight}
-                    onAgreeReplace={token => onChange({ ...session, explicitReplaceKeys: Array.from(new Set([...session.explicitReplaceKeys, token])) })} />
+                    onAgreeReplace={agreeReplace} />
                 </div>
 
                 <div className="shrink-0 space-y-1 border-t border-slate-800 p-1.5">
@@ -1501,7 +1457,7 @@ export function MatchingWorkspace({
                       {showFinal ? "Close Review" : "Review Changes"}
                     </button>
                     <span className="text-[10px] text-slate-500">
-                      {counters.confirmed} confirmed · new {finalSum.adds} · change {finalSum.changes} · still open {finalSum.unresolved}
+                      {counters.confirmed} confirmed{finalSum ? ` · new ${finalSum.adds} · change ${finalSum.changes} · still open ${finalSum.unresolved}` : " · review to calculate changes"}
                     </span>
                     <button
                       type="button"
@@ -1523,6 +1479,8 @@ export function MatchingWorkspace({
                       className="max-h-40 overflow-auto rounded border border-slate-800 bg-slate-950/50 p-2 text-[10px]"
                       data-testid="matching-final-diff"
                     >
+                      {previewError ? <p role="alert">{previewError}</p> : changeRequest && !previewResult ? <p>Calculating changes…</p> : null}
+                      {previewResult?.blockedReason && <p className="text-amber-200">{previewResult.blockedReason}</p>}
                       {finalDiff.map((r, i) => (
                         <div key={i} className="font-mono text-slate-300">
                           [{!baseline?.complete && r.kind !== "unresolved" ? "baseline unknown" : r.kind}] {r.mapKey.map(tupleCell).join("|")}{" "}

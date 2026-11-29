@@ -2416,6 +2416,15 @@ impl HostState {
                     &a.connection_bindings,
                     a.execution_engine,
                 )?;
+                let project_key = crate::matching_run_cache::MatchingRunCache::project_key(
+                    a.project_uid.as_deref(), a.project_file.as_deref(),
+                );
+                let session_id = a.matching_session_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                let minted = if verification.is_none() {
+                    session_id.map(|sid| self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))
+                        .map(|mut cache| cache.begin_acquire(&project_key, sid))).transpose()?
+                } else { None };
                 let out: JoinKeyFuzzySuggest = run_join_key_fuzzy_suggest_with_tuple(
                     &db,
                     &ws,
@@ -2428,9 +2437,6 @@ impl HostState {
                     a.composite_fuzzy_slot,
                     a.tuple,
                 )?;
-                let project_key = crate::matching_run_cache::MatchingRunCache::project_key(
-                    a.project_uid.as_deref(), a.project_file.as_deref(),
-                );
                 if let Some(v) = verification {
                     let mut cache = self.matching_run_cache.lock()
                         .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
@@ -2440,18 +2446,16 @@ impl HostState {
                     return verify_join_tuple_evidence(&out, &expected, v);
                 }
                 // Host-mint Basic run identity and cache the authoritative report.
-                let session_id = a.matching_session_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
                 let mut value = serde_json::to_value(&out).map_err(|e| RpcError::from(e.to_string()))?;
-                if let (Some(sid), Some(report)) = (session_id, out.tuple_report.clone()) {
+                if let (Some(sid), Some(minted), Some(report)) = (session_id, minted, out.tuple_report.clone()) {
                     let mut cache = self.matching_run_cache.lock()
                         .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
-                    let (run_id, evidence_revision) = cache.mint_identity(&project_key, sid);
-                    cache.try_install_basic(&project_key, sid, &run_id, evidence_revision, report)
+                    cache.try_install_basic(&project_key, sid, &minted, report)
                         .map_err(|e| RpcError::from(e.into_host_error()))?;
                     if let Some(obj) = value.as_object_mut() {
                         obj.insert("matchingSessionId".into(), serde_json::json!(sid));
-                        obj.insert("runId".into(), serde_json::json!(run_id));
-                        obj.insert("evidenceRevision".into(), serde_json::json!(evidence_revision));
+                        obj.insert("runId".into(), serde_json::json!(minted.run_id));
+                        obj.insert("evidenceRevision".into(), serde_json::json!(minted.evidence_revision));
                     }
                 }
                 Ok(value)

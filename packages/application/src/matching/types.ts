@@ -3,6 +3,11 @@ import type { JoinNavigationTarget } from "./navigationTypes";
 import type { JoinTupleReport } from "./hostTypes";
 import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import type {
+  MatchingCandidate,
+  MatchingDecision,
+  MatchingMapRowSnapshot,
+  MatchingProposal,
+  MatchingCandidateObservation,
   MatchingDecisionKind,
   MatchingFieldRole,
   MatchingFinalDiffRow as HostMatchingFinalDiffRow,
@@ -56,16 +61,11 @@ export type MatchingPlanDraft = MatchingPlan;
  * `MatchingCandidateObservation` / score edges; plus nullable display tuples.
  * Do not maintain parallel domain IR — prefer contracts for wire-equivalent fields.
  */
-export type MatchingCandidateView = {
-  candidateId: string;
-  targetId: string;
+export type MatchingCandidateView = Pick<MatchingCandidate, "candidateId" | "targetId" | "evidenceRevision"> &
+  Pick<MatchingCandidateObservation, "fields" | "occurrences"> & {
   outputValues: MatchingTuple;
   identityParts?: MatchingTuple;
-  occurrences?: number;
   runId?: string;
-  /** Display fields for detail panel */
-  fields: Record<string, string | null>;
-  evidenceRevision: number;
 };
 
 export type MatchingEvidenceNote = {
@@ -77,20 +77,12 @@ export type MatchingEvidenceNote = {
  * Session/review proposal — nullable mapKey + evidence UI.
  * Not interchangeable with wire `MatchingProposal` (string mapKey, no evidence notes).
  */
-export type MatchingProposalView = {
-  proposalId: string;
+export type MatchingProposalView = Omit<MatchingProposal, "sessionId" | "mapKey" | "proposedCandidateId"> & {
   mapKey: MatchingTuple;
   sourceValues: Record<string, string | null>;
-  affectedSourceRows: number;
   proposedCandidateId: string | null;
-  alternativeCandidateIds: string[];
-  state: MatchingProposalState;
   /** Producer status; Basic review status is derived from the ledger. */
   suggestionState?: MatchingProposalState;
-  provenance: MatchingProvenance;
-  semanticPlanRevision: number;
-  evidenceRevision: number;
-  searchIncomplete: boolean;
   evidence: MatchingEvidenceNote[];
   edges?: MatchingEdge[];
   /** Source/run-bound manual lookup evidence, never another decision ledger. */
@@ -109,12 +101,9 @@ export type MatchingProposalView = {
  * Session decision ledger entry — nullable mapKey + UI origin metadata.
  * Wire `MatchingDecision` is the host-gated subset (string mapKey, no bulk origin).
  */
-export type MatchingDecisionView = {
+export type MatchingDecisionView = Omit<MatchingDecision, "mapKey" | "candidateId"> & {
   mapKey: MatchingTuple;
-  kind: MatchingDecisionKind;
   candidateId: string | null;
-  proposalId: string;
-  expectedSemanticRevision: number;
   expectedEvidenceRevision?: number;
   expectedRunId?: string;
   revision?: number;
@@ -203,8 +192,8 @@ export type MatchingTabSession = {
   proposals: MatchingProposalView[];
   decisions: MatchingDecisionView[];
   /** Map baseline at prepare (From token → outputs) — wire MatchingMapRowSnapshot shape. */
-  mapBaseline: { fromParts: string[]; outputValues: string[] }[];
-  mapLive: { fromParts: string[]; outputValues: string[] }[];
+  mapBaseline: MatchingMapRowSnapshot[];
+  mapLive: MatchingMapRowSnapshot[];
   /** Host authorize / Review Changes FinalDiff (SoT). */
   hostFinalDiff?: MatchingFinalDiffRow[];
   /** Host auto-eligible proposal ids (Basic or Advanced). */

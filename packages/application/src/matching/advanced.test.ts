@@ -1,3 +1,4 @@
+import { highConfidenceIds } from "./reviewLogic";
 /** ADR-0051 Advanced producer adapter, orchestration, invalidation and commit. */
 import assert from "node:assert/strict";
 import type { MatchingRetrieveResult } from "./hostTypes";
@@ -5,7 +6,6 @@ import type { MatchingJoinSnapshot } from "./joinSnapshot";
 import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import {
   adaptAdvancedSnapshot,
-  advancedHighConfidenceIds,
   advancedPlanCompatible,
   advancedRankAllowlist,
   acknowledgeAdvancedReceipt,
@@ -276,9 +276,9 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
 {
   const base = adaptAdvancedSnapshot(boundSession(advancedPlan()), snapshot());
   const s = { ...base, hostAutoEligibleIds: ["prop:0"] };
-  assert.deepEqual(advancedHighConfidenceIds(s), ["prop:0"], "Host eligible ids surface when drafts allow");
-  assert.deepEqual(advancedHighConfidenceIds(base), [], "no Host ids → empty");
-  assert.deepEqual(advancedHighConfidenceIds({ ...s, commitLifecycle: { status: "pending", runId: "adv-test:1" } }), []);
+  assert.deepEqual(highConfidenceIds(s), ["prop:0"], "Host eligible ids surface when drafts allow");
+  assert.deepEqual(highConfidenceIds(base), [], "no Host ids → empty");
+  assert.deepEqual(highConfidenceIds({ ...s, commitLifecycle: { status: "pending", runId: "adv-test:1" } }), []);
   const preview = previewBulkConfirm(s, "filter", []);
   assert.equal(preview.keyCount, 1);
   const accepted = applyBulkConfirm(s, preview);
@@ -287,10 +287,10 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   assert.ok(accepted.decisions[0]?.bulkToken?.startsWith("bulk:"), "bulk decision carries its undo token");
   const undone = undoMatchingBulk(accepted);
   assert.equal(undone.decisions.length, 0);
-  assert.deepEqual(advancedHighConfidenceIds({ ...undone, hostAutoEligibleIds: ["prop:0"] }), [], "undo remains user-touched");
+  assert.deepEqual(highConfidenceIds({ ...undone, hostAutoEligibleIds: ["prop:0"] }), [], "undo remains user-touched");
   for (const kind of ["defer", "reject", "no_suitable_target", "confirm_proposed"] as const) {
     const individual = applyDecision(s, "prop:0", kind, "cand:t1");
-    assert.deepEqual(advancedHighConfidenceIds({ ...individual, hostAutoEligibleIds: ["prop:0"] }), [], "ledger excludes every explicit decision");
+    assert.deepEqual(highConfidenceIds({ ...individual, hostAutoEligibleIds: ["prop:0"] }), [], "ledger excludes every explicit decision");
     assert.deepEqual(applyBulkConfirm(individual, preview).decisions, individual.decisions,
       "old bulk preview cannot overwrite an intervening individual decision");
   }
@@ -335,7 +335,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
     isContextCurrent: (_: MatchingTabSession) => true,
     authorize: async () => {
       authorizeCalls++;
-      return { ok: true, sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1, materialized: hostMaterialized };
+      return { ok: true, sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1, materialized: hostMaterialized, mergeItems: [], finalDiff: [], finalDiffSummary: { adds: 0, changes: 0, unresolved: 0, affectedSourceRows: 0 } };
     },
     verify: async (args: VerifyArgs) => {
       verifyCalls++;
@@ -461,7 +461,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   let writes = 0;
   const ctx = {
     execution: {} as never, isContextCurrent: () => true,
-    authorize: async () => ({ ok: true, ...verified }),
+    authorize: async () => ({ ok: true, ...verified, mergeItems: [], finalDiff: [], finalDiffSummary: { adds: 0, changes: 0, unresolved: 0, affectedSourceRows: 0 } }),
     verify: async () => verified,
     write: async () => { writes++; return { result: "error" as const, message: "not reached" }; },
     identity: () => "project:0", fingerprint: () => "next", navigationTarget: () => null, latest: () => pending,

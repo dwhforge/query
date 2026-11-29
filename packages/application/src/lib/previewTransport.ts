@@ -6,7 +6,7 @@
  * - Auto-preview always samples; full is on demand + session-cached.
  */
 import { fromPartsEff, primaryTo } from "../mappings/keyMap";
-import { directUpstreamQueryIds } from "../mappings/mappingCreate/service";
+import { directUpstreamQueryIds } from "../queries/graphDeps";
 import type {
   KeyMapDef,
   PreviewResult,

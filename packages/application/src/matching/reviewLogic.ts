@@ -1,12 +1,8 @@
 /** Pure Matching review / bulk / counters (ADR-0044). */
 import { proposalCascadeTier } from "./cascade";
-import { basicHighConfidenceIds } from "./basic";
-import { advancedHighConfidenceIds, sessionRun } from "./advanced";
-import { BATCH_AMBIGUITY_GAP, BATCH_HIGH_CONFIDENCE_SCORE } from "../lib/joinLensBatch";
 import { confirmTupleMapping } from "../lib/joinLensConfirm";
 import {
   mapKeyToken,
-  requireStringTuple,
   type MatchingCandidateView,
   type MatchingDecisionKind,
   type MatchingDecisionView,
@@ -148,6 +144,14 @@ export function pageSlice<T>(items: T[], pageIndex: number, pageSize: number): T
   return items.slice(start, start + pageSize);
 }
 
+/** Host computes eligibility; the editor only removes touched/decided rows. */
+export function highConfidenceIds(session: MatchingTabSession): string[] {
+  if (!(session.basicRun || session.advancedRun) || session.commitLifecycle) return [];
+  const decided = new Set(session.decisions.map(d => mapKeyToken(d.mapKey)));
+  const eligible = new Set(session.proposals.filter(p => !p.userTouched && !decided.has(mapKeyToken(p.mapKey))).map(p => p.proposalId));
+  return (session.hostAutoEligibleIds ?? []).filter(id => eligible.has(id));
+}
+
 export type BulkConfirmScope = "selection" | "page" | "filter";
 
 export type BulkConfirmPreview = {
@@ -175,22 +179,25 @@ export function previewBulkConfirm(
   scope: BulkConfirmScope,
   selectedIds: string[],
 ): BulkConfirmPreview {
-  const filtered = filterProposals(session.proposals, session.reviewFilter);
-  const page = pageSlice(filtered, session.pageIndex, session.pageSize);
-  const pool =
-    scope === "selection"
-      ? session.proposals.filter((p) => selectedIds.includes(p.proposalId))
-      : scope === "page"
-        ? page
-        : filtered;
+  const selected = new Set(selectedIds);
+  const filtered = scope === "selection" ? session.proposals.filter(p => selected.has(p.proposalId))
+    : filterProposals(session.proposals, session.reviewFilter);
+  const pool = scope === "page" ? pageSlice(filtered, session.pageIndex, session.pageSize) : filtered;
 
   const included: MatchingProposalView[] = [];
   const excluded: BulkConfirmPreview["excluded"] = [];
   const seenKeys = new Set<string>();
   // Whole-run eligibility is invariant across this preview. Recomputing it for
   // every row makes a capped 200×200 tuple review unnecessarily quadratic.
-  const eligibleIds = session.basicRun ? new Set(basicHighConfidenceIds(session))
-    : session.advancedRun ? new Set(advancedHighConfidenceIds(session, BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP)) : null;
+  const eligibleIds = session.basicRun || session.advancedRun ? new Set(highConfidenceIds(session)) : null;
+  const targetsByKey = new Map<string, Set<string>>();
+  for (const p of pool) {
+    if (!p.proposedCandidateId) continue;
+    const key = mapKeyToken(p.mapKey);
+    const targets = targetsByKey.get(key) ?? new Set<string>();
+    targets.add(p.proposedCandidateId);
+    targetsByKey.set(key, targets);
+  }
 
   for (const p of pool) {
     if (eligibleIds && !eligibleIds.has(p.proposalId)) {
@@ -211,13 +218,7 @@ export function previewBulkConfirm(
       continue;
     }
     // Conflict: another proposal same key different target still in pool
-    const conflict = pool.some(
-      (o) =>
-        o.proposalId !== p.proposalId &&
-        mapKeyToken(o.mapKey) === token &&
-        o.proposedCandidateId &&
-        o.proposedCandidateId !== p.proposedCandidateId,
-    );
+    const conflict = (targetsByKey.get(token)?.size ?? 0) > 1;
     if (conflict) {
       excluded.push({ proposalId: p.proposalId, reason: "conflict_proposals" });
       continue;
@@ -235,119 +236,60 @@ export function previewBulkConfirm(
   };
 }
 
-export function applyBulkConfirm(
-  session: MatchingTabSession,
-  preview: BulkConfirmPreview,
-): MatchingTabSession {
-  if (session.advancedRun) {
-    const eligible = new Set(advancedHighConfidenceIds(session, BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP));
-    const token = `bulk:${Date.now()}:${session.decisions.length}`;
-    let next = session;
-    for (const id of preview.includedProposalIds) {
-      const p = next.proposals.find(p => p.proposalId === id);
-      if (!p || !eligible.has(id)) continue;
-      next = applyDecision(next, id, "confirm_proposed", p.proposedCandidateId);
-      next = { ...next, decisions: next.decisions.map(d => d.proposalId === id
-        ? { ...d, origin: "high_confidence_bulk", bulkToken: token } : d) };
+type DraftChange = { proposalId: string; kind: MatchingDecisionKind; candidateId: string | null };
+
+/** One immutable editor update per action, including a thousand-row bulk action. */
+function applyDraftChanges(session: MatchingTabSession, changes: DraftChange[],
+  origin: MatchingDecisionView["origin"] = "review", bulkToken?: string): MatchingTabSession {
+  const run = session.advancedRun ?? session.basicRun;
+  if (run && session.commitLifecycle) return session;
+  const proposals = new Map(session.proposals.map(p => [p.proposalId, p]));
+  const candidates = new Map(session.candidates.map(c => [c.candidateId, c]));
+  const decisions = new Map(session.decisions.map(d => [mapKeyToken(d.mapKey), d]));
+  let revision = session.decisions.reduce((max, d) => Math.max(max, d.revision ?? 0), 0);
+  let changed = false;
+  for (const { proposalId, kind, candidateId } of changes) {
+    const p = proposals.get(proposalId);
+    if (!p || p.state === "stale") continue;
+    const confirm = kind === "confirm_proposed" || kind === "choose_alternative";
+    if (run && confirm) {
+      const c = candidateId ? candidates.get(candidateId) : undefined;
+      const b = session.joinBinding;
+      if (!c || !p.alternativeCandidateIds.includes(c.candidateId) || !b
+        || "error" in confirmTupleMapping([...b.leftOn], [...b.rightOn], p.mapKey, c.outputValues)) continue;
     }
-    return next;
-  }
-  if (session.basicRun) {
-    const eligible = new Set(basicHighConfidenceIds(session));
-    const token = `bulk:${Date.now()}:${session.decisions.length}`;
-    let next = session;
-    for (const id of preview.includedProposalIds) {
-      const p = next.proposals.find(p => p.proposalId === id);
-      if (!p || !eligible.has(id)) continue;
-      next = applyDecision(next, id, "confirm_proposed", p.proposedCandidateId);
-      next = { ...next, decisions: next.decisions.map(d => d.proposalId === id
-        ? { ...d, origin: "high_confidence_bulk", bulkToken: token } : d) };
-    }
-    return next;
-  }
-  const included = new Set(preview.includedProposalIds);
-  const decisions = [...session.decisions];
-  const proposals = session.proposals.map((p) => {
-    if (!included.has(p.proposalId)) return p;
-    const kind: MatchingDecisionKind = "confirm_proposed";
-    const existing = decisions.findIndex(
-      (d) => mapKeyToken(d.mapKey) === mapKeyToken(p.mapKey),
-    );
-    const decision: MatchingDecisionView = {
-      mapKey: p.mapKey,
-      kind,
-      candidateId: p.proposedCandidateId,
-      proposalId: p.proposalId,
+    const key = mapKeyToken(p.mapKey);
+    // Deleting before setting preserves the original append-on-edit ledger order.
+    decisions.delete(key);
+    decisions.set(key, {
+      mapKey: p.mapKey, kind, candidateId, proposalId,
       expectedSemanticRevision: p.semanticPlanRevision,
-    };
-    if (existing >= 0) decisions[existing] = decision;
-    else decisions.push(decision);
-    return { ...p, state: "confirmed_in_draft" as const };
-  });
-  return {
-    ...session,
-    proposals,
-    decisions,
-    hasUnsavedDecisions: true,
-  };
+      expectedEvidenceRevision: p.evidenceRevision, expectedRunId: p.runId,
+      revision: ++revision, origin, ...(bulkToken ? { bulkToken } : {}),
+    });
+    const state = confirm ? "confirmed_in_draft" : kind === "defer" ? "deferred"
+      : kind === "reject" || kind === "no_suitable_target" ? "rejected" : p.state;
+    proposals.set(proposalId, { ...p, state, userTouched: true });
+    changed = true;
+  }
+  return changed ? {
+    ...session, proposals: [...proposals.values()], decisions: [...decisions.values()],
+    hasUnsavedDecisions: true, hostFinalDiff: undefined, hostBlockedReason: null,
+  } : session;
 }
 
-export function applyDecision(
-  session: MatchingTabSession,
-  proposalId: string,
-  kind: MatchingDecisionKind,
-  candidateId: string | null,
-): MatchingTabSession {
-  const proposal = session.proposals.find((p) => p.proposalId === proposalId);
-  if (!proposal) return session;
-  if (proposal.state === "stale") return session;
-  const run = sessionRun(session);
-  if (run) {
-    if (session.commitLifecycle) return session;
-    if (kind === "confirm_proposed" || kind === "choose_alternative") {
-      const c = candidateById(session, candidateId);
-      if (!c || !proposal.alternativeCandidateIds.includes(c.candidateId)
-        || !session.joinBinding || "error" in confirmTupleMapping([...session.joinBinding.leftOn],
-          [...session.joinBinding.rightOn], proposal.mapKey, c.outputValues)) return session;
-    }
-  }
+export function applyBulkConfirm(session: MatchingTabSession, preview: BulkConfirmPreview): MatchingTabSession {
+  // Recompute the local projection so an old preview cannot overwrite later edits.
+  const included = new Set(previewBulkConfirm(session, "selection", preview.includedProposalIds).includedProposalIds);
+  const changes = session.proposals.filter(p => included.has(p.proposalId)).map(p => ({
+    proposalId: p.proposalId, kind: "confirm_proposed" as const, candidateId: p.proposedCandidateId,
+  }));
+  return applyDraftChanges(session, changes, "high_confidence_bulk", `bulk:${Date.now()}:${session.decisions.length}`);
+}
 
-  const decision: MatchingDecisionView = {
-    mapKey: proposal.mapKey,
-    kind,
-    candidateId,
-    proposalId,
-    expectedSemanticRevision: proposal.semanticPlanRevision,
-    expectedEvidenceRevision: proposal.evidenceRevision,
-    expectedRunId: proposal.runId,
-    revision: Math.max(0, ...session.decisions.map(d => d.revision ?? 0)) + 1,
-    origin: "review",
-  };
-  const decisions = session.decisions.filter(
-    (d) => mapKeyToken(d.mapKey) !== mapKeyToken(proposal.mapKey),
-  );
-  decisions.push(decision);
-
-  let state: MatchingProposalState = proposal.state;
-  if (kind === "confirm_proposed" || kind === "choose_alternative") {
-    state = "confirmed_in_draft";
-  } else if (kind === "defer") state = "deferred";
-  else if (kind === "reject" || kind === "no_suitable_target") state = "rejected";
-
-  return {
-    ...session,
-    decisions,
-    proposals: session.proposals.map((p) =>
-      p.proposalId === proposalId
-        ? {
-            ...p,
-            state,
-            userTouched: true,
-          }
-        : p,
-    ),
-    hasUnsavedDecisions: true,
-  };
+export function applyDecision(session: MatchingTabSession, proposalId: string,
+  kind: MatchingDecisionKind, candidateId: string | null): MatchingTabSession {
+  return applyDraftChanges(session, [{ proposalId, kind, candidateId }]);
 }
 
 export function candidateById(
@@ -360,7 +302,7 @@ export function candidateById(
 
 /** JOIN-bound status is a read projection, never another authority for confirmation. */
 export function deriveMatchingReview(session: MatchingTabSession): MatchingTabSession {
-  if (!sessionRun(session)) return session;
+  if (!(session.advancedRun ?? session.basicRun)) return session;
   const byKey = new Map<string, MatchingTabSession["decisions"][number]>();
   for (const decision of session.decisions) {
     const key = mapKeyToken(decision.mapKey);
@@ -385,19 +327,30 @@ export function undoMatchingBulk(session: MatchingTabSession): MatchingTabSessio
   const token = [...session.decisions].reverse().find(d => d.bulkToken)?.bulkToken;
   if (!token) return session;
   const decisions = session.decisions.filter(d => d.bulkToken !== token);
-  return deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0 });
+  return deriveMatchingReview({ ...session, decisions, hasUnsavedDecisions: decisions.length > 0, hostFinalDiff: undefined, hostBlockedReason: null });
 }
 
 /** Explicit reviewed bulk is not an automatic confidence assertion. */
 export function previewReviewedConfirm(session: MatchingTabSession, ids: string[]): BulkConfirmPreview {
   const included: MatchingProposalView[] = [], excluded: BulkConfirmPreview["excluded"] = [];
-  for (const p of session.proposals.filter(p => ids.includes(p.proposalId))) {
-    const c = candidateById(session, p.proposedCandidateId), b = session.joinBinding, run = sessionRun(session);
+  const selected = new Set(ids);
+  const decided = new Set(session.decisions.map(d => mapKeyToken(d.mapKey)));
+  const candidates = new Map(session.candidates.map(c => [c.candidateId, c]));
+  const counts = new Map<string, number>();
+  for (const p of session.proposals) {
+    const key = mapKeyToken(p.mapKey);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const b = session.joinBinding, run = session.advancedRun ?? session.basicRun;
+  for (const p of session.proposals) {
+    if (!selected.has(p.proposalId)) continue;
+    const c = p.proposedCandidateId ? candidates.get(p.proposedCandidateId) : undefined;
+    const key = mapKeyToken(p.mapKey);
     let reason: string | null = null;
     if (session.commitLifecycle || p.state === "stale" || p.state === "saved") reason = "stale_or_locked";
-    else if (session.decisions.some(d => mapKeyToken(d.mapKey) === mapKeyToken(p.mapKey))) reason = "already_decided";
+    else if (decided.has(key)) reason = "already_decided";
     else if (!c) reason = "no_suggested_candidate";
-    else if (session.proposals.filter(o => mapKeyToken(o.mapKey) === mapKeyToken(p.mapKey)).length !== 1) reason = "duplicate_key";
+    else if (counts.get(key) !== 1) reason = "duplicate_key";
     else if (run && (!b || p.runId !== run.id || c.runId !== run.id
       || p.semanticPlanRevision !== session.plan?.semanticRevision || p.evidenceRevision !== c.evidenceRevision
       || "error" in confirmTupleMapping([...b.leftOn], [...b.rightOn], p.mapKey, c.outputValues))) reason = "unsafe_or_stale_tuple";
@@ -409,15 +362,11 @@ export function previewReviewedConfirm(session: MatchingTabSession, ids: string[
 
 export function confirmReviewedSelection(session: MatchingTabSession, ids: string[]): MatchingTabSession {
   if (session.commitLifecycle) return session;
-  const token = `reviewed:${Date.now()}:${session.decisions.length}`;
-  let next = session;
-  for (const id of previewReviewedConfirm(session, ids).includedProposalIds) {
-    const p = next.proposals.find(p => p.proposalId === id);
-    if (!p || !p.proposedCandidateId || next.decisions.some(d => mapKeyToken(d.mapKey) === mapKeyToken(p.mapKey))) continue;
-    next = applyDecision(next, id, "confirm_proposed", p.proposedCandidateId);
-    next = { ...next, decisions: next.decisions.map(d => d.proposalId === id ? { ...d, bulkToken: token, origin: "reviewed_bulk" } : d) };
-  }
-  return deriveMatchingReview(next);
+  const included = new Set(previewReviewedConfirm(session, ids).includedProposalIds);
+  const changes = session.proposals.filter(p => included.has(p.proposalId)).map(p => ({
+    proposalId: p.proposalId, kind: "confirm_proposed" as const, candidateId: p.proposedCandidateId,
+  }));
+  return deriveMatchingReview(applyDraftChanges(session, changes, "reviewed_bulk", `reviewed:${Date.now()}:${session.decisions.length}`));
 }
 
 /**
@@ -444,36 +393,4 @@ export function summarizeFinalDiff(rows: MatchingFinalDiffRow[]): {
       .filter((r) => r.kind === "add" || r.kind === "change" || r.kind === "noop")
       .reduce((n, r) => n + r.affectedSourceRows, 0),
   };
-}
-
-/** Materialized decisions for host matching_plan_commit / accept_draft. */
-export function materializedFromSession(session: MatchingTabSession): {
-  mapKey: string[];
-  candidateId: string;
-  targetId: string;
-  outputValues: string[];
-  proposalId: string;
-  affectedSourceRows: number;
-}[] {
-  const out = [];
-  for (const d of session.decisions) {
-    if (
-      d.kind !== "confirm_proposed" &&
-      d.kind !== "choose_alternative"
-    ) {
-      continue;
-    }
-    const cand = candidateById(session, d.candidateId);
-    const proposal = session.proposals.find((p) => p.proposalId === d.proposalId);
-    if (!cand || !proposal) continue;
-    out.push({
-      mapKey: requireStringTuple(d.mapKey),
-      candidateId: cand.candidateId,
-      targetId: cand.targetId,
-      outputValues: requireStringTuple(cand.outputValues),
-      proposalId: d.proposalId,
-      affectedSourceRows: proposal.affectedSourceRows,
-    });
-  }
-  return out;
 }

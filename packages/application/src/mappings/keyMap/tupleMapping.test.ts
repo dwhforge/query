@@ -153,6 +153,19 @@ for (let n = 1; n <= 6; n++) {
   ]);
   assert.ok("error" in conflict);
   assert.ok(conflict.error.includes(JSON.stringify(selections[2]!.fromParts)), "identify the exact offending tuple");
+  // The Host-authorized replacement applies exactly the approved change, and
+  // cannot overwrite a row whose live outputs no longer match the merge basis.
+  const replacement = { ...selections[2]!, outputValues: rightOn.map(() => "approved replacement") };
+  const merge: import("@dwhforge/contracts").MatchingMergeItem = {
+    mapKey: replacement.fromParts, outcome: "replace", affectedSourceRows: 1,
+    proposedOutputs: replacement.outputValues, liveOutputs: selections[2]!.outputValues,
+  };
+  const replaced = planBatchTupleMapping(withMap.workspace, ctx, [replacement], [merge]);
+  assert.ok(!("error" in replaced));
+  assert.deepEqual(replaced.map.entries[2]!.output_values, replacement.outputValues);
+  assert.deepEqual(withMap.workspace.key_maps![0]!.entries[2]!.output_values, selections[2]!.outputValues);
+  assert.ok("error" in planBatchTupleMapping(withMap.workspace, ctx, [replacement], [{ ...merge, liveOutputs: replacement.outputValues }]));
+  assert.ok("error" in planBatchTupleMapping(withMap.workspace, ctx, [replacement], [{ ...merge, outcome: "needs_explicit_replace" }]));
   const corrupt = (map: typeof batch.map): Workspace => ({ ...withMap.workspace, key_maps: [map] });
   assertRefused(corrupt({ ...batch.map, entries: [...batch.map.entries, batch.map.entries[2]!] }), ctx, [selections[0]!]);
   assertRefused(corrupt({ ...batch.map, entries: [...batch.map.entries, { from_parts: leftOn.map(() => "unfinished"), output_values: rightOn.map(() => ""),

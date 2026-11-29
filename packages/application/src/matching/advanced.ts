@@ -17,6 +17,7 @@
  * orchestration), mirroring `basic.ts`.
  */
 import type { MatchingLookupPage, MatchingJoinVerified, MatchingJoinVerifyDecision } from "./hostTypes";
+import type { MatchingAuthorizeJoinSaveArgs, MatchingAuthorizeJoinSaveResult, MatchingMergeItem } from "@dwhforge/contracts";
 import type {
   MatchingAcquireJoinArgs,
   MatchingJoinLookupResult,
@@ -400,22 +401,7 @@ export async function commitAdvancedMatching(
     execution: AdvancedExecutionContext;
     isContextCurrent: (session: MatchingTabSession) => boolean;
     /** Host authorize against cached evidence (accept_draft + FinalDiff). */
-    authorize: (args: {
-      projectUid?: string; projectFile?: string; sessionId: string; runId: string; evidenceRevision: number;
-      decisions: {
-        proposalId: string; kind: "confirm_proposed" | "choose_alternative";
-        candidateId?: string; confirmMode: "manual" | "automatic";
-        manualLookup?: MatchingLookupPage;
-      }[];
-      mapBaseline: { fromParts: string[]; outputValues: string[] }[];
-      mapLive: { fromParts: string[]; outputValues: string[] }[];
-      explicitReplaceKeys: string[][];
-    }) => Promise<{
-      ok: boolean; blockedReason?: string | null;
-      sessionId: string; runId: string; evidenceRevision: number;
-      materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[];
-      finalDiff?: import("./types").MatchingFinalDiffRow[];
-    }>;
+    authorize: (args: MatchingAuthorizeJoinSaveArgs) => Promise<MatchingAuthorizeJoinSaveResult>;
     verify: (args: MatchingAcquireJoinArgs & {
       verification: {
         expectedSemanticRevision: number;
@@ -425,7 +411,7 @@ export async function commitAdvancedMatching(
       };
     }) => Promise<MatchingJoinVerified>;
     /** App atomic write: returns the reducer-acknowledged receipt + new binding. */
-    write: (session: MatchingTabSession, materialized: { sourceParts: string[]; outputValues: string[] }[]) => Promise<{
+    write: (session: MatchingTabSession, materialized: { sourceParts: string[]; outputValues: string[] }[], mergeItems: MatchingMergeItem[]) => Promise<{
       result: "applied" | "error";
       message: string;
       receipt?: TupleBatchCommitReceipt;
@@ -541,7 +527,7 @@ export async function commitAdvancedMatching(
   const withDiff = authorized.finalDiff?.length
     ? { ...latest, hostFinalDiff: authorized.finalDiff }
     : latest;
-  const written = await ctx.write(withDiff, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })));
+  const written = await ctx.write(withDiff, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })), authorized.mergeItems);
   if (written.result !== "applied" || !written.receipt) return { status: written.result === "error" ? "error" : "refused", message: written.message };
   const after = ctx.latest();
   if (!after) return refused("Matching session was closed before acknowledgement. Inspect the project.");
@@ -608,22 +594,4 @@ export function advancedRankAllowlist(
     out[pid] = (cids ?? []).map((cid) => targetByCandidate.get(cid)).filter(Boolean) as string[];
   }
   return out;
-}
-
-/** Host `matching_auto_eligible` SoT — local drafts only filter the Host-provided set. */
-export function advancedHighConfidenceIds(
-  session: MatchingTabSession,
-  _scoreCutoff?: number,
-  _gapThreshold?: number,
-): string[] {
-  if (!session.advancedRun || session.commitLifecycle) return [];
-  const host = session.hostAutoEligibleIds;
-  if (!host?.length) return [];
-  const decided = new Set(
-    session.decisions.map((d) => mapKeyToken(d.mapKey)),
-  );
-  return host.filter((id) => {
-    const p = session.proposals.find((x) => x.proposalId === id);
-    return !!p && !p.userTouched && !decided.has(mapKeyToken(p.mapKey));
-  });
 }

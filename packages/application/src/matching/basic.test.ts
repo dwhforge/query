@@ -1,6 +1,7 @@
+import { highConfidenceIds } from "./reviewLogic";
 import assert from "node:assert/strict";
 import type { JoinTupleReport } from "./hostTypes";
-import { acknowledgeBasicReceipt, adaptBasicReport, basicHighConfidenceIds, basicPrompt, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./basic";
+import { acknowledgeBasicReceipt, adaptBasicReport, basicPrompt, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./basic";
 import { applyBulkConfirm, applyDecision, buildFinalDiff, confirmReviewedSelection, deriveMatchingReview,
   previewBulkConfirm, previewReviewedConfirm, undoMatchingBulk } from "./reviewLogic";
 import { emptyMatchingSession, mapKeyToken } from "./types";
@@ -38,8 +39,8 @@ for (const width of [1, 2, 3, 4, 5, 8]) {
   assert.equal(session.proposals[0].edges?.length, 2, "below-cutoff competitor retained");
   assert.deepEqual(session.proposals[0].edges?.[0].fieldScores, report.sources[0].candidates[0].field_scores);
   const withHost = { ...session, hostAutoEligibleIds: [session.proposals[0].proposalId] };
-  assert.equal(basicHighConfidenceIds(withHost).length, 1);
-  assert.equal(basicHighConfidenceIds(session).length, 0, "without Host eligible ids, bulk is empty");
+  assert.equal(highConfidenceIds(withHost).length, 1);
+  assert.equal(highConfidenceIds(session).length, 0, "without Host eligible ids, bulk is empty");
   const preview = previewBulkConfirm(withHost, "filter", []);
   assert.equal(preview.keyCount, 1); assert.equal(preview.affectedSourceRows, 7);
   const accepted = applyBulkConfirm(withHost, preview);
@@ -62,7 +63,7 @@ for (const width of [1, 2, 3, 4, 5, 8]) {
   const undone = undoMatchingBulk(accepted);
   assert.equal(undone.decisions.length, 0);
   assert.equal(undone.proposals[0].userTouched, true);
-  assert.equal(basicHighConfidenceIds({ ...undone, hostAutoEligibleIds: [undone.proposals[0].proposalId] }).length, 0, "undo cannot silently requalify touched evidence");
+  assert.equal(highConfidenceIds({ ...undone, hostAutoEligibleIds: [undone.proposals[0].proposalId] }).length, 0, "undo cannot silently requalify touched evidence");
   assert.equal(collectBasicDecisions({ ...accepted, plan: { ...accepted.plan!, semanticRevision: 2 } }).hasOwnProperty("error"), true);
   assert.equal(collectBasicDecisions({ ...accepted, plan: { ...accepted.plan!, outputs: ["target_id"] } }).hasOwnProperty("error"), true);
 }
@@ -77,7 +78,7 @@ assert.notEqual(mapKeyToken([" a "]), mapKeyToken(["a"]));
   const s = adaptBasicReport(seed, report, "test:null");
   assert.deepEqual(s.proposals[0].mapKey, [null, "", " a\0b "]);
   assert.deepEqual(s.candidates[0].outputValues, ["NULL", "∅", "a\0b"]);
-  assert.equal(basicHighConfidenceIds({ ...s, hostAutoEligibleIds: [] }).length, 0);
+  assert.equal(highConfidenceIds({ ...s, hostAutoEligibleIds: [] }).length, 0);
   assert.equal(applyDecision(s, s.proposals[0].proposalId, "confirm_proposed", s.candidates[0].candidateId).decisions.length, 0);
 }
 {
@@ -90,7 +91,7 @@ assert.notEqual(mapKeyToken([" a "]), mapKeyToken(["a"]));
   ]) {
     const { seed, report } = example(2); mutate(report);
     const adapted = adaptBasicReport(seed, report, "test:partial");
-    assert.equal(basicHighConfidenceIds(adapted).length, 0);
+    assert.equal(highConfidenceIds(adapted).length, 0);
   }
 }
 {
@@ -103,7 +104,7 @@ assert.notEqual(mapKeyToken([" a "]), mapKeyToken(["a"]));
   assert.equal(merged.proposals[0].alternativeCandidateIds.length, 2);
   assert.deepEqual(merged.proposals[0].edges?.[1].origins, ["fuzzy", "llm"]);
   assert.equal(mergeBasicLlm(merged, "test:1", text, sent).proposals[0].edges?.length, 2, "origin/edge deduplication");
-  assert.equal(basicHighConfidenceIds({ ...mergeBasicLlm(session, "test:1", text, sent), hostAutoEligibleIds: [] }).length, 0);
+  assert.equal(highConfidenceIds({ ...mergeBasicLlm(session, "test:1", text, sent), hostAutoEligibleIds: [] }).length, 0);
   assert.strictEqual(mergeBasicLlm(session, "old-run", text, sent), session);
   assert.equal(confirmReviewedSelection(session, [p.proposalId]).decisions[0].origin, "reviewed_bulk");
   const stale = { ...accepted, commitLifecycle: { status: "stale" as const, reason: "changed" } };

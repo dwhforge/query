@@ -1,3 +1,4 @@
+import type { MatchingMergeItem } from "@dwhforge/contracts";
 import { QueryWorkspace } from "./components/query/QueryWorkspace";
 import type { JoinDraftReader } from "./components/query/QueryStepEditor";
 import {
@@ -3348,7 +3349,7 @@ function App() {
     contextFingerprint: string,
     projectIdentity: string,
     originalTarget?: NonNullable<typeof joinLensTarget>,
-    matchingOwner?: { sessionId: string; runId: string },
+    matchingOwner?: { sessionId: string; runId: string; mergeItems: MatchingMergeItem[] },
   ): Promise<TupleBatchCommitResult> {
     if (pendingTupleBatchRef.current) return { status: "error", error: "A tuple batch is already being applied. Wait for it to finish." };
     const atStart = projectRef.current;
@@ -3362,7 +3363,7 @@ function App() {
     const fingerprint = batchContextFingerprint(atStart.workspace, target.hostQueryId, target.joinStepIndex,
       atStart.connections ?? [], atStart.sources ?? [], projectRefContext(atStart, projectPath));
     if (fingerprint !== contextFingerprint) return { status: "error", error: "Join context changed. Reopen Find Matches and review the batch again." };
-    const planned = planBatchTupleMapping(atStart.workspace, { ...target, probeSide: "left" }, selections);
+    const planned = planBatchTupleMapping(atStart.workspace, { ...target, probeSide: "left" }, selections, matchingOwner?.mergeItems);
     if ("error" in planned) return { status: "error", error: planned.error };
     const writeRefusal = importWriteRefusal(atStart.pg_import, planned.map.id);
     if (writeRefusal) return { status: "error", error: writeRefusal };
@@ -3526,7 +3527,7 @@ function App() {
       const result = await handleAcceptTuplesFromLens(materialized, b.contextFingerprint, b.projectIdentity, {
         hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex, rightQueryId: b.rightQueryId,
         leftOn: [...b.leftOn], rightOn: [...b.rightOn], joinType: step.payload.join_type,
-      }, { sessionId: session.id, runId: run.id });
+      }, { sessionId: session.id, runId: run.id, mergeItems: authorized.mergeItems });
       if (result.status === "error") return { status: "error", message: result.error };
       const current = projectRef.current;
       const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
@@ -3620,14 +3621,14 @@ function App() {
           return out;
         },
         verify: matchingVerifyJoinCandidates,
-        write: async (s, materialized) => {
+        write: async (s, materialized, mergeItems) => {
           const step = projectRef.current.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
           if (step?.type !== "Join") return { result: "error" as const, message: "Original JOIN is no longer available." };
           const result = await handleAcceptTuplesFromLens(materialized.map(v => ({ leftOn: [...b.leftOn], rightOn: [...b.rightOn], fromParts: v.sourceParts, outputValues: v.outputValues })),
             b.contextFingerprint, b.projectIdentity,
             { hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex, rightQueryId: b.rightQueryId,
               leftOn: [...b.leftOn], rightOn: [...b.rightOn], joinType: step.payload.join_type },
-            { sessionId: s.id, runId: s.advancedRun!.id });
+            { sessionId: s.id, runId: s.advancedRun!.id, mergeItems });
           if (result.status === "error") return { result: "error" as const, message: result.error };
           appliedReceipt = result;
           return { result: "applied" as const, message: `Applied ${result.appliedCount}`, receipt: result };

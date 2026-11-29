@@ -130,8 +130,8 @@ function removalRevision(project: Project, queryId: string): string {
 export function prepareRemoveQuery(project: Project, input: { queryId: string }):
   | { ok: true; queryName: string; consequences: QueryRemovalConsequence[]; revision: string }
   | Extract<QueryEditResult, { ok: false }> {
-  const result = removeQuery(project, input);
-  if (!result.ok) return result;
+  const error = removalError(project, input.queryId);
+  if (error) return { ok: false, project, error };
   const consequences: QueryRemovalConsequence[] = [];
   for (const query of project.workspace.queries) {
     if (query.id === input.queryId) continue;
@@ -151,26 +151,31 @@ export function prepareRemoveQuery(project: Project, input: { queryId: string })
     consequences, revision: removalRevision(project, input.queryId) };
 }
 
+function removalError(project: Project, queryId: string): QueryEditError | null {
+  const error = queryError(project, queryId);
+  if (error) return error;
+  if (!project.workspace.queries.some(q => q.id === queryId)) return null;
+  for (const query of project.workspace.queries) {
+    if (query.id === queryId) continue;
+    const needsRoot = query.steps.some(step =>
+      step.type === "FromQuery" && localTargetId(step.payload.query_id) === queryId);
+    const needsSql = query.steps.some(step =>
+      (step.type === "SqlModel" || step.type === "CustomSql") &&
+      extractQueryPlaceholders(step.payload.raw_sql).includes(queryId));
+    if (needsRoot || needsSql) return { code: "query_in_use", message: `Query "${query.name}" uses this Query ${needsRoot ? "as its From input" : "in SQL"}. Rebind or remove that Query first.` };
+  }
+  const owner = protectedInputOwner(project, queryId);
+  return owner ? { code: "query_in_use", message: owner } : null;
+}
+
 export function removeQuery(project: Project, input: {
   queryId: string;
   selection?: QuerySelection;
   expectedRemovalRevision?: string;
 }): QueryEditResult {
-  const error = queryError(project, input.queryId);
+  const error = removalError(project, input.queryId);
   if (error) return { ok: false, project, error };
   if (!project.workspace.queries.some(q => q.id === input.queryId)) return success(project);
-  for (const query of project.workspace.queries) {
-    if (query.id === input.queryId) continue;
-    const needsRoot = query.steps.some(step =>
-      step.type === "FromQuery" && localTargetId(step.payload.query_id) === input.queryId);
-    const needsSql = query.steps.some(step =>
-      (step.type === "SqlModel" || step.type === "CustomSql") &&
-      extractQueryPlaceholders(step.payload.raw_sql).includes(input.queryId));
-    if (needsRoot || needsSql) return failure(project, "query_in_use",
-      `Query "${query.name}" uses this Query ${needsRoot ? "as its From input" : "in SQL"}. Rebind or remove that Query first.`);
-  }
-  const owner = protectedInputOwner(project, input.queryId);
-  if (owner) return failure(project, "query_in_use", owner);
   if (input.expectedRemovalRevision !== undefined && input.expectedRemovalRevision !== removalRevision(project, input.queryId)) {
     return failure(project, "stale_query", "Query graph changed since deletion was prepared. Review the consequences and retry.");
   }

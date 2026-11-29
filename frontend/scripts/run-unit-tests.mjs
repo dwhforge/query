@@ -3,7 +3,7 @@
  * Bundle + run all discovered TS unit tests (no Jest).
  * CI: npm run test:unit
  *
- * Discovers tests under packages/ui/src and packages/application/src (ADR-0055).
+ * Discovers tests under UI, Application and Node Adapter (ADR-0055).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -34,13 +34,15 @@ function discoverTests(dir, root, out = []) {
   return out;
 }
 
+const nodeAdapterRoot = join(repoRoot, "packages/node-adapter");
 const tests = [
+  ...discoverTests(join(nodeAdapterRoot, "src"), nodeAdapterRoot),
   ...discoverTests(uiSrc, uiRoot),
   ...discoverTests(applicationSrc, applicationRoot),
 ].sort((a, b) => a.rel.localeCompare(b.rel) || a.root.localeCompare(b.root));
 
 if (tests.length === 0) {
-  console.error("No **/*.test.ts found under packages/ui/src or packages/application/src");
+  console.error("No **/*.test.ts found in unit test packages");
   process.exit(1);
 }
 

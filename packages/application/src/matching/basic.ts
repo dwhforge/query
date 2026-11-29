@@ -114,18 +114,6 @@ export function basicInvocationProposals(session: MatchingTabSession): TupleBatc
   });
 }
 
-/** Host `matching_basic_auto_eligible` SoT — local drafts only filter the Host-provided set. */
-export function basicHighConfidenceIds(session: MatchingTabSession): string[] {
-  if (!session.basicRun || session.commitLifecycle) return [];
-  const host = session.hostAutoEligibleIds;
-  if (!host?.length) return [];
-  const decided = new Set(session.decisions.map((d) => mapKeyToken(d.mapKey)));
-  return host.filter((id) => {
-    const p = session.proposals.find((x) => x.proposalId === id);
-    return !!p && !p.userTouched && !decided.has(mapKeyToken(p.mapKey));
-  });
-}
-
 export function basicPrompt(session: MatchingTabSession): TupleBatchPrompt {
   if (!session.basicRun) throw new Error("Find matches first.");
   return tupleBatchLlmPrompt(session.basicRun.report, basicInvocationProposals(session), session.selectedProposalId);

@@ -165,6 +165,10 @@ pub fn matching_verify_join_candidates(
         return Err(stale());
     }
     validate_acquisition_freshness(&fresh, expected, verification.expected_semantic_revision)?;
+    let candidates: HashMap<_, _> = expected.retrieval.candidates.iter().map(|c| (c.candidate_id.as_str(), c)).collect();
+    let sources: HashMap<_, _> = fresh.acquisition.source_rows.iter().map(|r| (r.map_key.as_slice(), r)).collect();
+    let targets: HashMap<_, _> = fresh.acquisition.target_rows.iter().map(|r| (r.target_id.as_str(), r)).collect();
+    let proposals: HashMap<_, _> = fresh.retrieval.proposals.iter().map(|p| (p.map_key.as_slice(), p)).collect();
     let mut seen = HashSet::new();
     let mut materialized = Vec::new();
     for decision in verification.decisions {
@@ -172,24 +176,9 @@ pub fn matching_verify_join_candidates(
             return Err(stale());
         }
         // Supplementary candidates are authoritative on the cached expected registry.
-        let candidate = expected
-            .retrieval
-            .candidates
-            .iter()
-            .find(|c| c.candidate_id == decision.candidate_id)
-            .ok_or_else(stale)?;
-        let source = fresh
-            .acquisition
-            .source_rows
-            .iter()
-            .find(|r| r.map_key == decision.source_parts)
-            .ok_or_else(stale)?;
-        let target = fresh
-            .acquisition
-            .target_rows
-            .iter()
-            .find(|r| r.target_id == candidate.target_id)
-            .ok_or_else(stale)?;
+        let candidate = candidates.get(decision.candidate_id.as_str()).ok_or_else(stale)?;
+        let source = sources.get(decision.source_parts.as_slice()).ok_or_else(stale)?;
+        let target = targets.get(candidate.target_id.as_str()).ok_or_else(stale)?;
         if target.output_values != candidate.output_values
             || source.map_key.iter().chain(target.output_values.iter()).any(|s| s.trim().is_empty())
             || !seen.insert(source.map_key.clone())
@@ -214,12 +203,7 @@ pub fn matching_verify_join_candidates(
         match confirm_mode {
             MatchingConfirmMode::Automatic => {
                 // Stronger freshness: deterministic shortlist must still present this target.
-                let proposal = fresh
-                    .retrieval
-                    .proposals
-                    .iter()
-                    .find(|p| p.map_key == source.map_key)
-                    .ok_or_else(stale)?;
+                let proposal = proposals.get(source.map_key.as_slice()).ok_or_else(stale)?;
                 if !candidate_in_fresh_deterministic_shortlist(&fresh, proposal, candidate) {
                     return Err(stale());
                 }
@@ -679,9 +663,6 @@ pub fn matching_run_cache_evict(
     if args.all_for_project {
         cache.evict_project(&pk);
     } else if let Some(session_id) = args.session_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if args.cancel_in_flight {
-            cache.cancel_acquire(&pk, session_id);
-        }
         cache.evict_session(&pk, session_id);
     } else if args.cancel_in_flight {
         return Err(HostError::validation("cancel_in_flight requires sessionId").into());
@@ -1040,11 +1021,7 @@ pub fn matching_authorize_join_save(
     args: MatchingAuthorizeJoinSaveArgs,
 ) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
     use crate::matching_run_cache::MatchingRunCache;
-    use dwh_engine::{
-        authorize_decisions_against_evidence, build_final_diff, bulk_saveable, commit_blocked_reason,
-        map_key_token, plan_bulk_confirm, summarize_final_diff, unresolved_from_proposals,
-        MatchingDecision,
-    };
+    use dwh_engine::authorize_decisions_against_evidence;
     if args.decisions.is_empty() {
         return Err(HostError::validation("Authorize requires at least one decision").into());
     }
@@ -1157,57 +1134,7 @@ pub fn matching_authorize_join_save(
         )
         .map_err(|e| RpcError::from(e.into_host_error()))??;
 
-    let baseline: HashMap<_, _> = args
-        .map_baseline
-        .iter()
-        .cloned()
-        .map(|r| (r.key_token(), r))
-        .collect();
-    let live: HashMap<_, _> = args
-        .map_live
-        .iter()
-        .cloned()
-        .map(|r| (r.key_token(), r))
-        .collect();
-    let explicit: HashSet<_> = args
-        .explicit_replace_keys
-        .iter()
-        .map(|k| map_key_token(k))
-        .collect();
-    let merge_items = plan_bulk_confirm(&authorized, &baseline, &live, &explicit);
-    let blocked = commit_blocked_reason(&merge_items).map(|s| s.to_string());
-    let decided: HashSet<_> = authorized.iter().map(|m| map_key_token(&m.map_key)).collect();
-    let unresolved = unresolved_from_proposals(&proposals_for_diff, &decided);
-    let final_diff = build_final_diff(&authorized, &unresolved, &args.map_live);
-    let final_diff_summary = summarize_final_diff(&final_diff);
-    let saveable_keys: HashSet<_> = bulk_saveable(&merge_items)
-        .into_iter()
-        .map(|i| map_key_token(&i.map_key))
-        .collect();
-    let materialized = if blocked.is_none() {
-        authorized
-            .into_iter()
-            .filter(|m| saveable_keys.contains(&map_key_token(&m.map_key)))
-            .map(|m| MatchingJoinMaterialized {
-                source_parts: m.map_key,
-                output_values: m.output_values,
-                candidate_id: m.candidate_id,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Ok(MatchingAuthorizeJoinSaveResult {
-        ok: blocked.is_none(),
-        blocked_reason: blocked,
-        session_id: args.session_id,
-        run_id: args.run_id,
-        evidence_revision: args.evidence_revision,
-        materialized,
-        merge_items,
-        final_diff,
-        final_diff_summary,
-    })
+    finish_join_authorization(args, authorized, &proposals_for_diff)
 }
 
 /// Basic JOIN Save authorize: same eligibility matrix + merge classify against cached report.
@@ -1298,7 +1225,7 @@ fn basic_evidence_from_report(
             );
             alts.push(cand_id.clone());
             match c.score {
-                Some(s) if Number::is_finite_basic(s) => {
+                Some(s) if s.is_finite() => {
                     any_scored = true;
                     if s > best_score {
                         second_score = if best_id.is_some() {
@@ -1420,10 +1347,6 @@ pub fn matching_authorize_basic_save(
     args: MatchingAuthorizeBasicSaveArgs,
 ) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
     use crate::matching_run_cache::MatchingRunCache;
-    use dwh_engine::{
-        accept_draft_decision, build_final_diff, bulk_saveable, commit_blocked_reason, map_key_token,
-        plan_bulk_confirm, summarize_final_diff, MatchingDecision,
-    };
     if args.decisions.is_empty() {
         return Err(HostError::validation("Authorize requires at least one decision").into());
     }
@@ -1439,34 +1362,44 @@ pub fn matching_authorize_basic_save(
         &args.plan,
         args.score_cutoff,
     );
-    let mut authorized = Vec::new();
-    for d in &args.decisions {
-        let proposal = proposals
-            .get(&d.proposal_id)
+    let drafts = args.decisions.iter().map(|d| {
+        let proposal = proposals.get(&d.proposal_id)
             .ok_or_else(|| HostError::validation("unknown_proposal: basic authorize"))?;
-        let decision = MatchingDecision {
-            map_key: proposal.map_key.clone(),
-            kind: d.kind,
-            candidate_id: d.candidate_id.clone(),
-            proposal_id: d.proposal_id.clone(),
+        Ok((MatchingDecision {
+            map_key: proposal.map_key.clone(), kind: d.kind,
+            candidate_id: d.candidate_id.clone(), proposal_id: d.proposal_id.clone(),
             expected_semantic_revision: args.plan.semantic_revision,
-        };
-        if let Some(mat) = accept_draft_decision(
-            &args.plan,
-            &args.session_id,
-            &proposals,
-            &registry,
-            &decision,
-            d.confirm_mode,
-        )
-        .map_err(map_err)?
-        {
-            authorized.push(mat);
-        }
-    }
+        }, d.confirm_mode))
+    }).collect::<Result<Vec<_>, HostError>>()?;
+    let authorized = dwh_engine::authorize_decisions_against_evidence(
+        &args.plan, &args.session_id, &proposals, &registry, &drafts,
+    ).map_err(map_err)?;
     if authorized.is_empty() {
         return Err(HostError::validation("No confirmable decisions after Basic authorize").into());
     }
+    // Both producers use the same domain merge and FinalDiff implementation.
+    let common = MatchingAuthorizeJoinSaveArgs {
+        project_uid: args.project_uid,
+        project_file: args.project_file,
+        session_id: args.session_id,
+        run_id: args.run_id,
+        evidence_revision: args.evidence_revision,
+        decisions: args.decisions,
+        map_baseline: args.map_baseline,
+        map_live: args.map_live,
+        explicit_replace_keys: args.explicit_replace_keys,
+    };
+    let mut proposals: Vec<_> = proposals.into_values().collect();
+    proposals.sort_by(|a, b| a.proposal_id.cmp(&b.proposal_id));
+    finish_join_authorization(common, authorized, &proposals)
+}
+
+fn finish_join_authorization(
+    args: MatchingAuthorizeJoinSaveArgs,
+    authorized: Vec<MaterializedDecision>,
+    proposals: &[MatchingProposal],
+) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
+    use dwh_engine::{build_final_diff, bulk_saveable, map_key_token, summarize_final_diff, unresolved_from_proposals};
     let baseline: HashMap<_, _> = args
         .map_baseline
         .iter()
@@ -1487,11 +1420,7 @@ pub fn matching_authorize_basic_save(
     let merge_items = plan_bulk_confirm(&authorized, &baseline, &live, &explicit);
     let blocked = commit_blocked_reason(&merge_items).map(|s| s.to_string());
     let decided: HashSet<_> = authorized.iter().map(|m| map_key_token(&m.map_key)).collect();
-    let unresolved = proposals
-        .values()
-        .filter(|p| !decided.contains(&map_key_token(&p.map_key)))
-        .map(|p| (p.map_key.clone(), "undecided".to_string(), p.affected_source_rows))
-        .collect::<Vec<_>>();
+    let unresolved = unresolved_from_proposals(proposals, &decided);
     let final_diff = build_final_diff(&authorized, &unresolved, &args.map_live);
     let final_diff_summary = summarize_final_diff(&final_diff);
     let saveable_keys: HashSet<_> = bulk_saveable(&merge_items)
@@ -1522,13 +1451,6 @@ pub fn matching_authorize_basic_save(
         final_diff,
         final_diff_summary,
     })
-}
-
-/// f64::is_finite without pulling extra traits in host code.
-mod Number {
-    pub fn is_finite_basic(v: f64) -> bool {
-        v.is_finite()
-    }
 }
 
 /// Plan a Matching commit: merge classify + write-policy gate + Phase 1a dirty delta.
@@ -1838,9 +1760,10 @@ mod forged_host_tests {
         let mut cache = crate::matching_run_cache::MatchingRunCache::default();
         let pk = crate::matching_run_cache::MatchingRunCache::project_key(Some("p"), None);
         let sid = "basic-s";
-        let run_id = "basic-s:1";
+        let minted = cache.begin_acquire(&pk, sid);
+        let run_id = minted.run_id.as_str();
         cache
-            .try_install_basic(&pk, sid, run_id, 1, basic_report_clear())
+            .try_install_basic(&pk, sid, &minted, basic_report_clear())
             .unwrap();
         let proposal_id = serde_json::to_string(&vec![Some("Acme")]).unwrap();
         let cand_id = serde_json::to_string(&serde_json::json!(["basic-s:1", ["Acme Inc"]])).unwrap();
@@ -1918,9 +1841,10 @@ mod forged_host_tests {
         let mut cache = crate::matching_run_cache::MatchingRunCache::default();
         let pk = crate::matching_run_cache::MatchingRunCache::project_key(Some("p"), None);
         let sid = "basic-gap";
-        let run_id = "basic-gap:1";
+        let minted = cache.begin_acquire(&pk, sid);
+        let run_id = minted.run_id.as_str();
         cache
-            .try_install_basic(&pk, sid, run_id, 1, basic_report_ambiguous_gap())
+            .try_install_basic(&pk, sid, &minted, basic_report_ambiguous_gap())
             .unwrap();
         let proposal_id = serde_json::to_string(&vec![Some("Acme")]).unwrap();
         let cand_id = serde_json::to_string(&serde_json::json!(["basic-gap:1", ["Acme Inc"]])).unwrap();

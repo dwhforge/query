@@ -7,10 +7,9 @@ import { MatchingSetView } from "./matching/MatchingSetView";
 import type { SetEvaluation } from "../app/matching/setEvaluation";
 import { llmChat, matchingValidateLlmIntake, matchingRegisterRunCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
 import { tupleCell } from "../lib/joinLensTuple";
-import { basicPrompt, basicHighConfidenceIds, basicPlanCompatible } from "../app/matching/basic";
+import { basicPrompt, basicPlanCompatible } from "../app/matching/basic";
 import {
   advancedPlanCompatible,
-  advancedHighConfidenceIds,
   advancedRankAllowlist,
   invalidateRunOnPlanChange,
 } from "../app/matching/advanced";
@@ -21,6 +20,7 @@ import { FIXTURE_PLAN } from "../app/matching/fixtures";
 import { buildLensMatchingPlan } from "../app/matching/planDefaults";
 import {
   applyBulkConfirm,
+  highConfidenceIds,
   buildFinalDiff,
   filterProposals,
   matchingCounters,
@@ -1485,9 +1485,7 @@ export function MatchingWorkspace({
                       <span className="text-slate-500">{reviewedPreview.affectedSourceRows} source rows · checked rows confirm displayed suggested targets; use Choose for alternatives.</span>
                       {session.decisions.some(d => d.bulkToken) && <button type="button" onClick={() => onChange(undoMatchingBulk(session))}>Undo bulk acceptance</button>}
                       <span className="text-slate-500">
-                        {(session.advancedRun
-                          ? advancedHighConfidenceIds(session)
-                          : basicHighConfidenceIds(session)).length} eligible across this run (Host);
+                        {highConfidenceIds(session).length} eligible across this run (Host);
                         {session.advancedRun ? "contextual similarity scores are not probabilities" : "spelling scores are not probabilities"}.
                       </span>
                     </>}

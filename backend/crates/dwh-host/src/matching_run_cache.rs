@@ -11,6 +11,7 @@ use crate::error::HostError;
 use dwh_engine::JoinTupleReport;
 use std::collections::HashMap;
 use std::time::Instant;
+use serde::Serialize;
 
 /// Concurrent cached runs (Trial/Mass multi-tab). Evict LRU beyond this.
 pub const MATCHING_RUN_CACHE_MAX_RUNS: usize = 16;
@@ -22,7 +23,6 @@ pub enum MatchingRunCacheError {
     RunMissing,
     RunStale,
     RunSuperseded,
-    ProjectMismatch,
     CancelledInstall,
     /// Serialized snapshot exceeds cache budget (not process RSS).
     Oversized,
@@ -34,7 +34,6 @@ impl MatchingRunCacheError {
             Self::RunMissing => "run_missing",
             Self::RunStale => "run_stale",
             Self::RunSuperseded => "run_superseded",
-            Self::ProjectMismatch => "project_mismatch",
             Self::CancelledInstall => "run_install_cancelled",
             Self::Oversized => "run_oversized",
         }
@@ -45,32 +44,35 @@ impl MatchingRunCacheError {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A tab has at most one usable run. Basic and Advanced differ in their evidence,
+/// not in their cache lifecycle, capacity policy, or identity checks.
+type SessionKey = (String, String);
+
+#[derive(Debug)]
+enum Evidence {
+    Basic(JoinTupleReport),
+    Advanced(MatchingJoinSnapshot),
+}
+
+#[derive(Debug)]
 struct CacheEntry {
-    project_key: String,
-    session_id: String,
     run_id: String,
-    evidence_revision: u64,
-    semantic_revision: u64,
-    snapshot: MatchingJoinSnapshot,
+    // Basic has no revision in its report; Advanced uses the snapshot's revision.
+    basic_revision: u64,
+    evidence: Evidence,
     approx_bytes: usize,
-    #[allow(dead_code)] // retained for diagnostics / future install-audit APIs
-    install_generation: u64,
-    superseded: bool,
     last_used: Instant,
 }
 
-#[derive(Debug, Default)]
-struct SessionGate {
-    /// Bumped on cancel / close / semantic invalidate — late installs must match.
-    install_generation: u64,
-    /// Host-minted run sequence (independent of wall-clock / client).
-    run_seq: u64,
-    /// Host-minted evidence generation (independent of plan.semantic_revision).
-    evidence_seq: u64,
+impl CacheEntry {
+    fn revision(&self) -> u64 {
+        match &self.evidence {
+            Evidence::Basic(_) => self.basic_revision,
+            Evidence::Advanced(s) => s.evidence_revision,
+        }
+    }
 }
 
-/// Result of begin_acquire: Host-owned identity + install gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MintedAcquire {
     pub run_id: String,
@@ -78,27 +80,14 @@ pub struct MintedAcquire {
     pub install_generation: u64,
 }
 
-#[derive(Debug, Clone)]
-struct BasicCacheEntry {
-    project_key: String,
-    session_id: String,
-    run_id: String,
-    evidence_revision: u64,
-    report: JoinTupleReport,
-    approx_bytes: usize,
-    superseded: bool,
-    last_used: Instant,
-}
-
-/// Process-local evidence cache. Thread-safe via outer Mutex on HostState.
 #[derive(Debug)]
 pub struct MatchingRunCache {
-    entries: HashMap<String, CacheEntry>,
-    basic_entries: HashMap<String, BasicCacheEntry>,
-    sessions: HashMap<String, SessionGate>,
+    entries: HashMap<SessionKey, CacheEntry>,
+    // Only outstanding acquisitions, not a permanent ledger of closed tabs.
+    pending: HashMap<SessionKey, u64>,
+    sequence: u64,
     max_runs: usize,
     max_bytes: usize,
-    total_bytes: usize,
 }
 
 impl Default for MatchingRunCache {
@@ -107,15 +96,30 @@ impl Default for MatchingRunCache {
     }
 }
 
+// Count serialized bytes without allocating a second complete JSON snapshot.
+fn serialized_size<T: Serialize>(value: &T) -> Result<usize, MatchingRunCacheError> {
+    #[derive(Default)]
+    struct Counter(usize);
+    impl std::io::Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(bytes.len());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    let mut counter = Counter::default();
+    serde_json::to_writer(&mut counter, value).map_err(|_| MatchingRunCacheError::Oversized)?;
+    Ok(counter.0)
+}
+
 impl MatchingRunCache {
     pub fn new(max_runs: usize, max_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
-            basic_entries: HashMap::new(),
-            sessions: HashMap::new(),
+            pending: HashMap::new(),
+            sequence: 0,
             max_runs: max_runs.max(1),
             max_bytes: max_bytes.max(1),
-            total_bytes: 0,
         }
     }
 
@@ -129,350 +133,157 @@ impl MatchingRunCache {
         "anon".into()
     }
 
-    fn entry_key(project_key: &str, session_id: &str, run_id: &str) -> String {
-        format!("{project_key}\0{session_id}\0{run_id}")
+    fn key(project_key: &str, session_id: &str) -> SessionKey {
+        (project_key.to_owned(), session_id.to_owned())
     }
 
-    fn session_key(project_key: &str, session_id: &str) -> String {
-        format!("{project_key}\0{session_id}")
-    }
-
-    /// Reserve an install generation and mint Host-owned run identity.
-    /// Late results must present the same install_generation or are discarded.
+    /// A process-wide generation cannot be reused after tab/project eviction.
     pub fn begin_acquire(&mut self, project_key: &str, session_id: &str) -> MintedAcquire {
-        let sk = Self::session_key(project_key, session_id);
-        let gate = self.sessions.entry(sk).or_default();
-        gate.install_generation = gate.install_generation.saturating_add(1).max(1);
-        gate.run_seq = gate.run_seq.saturating_add(1).max(1);
-        gate.evidence_seq = gate.evidence_seq.saturating_add(1).max(1);
+        self.sequence = self.sequence.checked_add(1).expect("Matching run sequence exhausted");
+        let seq = self.sequence;
+        let key = Self::key(project_key, session_id);
+        self.pending.insert(key, seq);
+        // Failed/abandoned acquisition tickets cannot accumulate without bound.
+        if self.pending.len() > self.max_runs {
+            if let Some(oldest) = self.pending.iter().min_by_key(|(_, generation)| **generation).map(|(k, _)| k.clone()) {
+                self.pending.remove(&oldest);
+            }
+        }
         MintedAcquire {
-            run_id: format!("{session_id}:{}", gate.run_seq),
-            evidence_revision: gate.evidence_seq,
-            install_generation: gate.install_generation,
+            run_id: format!("{session_id}:{seq}"),
+            evidence_revision: seq,
+            install_generation: seq,
         }
     }
 
-    /// Install-generation only (Basic install after fuzzy suggest already minted).
-    pub fn begin_install_only(&mut self, project_key: &str, session_id: &str) -> u64 {
-        let sk = Self::session_key(project_key, session_id);
-        let gate = self.sessions.entry(sk).or_default();
-        gate.install_generation = gate.install_generation.saturating_add(1).max(1);
-        gate.install_generation
-    }
-
-    /// Mint identity without starting an Advanced acquire (Basic producer).
-    pub fn mint_identity(&mut self, project_key: &str, session_id: &str) -> (String, u64) {
-        let sk = Self::session_key(project_key, session_id);
-        let gate = self.sessions.entry(sk).or_default();
-        gate.run_seq = gate.run_seq.saturating_add(1).max(1);
-        gate.evidence_seq = gate.evidence_seq.saturating_add(1).max(1);
-        (
-            format!("{session_id}:{}", gate.run_seq),
-            gate.evidence_seq,
-        )
-    }
-
-    /// Cancel in-flight acquire for a session — bumps generation so late install fails.
     pub fn cancel_acquire(&mut self, project_key: &str, session_id: &str) {
-        let sk = Self::session_key(project_key, session_id);
-        let gate = self.sessions.entry(sk).or_default();
-        gate.install_generation = gate.install_generation.saturating_add(1).max(1);
+        self.pending.remove(&Self::key(project_key, session_id));
     }
 
-    /// Invalidate all runs for a session (plan semantic change or tab close).
     pub fn evict_session(&mut self, project_key: &str, session_id: &str) {
-        self.cancel_acquire(project_key, session_id);
-        let doomed: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| e.project_key == project_key && e.session_id == session_id)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in doomed {
-            self.remove_key(&k);
-        }
-        let doomed_b: Vec<String> = self
-            .basic_entries
-            .iter()
-            .filter(|(_, e)| e.project_key == project_key && e.session_id == session_id)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in doomed_b {
-            self.remove_basic_key(&k);
-        }
+        let key = Self::key(project_key, session_id);
+        self.pending.remove(&key);
+        self.entries.remove(&key);
     }
 
-    /// Project close / replace — drop every run for that project identity.
     pub fn evict_project(&mut self, project_key: &str) {
-        let doomed: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| e.project_key == project_key)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in doomed {
-            self.remove_key(&k);
-        }
-        let doomed_b: Vec<String> = self
-            .basic_entries
-            .iter()
-            .filter(|(_, e)| e.project_key == project_key)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in doomed_b {
-            self.remove_basic_key(&k);
-        }
-        self.sessions.retain(|k, _| !k.starts_with(&format!("{project_key}\0")));
+        self.entries.retain(|(project, _), _| project != project_key);
+        self.pending.retain(|(project, _), _| project != project_key);
     }
 
-    /// Install Basic JoinTupleReport evidence under Host-minted identity.
-    pub fn try_install_basic(
-        &mut self,
-        project_key: &str,
-        session_id: &str,
-        run_id: &str,
-        evidence_revision: u64,
-        report: JoinTupleReport,
-    ) -> Result<(), MatchingRunCacheError> {
-        let approx_bytes = serde_json::to_vec(&report).map(|v| v.len()).unwrap_or(4096);
-        if approx_bytes > self.max_bytes {
-            return Err(MatchingRunCacheError::Oversized);
-        }
-        let key = Self::entry_key(project_key, session_id, run_id);
-        if let Some(old) = self.basic_entries.remove(&key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
-        }
-        for e in self.basic_entries.values_mut() {
-            if e.project_key == project_key && e.session_id == session_id && e.run_id != run_id {
-                e.superseded = true;
-            }
-        }
-        self.basic_entries.insert(
-            key,
-            BasicCacheEntry {
-                project_key: project_key.to_string(),
-                session_id: session_id.to_string(),
-                run_id: run_id.to_string(),
-                evidence_revision,
-                report,
-                approx_bytes,
-                superseded: false,
-                last_used: Instant::now(),
-            },
-        );
-        self.total_bytes = self.total_bytes.saturating_add(approx_bytes);
-        self.enforce_bounds();
-        Ok(())
-    }
-
-    pub fn get_basic(
-        &mut self,
-        project_key: &str,
-        session_id: &str,
-        run_id: &str,
-        evidence_revision: u64,
-    ) -> Result<JoinTupleReport, MatchingRunCacheError> {
-        let key = Self::entry_key(project_key, session_id, run_id);
-        let entry = self
-            .basic_entries
-            .get_mut(&key)
-            .ok_or(MatchingRunCacheError::RunMissing)?;
-        if entry.project_key != project_key {
-            return Err(MatchingRunCacheError::ProjectMismatch);
-        }
-        if entry.superseded {
-            return Err(MatchingRunCacheError::RunSuperseded);
-        }
-        if entry.evidence_revision != evidence_revision {
-            return Err(MatchingRunCacheError::RunStale);
-        }
-        entry.last_used = Instant::now();
-        Ok(entry.report.clone())
-    }
-
-    /// Mark prior runs for the session superseded when a new run is installed.
-    fn mark_session_superseded(&mut self, project_key: &str, session_id: &str, keep_run_id: &str) {
-        for e in self.entries.values_mut() {
-            if e.project_key == project_key && e.session_id == session_id && e.run_id != keep_run_id {
-                e.superseded = true;
-            }
-        }
-    }
-
-    /// Install after successful acquire. Refuses cancelled / superseded generations
-    /// and snapshots that exceed the aggregate serialized-size budget alone.
-    pub fn try_install(
-        &mut self,
-        project_key: &str,
-        install_generation: u64,
-        snapshot: MatchingJoinSnapshot,
-    ) -> Result<(), MatchingRunCacheError> {
-        let sk = Self::session_key(project_key, &snapshot.session_id);
-        let current = self.sessions.get(&sk).map(|g| g.install_generation).unwrap_or(0);
-        if install_generation == 0 || install_generation != current {
+    fn install(&mut self, key: SessionKey, generation: u64, entry: CacheEntry) -> Result<(), MatchingRunCacheError> {
+        if self.pending.get(&key) != Some(&generation) {
             return Err(MatchingRunCacheError::CancelledInstall);
         }
-        let approx_bytes = serde_json::to_vec(&snapshot).map(|v| v.len()).unwrap_or(4096);
-        if approx_bytes > self.max_bytes {
+        self.pending.remove(&key);
+        if entry.approx_bytes > self.max_bytes {
             return Err(MatchingRunCacheError::Oversized);
         }
-        let key = Self::entry_key(project_key, &snapshot.session_id, &snapshot.run_id);
-        if let Some(old) = self.entries.remove(&key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
-        }
-        self.mark_session_superseded(project_key, &snapshot.session_id, &snapshot.run_id);
-        let entry = CacheEntry {
-            project_key: project_key.to_string(),
-            session_id: snapshot.session_id.clone(),
-            run_id: snapshot.run_id.clone(),
-            evidence_revision: snapshot.evidence_revision,
-            semantic_revision: snapshot.plan.semantic_revision,
-            snapshot,
-            approx_bytes,
-            install_generation,
-            superseded: false,
-            last_used: Instant::now(),
-        };
-        self.total_bytes = self.total_bytes.saturating_add(approx_bytes);
-        self.entries.insert(key, entry);
-        self.enforce_bounds();
+        // Replacing a run releases the old evidence immediately, including when
+        // switching producers. There is no reason to retain unusable snapshots.
+        self.entries.insert(key.clone(), entry);
+        self.enforce_bounds(&key);
         Ok(())
     }
 
-    /// Borrow cached snapshot without cloning the full body (lookup helpers).
-    pub fn with_snapshot<R>(
-        &mut self,
-        project_key: &str,
-        session_id: &str,
-        run_id: &str,
-        evidence_revision: u64,
-        expected_semantic_revision: Option<u64>,
-        f: impl FnOnce(&MatchingJoinSnapshot) -> R,
-    ) -> Result<R, MatchingRunCacheError> {
-        self.with_snapshot_mut(
-            project_key,
-            session_id,
-            run_id,
-            evidence_revision,
-            expected_semantic_revision,
-            |snap| f(snap),
-        )
+    pub fn try_install_basic(
+        &mut self, project_key: &str, session_id: &str,
+        minted: &MintedAcquire, report: JoinTupleReport,
+    ) -> Result<(), MatchingRunCacheError> {
+        let approx_bytes = serialized_size(&report)?;
+        self.install(Self::key(project_key, session_id), minted.install_generation, CacheEntry {
+            run_id: minted.run_id.clone(),
+            basic_revision: minted.evidence_revision,
+            evidence: Evidence::Basic(report), approx_bytes, last_used: Instant::now(),
+        })
     }
 
-    /// Mutate cached Advanced snapshot in place (registration / lookup allowlist).
+    pub fn try_install(
+        &mut self, project_key: &str, install_generation: u64, snapshot: MatchingJoinSnapshot,
+    ) -> Result<(), MatchingRunCacheError> {
+        let key = Self::key(project_key, &snapshot.session_id);
+        let approx_bytes = serialized_size(&snapshot)?;
+        self.install(key, install_generation, CacheEntry {
+            run_id: snapshot.run_id.clone(), basic_revision: 0,
+            evidence: Evidence::Advanced(snapshot), approx_bytes, last_used: Instant::now(),
+        })
+    }
+
+    fn entry(&mut self, key: &SessionKey, run_id: &str, revision: u64) -> Result<&mut CacheEntry, MatchingRunCacheError> {
+        let entry = self.entries.get_mut(key).ok_or(MatchingRunCacheError::RunMissing)?;
+        if entry.run_id != run_id { return Err(MatchingRunCacheError::RunSuperseded); }
+        if entry.revision() != revision { return Err(MatchingRunCacheError::RunStale); }
+        entry.last_used = Instant::now();
+        Ok(entry)
+    }
+
+    pub fn get_basic(&mut self, project_key: &str, session_id: &str, run_id: &str, evidence_revision: u64) -> Result<JoinTupleReport, MatchingRunCacheError> {
+        match &self.entry(&Self::key(project_key, session_id), run_id, evidence_revision)?.evidence {
+            Evidence::Basic(report) => Ok(report.clone()),
+            Evidence::Advanced(_) => Err(MatchingRunCacheError::RunMissing),
+        }
+    }
+
+    fn advanced(entry: &mut CacheEntry, semantic: Option<u64>) -> Result<&mut MatchingJoinSnapshot, MatchingRunCacheError> {
+        match &mut entry.evidence {
+            Evidence::Advanced(s) if semantic.map_or(true, |v| v == s.plan.semantic_revision) => Ok(s),
+            Evidence::Advanced(_) => Err(MatchingRunCacheError::RunStale),
+            Evidence::Basic(_) => Err(MatchingRunCacheError::RunMissing),
+        }
+    }
+
     pub fn with_snapshot_mut<R>(
-        &mut self,
-        project_key: &str,
-        session_id: &str,
-        run_id: &str,
-        evidence_revision: u64,
-        expected_semantic_revision: Option<u64>,
+        &mut self, project_key: &str, session_id: &str, run_id: &str,
+        evidence_revision: u64, expected_semantic_revision: Option<u64>,
         f: impl FnOnce(&mut MatchingJoinSnapshot) -> R,
     ) -> Result<R, MatchingRunCacheError> {
-        let key = Self::entry_key(project_key, session_id, run_id);
-        let entry = self.entries.get_mut(&key).ok_or(MatchingRunCacheError::RunMissing)?;
-        if entry.project_key != project_key {
-            return Err(MatchingRunCacheError::ProjectMismatch);
-        }
-        if entry.superseded {
-            return Err(MatchingRunCacheError::RunSuperseded);
-        }
-        if entry.evidence_revision != evidence_revision {
-            return Err(MatchingRunCacheError::RunStale);
-        }
-        if let Some(sem) = expected_semantic_revision {
-            if entry.semantic_revision != sem {
-                return Err(MatchingRunCacheError::RunStale);
+        let key = Self::key(project_key, session_id);
+        let max_bytes = self.max_bytes;
+        let entry = self.entry(&key, run_id, evidence_revision)?;
+        let snapshot = Self::advanced(entry, expected_semantic_revision)?;
+        let out = f(snapshot);
+        let size = serialized_size(snapshot);
+        match size {
+            Ok(n) if n <= max_bytes => entry.approx_bytes = n,
+            _ => {
+                self.entries.remove(&key);
+                return Err(MatchingRunCacheError::Oversized);
             }
         }
-        entry.last_used = Instant::now();
-        let out = f(&mut entry.snapshot);
-        // Keep entry.evidence_revision aligned with snapshot (registration may bump).
-        entry.evidence_revision = entry.snapshot.evidence_revision;
-        entry.approx_bytes = serde_json::to_vec(&entry.snapshot)
-            .map(|v| v.len())
-            .unwrap_or(entry.approx_bytes);
+        self.enforce_bounds(&key);
         Ok(out)
     }
 
-    pub fn get(
-        &mut self,
-        project_key: &str,
-        session_id: &str,
-        run_id: &str,
-        evidence_revision: u64,
+    pub fn get(&mut self, project_key: &str, session_id: &str, run_id: &str, evidence_revision: u64,
         expected_semantic_revision: Option<u64>,
     ) -> Result<MatchingJoinSnapshot, MatchingRunCacheError> {
-        let key = Self::entry_key(project_key, session_id, run_id);
-        let entry = self.entries.get_mut(&key).ok_or(MatchingRunCacheError::RunMissing)?;
-        if entry.project_key != project_key {
-            return Err(MatchingRunCacheError::ProjectMismatch);
-        }
-        if entry.superseded {
-            return Err(MatchingRunCacheError::RunSuperseded);
-        }
-        if entry.evidence_revision != evidence_revision {
-            return Err(MatchingRunCacheError::RunStale);
-        }
-        if let Some(sem) = expected_semantic_revision {
-            if entry.semantic_revision != sem {
-                return Err(MatchingRunCacheError::RunStale);
-            }
-        }
-        entry.last_used = Instant::now();
-        Ok(entry.snapshot.clone())
+        let entry = self.entry(&Self::key(project_key, session_id), run_id, evidence_revision)?;
+        Ok(Self::advanced(entry, expected_semantic_revision)?.clone())
     }
 
-    pub fn len(&self) -> usize {
-        self.entries.len() + self.basic_entries.len()
-    }
+    pub fn len(&self) -> usize { self.entries.len() }
 
+    // With at most 16 entries, deriving the total is cheaper than maintaining
+    // a second mutable counter and risking drift on registry changes.
     pub fn total_bytes(&self) -> usize {
-        self.total_bytes
+        self.entries.values().map(|e| e.approx_bytes).sum()
     }
 
-    fn remove_key(&mut self, key: &str) {
-        if let Some(old) = self.entries.remove(key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
-        }
-    }
-
-    fn remove_basic_key(&mut self, key: &str) {
-        if let Some(old) = self.basic_entries.remove(key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
-        }
-    }
-
-    fn enforce_bounds(&mut self) {
-        while self.len() > self.max_runs || self.total_bytes > self.max_bytes {
-            let adv = self
-                .entries
-                .iter()
-                .map(|(k, e)| (k.clone(), e.superseded, e.last_used, false));
-            let basic = self
-                .basic_entries
-                .iter()
-                .map(|(k, e)| (k.clone(), e.superseded, e.last_used, true));
-            let victim = adv
-                .chain(basic)
-                .min_by_key(|(_, superseded, last_used, _)| (!superseded, *last_used))
-                .map(|(k, _, _, is_basic)| (k, is_basic));
+    fn enforce_bounds(&mut self, keep: &SessionKey) {
+        while self.len() > self.max_runs || self.total_bytes() > self.max_bytes {
+            let victim = self.entries.iter().filter(|(key, _)| *key != keep)
+                .min_by_key(|(_, entry)| entry.last_used).map(|(key, _)| key.clone());
             match victim {
-                Some((k, true)) => self.remove_basic_key(&k),
-                Some((k, false)) => self.remove_key(&k),
+                Some(key) => { self.entries.remove(&key); }
                 None => break,
             }
         }
     }
 
-    /// Test helper: age an entry's last_used.
     #[cfg(test)]
-    fn age_entry(&mut self, project_key: &str, session_id: &str, run_id: &str, ago_secs: u64) {
-        let key = Self::entry_key(project_key, session_id, run_id);
-        if let Some(e) = self.entries.get_mut(&key) {
-            e.last_used = Instant::now()
-                .checked_sub(std::time::Duration::from_secs(ago_secs))
-                .unwrap_or_else(Instant::now);
+    fn age_entry(&mut self, project_key: &str, session_id: &str, _run_id: &str, ago_secs: u64) {
+        if let Some(e) = self.entries.get_mut(&Self::key(project_key, session_id)) {
+            e.last_used = Instant::now().checked_sub(std::time::Duration::from_secs(ago_secs)).unwrap_or_else(Instant::now);
         }
     }
 }
@@ -597,7 +408,7 @@ mod tests {
             MatchingRunCacheError::RunStale
         );
         assert_eq!(
-            cache.get(&pk, "s", "s:missing", g.evidence_revision, None).unwrap_err(),
+            cache.get(&pk, "missing", "s:missing", g.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunMissing
         );
     }
@@ -679,5 +490,35 @@ mod tests {
         assert_ne!(a.evidence_revision, b.evidence_revision);
         assert_eq!(a.evidence_revision, 1);
         assert_eq!(b.evidence_revision, 2);
+    }
+
+    #[test]
+    fn project_eviction_cannot_reuse_pending_generation() {
+        let mut cache = MatchingRunCache::default();
+        let old = cache.begin_acquire("p", "s");
+        cache.evict_project("p");
+        let new = cache.begin_acquire("p", "s");
+        assert_ne!(old.run_id, new.run_id);
+        assert_eq!(cache.try_install("p", old.install_generation,
+            snap("s", &old.run_id, old.evidence_revision, 1)).unwrap_err(), MatchingRunCacheError::CancelledInstall);
+        cache.try_install("p", new.install_generation, snap("s", &new.run_id, new.evidence_revision, 1)).unwrap();
+        assert!(cache.pending.is_empty());
+    }
+
+    #[test]
+    fn mutation_reaccounts_size_and_refuses_oversized_run() {
+        let mut cache = MatchingRunCache::new(4, 8192);
+        let m = cache.begin_acquire("p", "s");
+        cache.try_install("p", m.install_generation, snap("s", &m.run_id, m.evidence_revision, 1)).unwrap();
+        let before = cache.total_bytes();
+        cache.with_snapshot_mut("p", "s", &m.run_id, m.evidence_revision, None, |s| {
+            s.plan.source_ref.push_str(&"x".repeat(128));
+            s.evidence_revision += 1;
+        }).unwrap();
+        assert!(cache.total_bytes() > before);
+        assert_eq!(cache.with_snapshot_mut("p", "s", &m.run_id, m.evidence_revision + 1, None, |s| {
+            s.plan.source_ref.push_str(&"x".repeat(8192));
+        }).unwrap_err(), MatchingRunCacheError::Oversized);
+        assert_eq!(cache.total_bytes(), 0);
     }
 }

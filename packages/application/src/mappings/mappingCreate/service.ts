@@ -31,31 +31,7 @@ import type {
 } from "./types";
 import { fingerprintSteps, schemaDigest } from "./types";
 
-/**
- * Extract `{{query:…}}` ids — same grammar as Rust `graph::extract_query_placeholders`:
- * text between `{{query:` and `}}`, trim edges; no charset restriction (hyphens ok).
- */
-export function extractQueryPlaceholders(rawSql: string): string[] {
-  const out: string[] = [];
-  let rest = rawSql;
-  const open = "{{query:";
-  while (true) {
-    const start = rest.indexOf(open);
-    if (start < 0) break;
-    rest = rest.slice(start + open.length);
-    const end = rest.indexOf("}}");
-    if (end < 0) break;
-    const id = rest.slice(0, end).trim();
-    if (id) out.push(id);
-    rest = rest.slice(end + 2);
-  }
-  return out;
-}
-
-/** @deprecated use extractQueryPlaceholders — kept name for call sites below. */
-function sqlPlaceholderQueryIds(rawSql: string): string[] {
-  return extractQueryPlaceholders(rawSql);
-}
+import { directUpstreamQueryIds, stepUpstreamQueryIds } from "../../queries/graphDeps";
 
 /** Local workspace queries only (no xref:…). */
 export function listLocalQueries(workspace: Workspace): QueryDef[] {
@@ -64,37 +40,6 @@ export function listLocalQueries(workspace: Workspace): QueryDef[] {
 
 export function isLocalQueryId(id: string): boolean {
   return Boolean(id.trim()) && !id.startsWith("xref:");
-}
-
-/**
- * Direct upstream query ids via FromQuery / Join right / Append / SqlModel /
- * CustomSql `{{query:id}}`, and ApplyKeyMap → query-backed map query_id when
- * `keyMaps` is provided. Mirrors Rust `graph::direct_deps_ex` (ADR-0036).
- */
-export function directUpstreamQueryIds(
-  query: QueryDef,
-  keyMaps?: KeyMapDef[] | null,
-): string[] {
-  const out: string[] = [];
-  for (const s of query.steps) {
-    if (s.type === "FromQuery") {
-      out.push(targetKey(s.payload.query_id));
-    } else if (s.type === "Join") {
-      out.push(targetKey(s.payload.right_query_id));
-    } else if (s.type === "Append") {
-      for (const t of s.payload.other_query_ids) out.push(targetKey(t));
-    } else if (s.type === "SqlModel" || s.type === "CustomSql") {
-      out.push(...sqlPlaceholderQueryIds(s.payload.raw_sql));
-    } else if (s.type === "ApplyKeyMap" && keyMaps?.length) {
-      const mid = targetKey(s.payload.map_id);
-      const km = keyMaps.find((m) => m.id === mid);
-      if (km?.storage?.kind === "query") {
-        const qid = km.storage.query_id.trim();
-        if (qid) out.push(qid);
-      }
-    }
-  }
-  return [...new Set(out.filter(Boolean))];
 }
 
 /**
@@ -206,27 +151,7 @@ export function directQueryConsumers(
   const out: Array<{ queryId: string; queryName: string; via: string }> = [];
   for (const q of workspace.queries) {
     if (q.id === want) continue;
-    const vias: string[] = [];
-    for (const s of q.steps) {
-      if (s.type === "FromQuery" && targetKey(s.payload.query_id) === want) {
-        vias.push("FromQuery");
-      } else if (
-        s.type === "Join" &&
-        targetKey(s.payload.right_query_id) === want
-      ) {
-        vias.push("Join");
-      } else if (s.type === "Append") {
-        if (
-          s.payload.other_query_ids.some((t) => targetKey(t) === want)
-        ) {
-          vias.push("Append");
-        }
-      } else if (s.type === "SqlModel" || s.type === "CustomSql") {
-        if (sqlPlaceholderQueryIds(s.payload.raw_sql).includes(want)) {
-          vias.push(s.type);
-        }
-      }
-    }
+    const vias = q.steps.filter(step => stepUpstreamQueryIds(step).includes(want)).map(step => step.type);
     if (vias.length) {
       out.push({
         queryId: q.id,

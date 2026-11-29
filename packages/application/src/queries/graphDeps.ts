@@ -1,5 +1,5 @@
 /** Graph dependency helpers shared by Query Editing (ADR-0036). */
-import { targetKey, type KeyMapDef, type QueryDef } from "../models/pipeline";
+import { targetKey, type KeyMapDef, type QueryDef, type TransformationStep } from "../models/pipeline";
 
 export function extractQueryPlaceholders(rawSql: string): string[] {
   const out: string[] = [];
@@ -18,28 +18,22 @@ export function extractQueryPlaceholders(rawSql: string): string[] {
   return out;
 }
 
-export function directUpstreamQueryIds(
-  query: QueryDef,
-  keyMaps?: KeyMapDef[] | null,
-): string[] {
-  const out: string[] = [];
-  for (const s of query.steps) {
-    if (s.type === "FromQuery") {
-      out.push(targetKey(s.payload.query_id));
-    } else if (s.type === "Join") {
-      out.push(targetKey(s.payload.right_query_id));
-    } else if (s.type === "Append") {
-      for (const t of s.payload.other_query_ids) out.push(targetKey(t));
-    } else if (s.type === "SqlModel" || s.type === "CustomSql") {
-      out.push(...extractQueryPlaceholders(s.payload.raw_sql));
-    } else if (s.type === "ApplyKeyMap" && keyMaps?.length) {
-      const mid = targetKey(s.payload.map_id);
-      const km = keyMaps.find((m) => m.id === mid);
-      if (km?.storage?.kind === "query") {
-        const qid = km.storage.query_id.trim();
-        if (qid) out.push(qid);
-      }
+/** Authoring references, in step order. Applied query-backed maps are optional. */
+export function stepUpstreamQueryIds(step: TransformationStep, keyMaps?: KeyMapDef[] | null): string[] {
+  switch (step.type) {
+    case "FromQuery": return [targetKey(step.payload.query_id)];
+    case "Join": return [targetKey(step.payload.right_query_id)];
+    case "Append": return step.payload.other_query_ids.map(targetKey);
+    case "SqlModel":
+    case "CustomSql": return extractQueryPlaceholders(step.payload.raw_sql);
+    case "ApplyKeyMap": {
+      const map = keyMaps?.find(m => m.id === targetKey(step.payload.map_id));
+      return map?.storage?.kind === "query" ? [map.storage.query_id.trim()] : [];
     }
+    default: return [];
   }
-  return [...new Set(out.filter(Boolean))];
+}
+
+export function directUpstreamQueryIds(query: QueryDef, keyMaps?: KeyMapDef[] | null): string[] {
+  return [...new Set(query.steps.flatMap(step => stepUpstreamQueryIds(step, keyMaps)).filter(Boolean))];
 }

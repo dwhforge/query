@@ -1,5 +1,5 @@
 import { emptyProject, externalTarget, type Project, type QueryDef, type TransformationStep } from "../models/pipeline";
-import { appendStep, applyJoin, moveStep, removeQuery, removeStep, replaceStep, type QueryEditResult } from "./operations";
+import { appendStep, applyJoin, moveStep, prepareRemoveQuery, removeQuery, removeStep, replaceStep, type QueryEditResult } from "./operations";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -178,3 +178,18 @@ function error(result: QueryEditResult, code: string, original: Project) {
   assert(first.project.workspace.queries.length === 2, "later deletion did not mutate old snapshot");
 }
 console.log("Query editing operation tests passed (delete/JOIN/steps/guards/snapshots)");
+
+// Inspection must describe the same deletion, without publishing a mutation.
+{
+  const original = freeze(project([query("a"), query("b", [root(),
+    { type: "Join", payload: { right_query_id: "a", join_type: "left", left_on: [], right_on: [] } },
+    { type: "Append", payload: { other_query_ids: ["a", "b"] } },
+  ])]));
+  const before = JSON.stringify(original);
+  const inspection = prepareRemoveQuery(original, { queryId: "a" });
+  assert(inspection.ok, "deletion inspection succeeds");
+  equal(inspection.consequences.map(c => c.action), ["remove_step", "remove_input"], "inspection consequences");
+  equal(JSON.stringify(original), before, "inspection does not modify project");
+  const removed = ok(removeQuery(original, { queryId: "a", expectedRemovalRevision: inspection.revision }));
+  equal(removed.project.workspace.queries[0]!.steps, [root(), { type: "Append", payload: { other_query_ids: ["b"] } }], "inspection and commit agree");
+}

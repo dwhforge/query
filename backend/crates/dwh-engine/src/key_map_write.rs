@@ -1,7 +1,7 @@
 //! Read/write KeyMap rows against a Postgres source table (ADR-0020 / ADR-0022).
 
 use crate::key_map_delta::{validate_mapping_delta, ValidatedMappingDelta};
-use crate::postgres_catalog::{ensure_pg_attached, ensure_pg_attached_rw};
+use crate::postgres_catalog::ensure_pg_attached;
 use crate::session::DbSession;
 use dwh_pipeline::{
     escape_sql_string, parse_scd_bound, quote_ident, KeyMapDef, KeyMapEntry, KeyMapRowId,
@@ -98,21 +98,298 @@ fn pg_execute(conn: &duckdb::Connection, alias: &str, sql: &str) -> Result<(), S
     Ok(())
 }
 
+fn redact_pg_err(dsn: &str, e: impl std::fmt::Display) -> String {
+    let msg = e.to_string();
+    if !dsn.is_empty() && msg.contains(dsn) {
+        msg.replace(dsn, "***")
+    } else {
+        msg
+    }
+}
+
+/// Connect with the same DSN DuckDB ATTACH uses.
+///
+/// Supported: `sslmode=disable|allow|prefer|require` (and unset → Prefer) via
+/// `native-tls`. Unix sockets (`host=/path`) and password/user/db URL forms.
+/// Unsupported here: `verify-ca`/`verify-full` custom CA/client-cert wiring,
+/// GSSAPI/SSPI, and `peer` auth — use a DSN DuckDB ATTACH already accepts for
+/// this Host, or disable TLS for local lab clusters.
+fn make_pg_tls() -> Result<postgres_native_tls::MakeTlsConnector, String> {
+    let connector = native_tls::TlsConnector::builder()
+        .build()
+        .map_err(|e| format!("TLS connector: {e}"))?;
+    Ok(postgres_native_tls::MakeTlsConnector::new(connector))
+}
+
 fn connect_pg(dsn: &str) -> Result<postgres::Client, String> {
-    postgres::Client::connect(dsn, postgres::NoTls).map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains(dsn) {
-            msg.replace(dsn, "***")
-        } else {
-            msg
+    use postgres::config::SslMode;
+    let parse = || {
+        dsn.parse::<postgres::Config>()
+            .map_err(|e| format!("invalid PostgreSQL DSN: {}", redact_pg_err(dsn, e)))
+    };
+    let config = parse()?;
+    match config.get_ssl_mode() {
+        SslMode::Disable => config
+            .connect(postgres::NoTls)
+            .map_err(|e| redact_pg_err(dsn, e)),
+        SslMode::Require => {
+            let tls = make_pg_tls()?;
+            config.connect(tls).map_err(|e| redact_pg_err(dsn, e))
         }
-    })
+        // Prefer / Allow: try TLS, fall back to cleartext (lab / non-TLS servers).
+        _ => {
+            let tls = make_pg_tls()?;
+            match config.connect(tls) {
+                Ok(c) => Ok(c),
+                Err(_) => parse()?
+                    .connect(postgres::NoTls)
+                    .map_err(|e| redact_pg_err(dsn, e)),
+            }
+        }
+    }
 }
 
 fn pg_batch(client: &mut postgres::Client, sql: &str) -> Result<(), String> {
     client
         .batch_execute(sql)
         .map_err(|e| format!("postgres: {e} — SQL: {sql}"))
+}
+
+fn read_entries_on_pg(
+    client: &mut postgres::Client,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+) -> Result<Vec<KeyMapEntry>, String> {
+    let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
+    let q_outs: Vec<String> = output_columns.iter().map(|c| quote_ident(c)).collect();
+    let rel = format!("{}.{}", quote_ident(schema), quote_ident(table));
+    let mut select_cols: Vec<String> = q_froms
+        .iter()
+        .map(|q| format!("CAST({q} AS VARCHAR)"))
+        .collect();
+    for q in &q_outs {
+        select_cols.push(format!("CAST({q} AS VARCHAR)"));
+    }
+    for c in editable {
+        select_cols.push(format!("CAST({} AS VARCHAR)", quote_ident(c)));
+    }
+    let sql = format!("SELECT {} FROM {rel}", select_cols.join(", "));
+    let rows = client
+        .query(&sql, &[])
+        .map_err(|e| format!("read entries {schema}.{table}: {e}"))?;
+    let n_from = from_columns.len();
+    let n_out = output_columns.len();
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut parts = Vec::with_capacity(n_from);
+        for i in 0..n_from {
+            parts.push(row.get::<_, Option<String>>(i).unwrap_or_default());
+        }
+        let mut outs = Vec::with_capacity(n_out);
+        for i in 0..n_out {
+            outs.push(
+                row.get::<_, Option<String>>(n_from + i)
+                    .unwrap_or_default(),
+            );
+        }
+        let mut attrs = BTreeMap::new();
+        for (i, c) in editable.iter().enumerate() {
+            if let Some(val) = row.get::<_, Option<String>>(n_from + n_out + i) {
+                attrs.insert(c.clone(), val);
+            }
+        }
+        let mut entry = KeyMapEntry::parts_multi(parts, outs);
+        entry.attrs = attrs;
+        out.push(entry);
+    }
+    Ok(out)
+}
+
+fn read_baselines_batch_on_pg(
+    client: &mut postgres::Client,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+    valid_from_col: Option<&str>,
+    tuples: &[Vec<String>],
+) -> Result<HashMap<String, KeyMapEntry>, String> {
+    let mut out = HashMap::with_capacity(tuples.len());
+    if tuples.is_empty() {
+        return Ok(out);
+    }
+    let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
+    let q_outs: Vec<String> = output_columns.iter().map(|c| quote_ident(c)).collect();
+    let rel = format!("{}.{}", quote_ident(schema), quote_ident(table));
+    let mut select_cols: Vec<String> = q_froms
+        .iter()
+        .map(|q| format!("CAST({q} AS VARCHAR)"))
+        .collect();
+    for q in &q_outs {
+        select_cols.push(format!("CAST({q} AS VARCHAR)"));
+    }
+    for c in editable {
+        select_cols.push(format!("CAST({} AS VARCHAR)", quote_ident(c)));
+    }
+    let n_from = from_columns.len();
+    let n_out = output_columns.len();
+    const CHUNK: usize = 2_000;
+    for chunk in tuples.chunks(CHUNK) {
+        let cast_tuple: String = q_froms
+            .iter()
+            .map(|q| format!("CAST({q} AS VARCHAR)"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pred = if n_from == 1 {
+            let list = chunk
+                .iter()
+                .map(|p| {
+                    format!(
+                        "'{}'",
+                        escape_sql_string(p.first().map(|s| s.as_str()).unwrap_or(""))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{cast_tuple} IN ({list})")
+        } else {
+            let values: String = chunk
+                .iter()
+                .map(|parts| {
+                    let cells: String = parts
+                        .iter()
+                        .map(|p| format!("'{}'", escape_sql_string(p)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("({cells})")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("({cast_tuple}) IN ({values})")
+        };
+        let sql = format!(
+            "SELECT {} FROM {rel} WHERE {pred}",
+            select_cols.join(", ")
+        );
+        let rows = client
+            .query(&sql, &[])
+            .map_err(|e| format!("baseline batch read {schema}.{table}: {e}"))?;
+        for row in rows {
+            let mut parts = Vec::with_capacity(n_from);
+            for i in 0..n_from {
+                parts.push(row.get::<_, Option<String>>(i).unwrap_or_default());
+            }
+            let mut outs = Vec::with_capacity(n_out);
+            for i in 0..n_out {
+                outs.push(
+                    row.get::<_, Option<String>>(n_from + i)
+                        .unwrap_or_default(),
+                );
+            }
+            let mut attrs = BTreeMap::new();
+            for (i, c) in editable.iter().enumerate() {
+                if let Some(val) = row.get::<_, Option<String>>(n_from + n_out + i) {
+                    attrs.insert(c.clone(), val);
+                }
+            }
+            let mut entry = KeyMapEntry::parts_multi(parts, outs);
+            entry.attrs = attrs;
+            let Ok(id) = KeyMapRowId::from_entry_with_col(&entry, valid_from_col) else {
+                continue;
+            };
+            out.insert(id.token(), entry);
+        }
+    }
+    Ok(out)
+}
+
+fn verify_baselines_on_pg(
+    client: &mut postgres::Client,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+    valid_from_col: Option<&str>,
+    baselines: &[KeyMapDirtyBaseline],
+) -> Result<(), String> {
+    let mut tuples: Vec<Vec<String>> = Vec::with_capacity(baselines.len());
+    let mut seen_tuples: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut ids: Vec<KeyMapRowId> = Vec::with_capacity(baselines.len());
+    for b in baselines {
+        let parts: Vec<String> = b
+            .from_parts
+            .iter()
+            .map(|p| p.trim().to_string())
+            .collect();
+        if parts.len() != from_columns.len() || parts.iter().any(|p| p.is_empty()) {
+            return Err(format!(
+                "refused: invalid baseline from_parts {parts:?} (arity {})",
+                from_columns.len()
+            ));
+        }
+        let valid_from = match valid_from_col {
+            None => None,
+            Some(col) => Some(
+                b.valid_from
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        format!("refused: range SCD baseline requires {col} for from {parts:?}")
+                    })?
+                    .to_string(),
+            ),
+        };
+        if seen_tuples.insert(baseline_tuple_key(&parts)) {
+            tuples.push(parts.clone());
+        }
+        ids.push(KeyMapRowId {
+            from_parts: parts,
+            valid_from,
+        });
+    }
+    let found = read_baselines_batch_on_pg(
+        client,
+        schema,
+        table,
+        from_columns,
+        output_columns,
+        editable,
+        valid_from_col,
+        &tuples,
+    )?;
+    for (b, id) in baselines.iter().zip(ids.iter()) {
+        let current = found.get(&id.token());
+        match (b.existed, current) {
+            (false, Some(_)) => {
+                return Err(format!(
+                    "refused: KeyMap row {id:?} was created concurrently"
+                ));
+            }
+            (false, None) => {}
+            (true, None) => {
+                return Err(format!(
+                    "refused: KeyMap row {id:?} was deleted concurrently"
+                ));
+            }
+            (true, Some(row)) => {
+                if !entry_to_matches(b, row, output_columns, editable) {
+                    return Err(format!(
+                        "refused: KeyMap row {id:?} changed concurrently \
+                         (expected outputs={:?}, got {:?})",
+                        b.outputs,
+                        row.output_values.clone()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn advisory_lock_key(schema: &str, table: &str) -> i64 {
@@ -453,203 +730,6 @@ fn entry_to_matches(
 
 fn baseline_tuple_key(parts: &[String]) -> String {
     parts.join("\0")
-}
-
-/// Batch-read current warehouse rows for a set of From tuples (one IN query per chunk).
-///
-/// Result is keyed by [`KeyMapRowId::token`]. For range SCD (`valid_from_col` = `Some`) every
-/// version of each business key is returned under its own identity; `valid_from_col` must be
-/// among `editable` so the bound value is selected.
-fn read_baselines_batch_on_conn(
-    conn: &duckdb::Connection,
-    alias: &str,
-    schema: &str,
-    table: &str,
-    from_columns: &[String],
-    output_columns: &[String],
-    editable: &[String],
-    valid_from_col: Option<&str>,
-    tuples: &[Vec<String>],
-) -> Result<HashMap<String, KeyMapEntry>, String> {
-    let mut out = HashMap::with_capacity(tuples.len());
-    if tuples.is_empty() {
-        return Ok(out);
-    }
-    let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
-    let q_outs: Vec<String> = output_columns.iter().map(|c| quote_ident(c)).collect();
-    let rel = format!(
-        "{alias}.{}.{}",
-        quote_ident(schema),
-        quote_ident(table)
-    );
-    let mut select_cols: Vec<String> = q_froms
-        .iter()
-        .map(|q| format!("CAST({q} AS VARCHAR)"))
-        .collect();
-    for q in &q_outs {
-        select_cols.push(format!("CAST({q} AS VARCHAR)"));
-    }
-    for c in editable {
-        select_cols.push(format!("CAST({} AS VARCHAR)", quote_ident(c)));
-    }
-    let n_from = from_columns.len();
-    let n_out = output_columns.len();
-    // Keep IN-lists bounded for query size / planner (fuzzy Save can be 100K keys).
-    const CHUNK: usize = 2_000;
-    for chunk in tuples.chunks(CHUNK) {
-        let cast_tuple: String = q_froms
-            .iter()
-            .map(|q| format!("CAST({q} AS VARCHAR)"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let pred = if n_from == 1 {
-            let list = chunk
-                .iter()
-                .map(|p| {
-                    format!(
-                        "'{}'",
-                        escape_sql_string(p.first().map(|s| s.as_str()).unwrap_or(""))
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("{cast_tuple} IN ({list})")
-        } else {
-            let values: String = chunk
-                .iter()
-                .map(|parts| {
-                    let cells: String = parts
-                        .iter()
-                        .map(|p| format!("'{}'", escape_sql_string(p)))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("({cells})")
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("({cast_tuple}) IN ({values})")
-        };
-        let sql = format!(
-            "SELECT {} FROM {rel} WHERE {pred}",
-            select_cols.join(", ")
-        );
-        let mut stmt = conn
-            .prepare(&sql)
-            .map_err(|e| format!("baseline batch read {schema}.{table}: {e}"))?;
-        let mut rows = stmt.query(params![]).map_err(|e| e.to_string())?;
-        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let mut parts = Vec::with_capacity(n_from);
-            for i in 0..n_from {
-                parts.push(row.get::<_, String>(i).map_err(|e| e.to_string())?);
-            }
-            let mut outs = Vec::with_capacity(n_out);
-            for i in 0..n_out {
-                outs.push(row.get::<_, String>(n_from + i).map_err(|e| e.to_string())?);
-            }
-            let mut attrs = BTreeMap::new();
-            for (i, c) in editable.iter().enumerate() {
-                if let Ok(val) = row.get::<_, String>(n_from + n_out + i) {
-                    attrs.insert(c.clone(), val);
-                }
-            }
-            let mut entry = KeyMapEntry::parts_multi(parts, outs);
-            entry.attrs = attrs;
-            // A live SCD row without a bound value has no identity — it cannot be baselined.
-            let Ok(id) = KeyMapRowId::from_entry_with_col(&entry, valid_from_col) else {
-                continue;
-            };
-            out.insert(id.token(), entry);
-        }
-    }
-    Ok(out)
-}
-
-fn verify_baselines_on_conn(
-    conn: &duckdb::Connection,
-    alias: &str,
-    schema: &str,
-    table: &str,
-    from_columns: &[String],
-    output_columns: &[String],
-    editable: &[String],
-    valid_from_col: Option<&str>,
-    baselines: &[KeyMapDirtyBaseline],
-) -> Result<(), String> {
-    // Distinct business keys (several SCD versions share one From tuple).
-    let mut tuples: Vec<Vec<String>> = Vec::with_capacity(baselines.len());
-    let mut seen_tuples: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut ids: Vec<KeyMapRowId> = Vec::with_capacity(baselines.len());
-    for b in baselines {
-        let parts: Vec<String> = b
-            .from_parts
-            .iter()
-            .map(|p| p.trim().to_string())
-            .collect();
-        if parts.len() != from_columns.len() || parts.iter().any(|p| p.is_empty()) {
-            return Err(format!(
-                "refused: invalid baseline from_parts {parts:?} (arity {})",
-                from_columns.len()
-            ));
-        }
-        let valid_from = match valid_from_col {
-            None => None,
-            Some(col) => Some(
-                b.valid_from
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| {
-                        format!("refused: range SCD baseline requires {col} for from {parts:?}")
-                    })?
-                    .to_string(),
-            ),
-        };
-        if seen_tuples.insert(baseline_tuple_key(&parts)) {
-            tuples.push(parts.clone());
-        }
-        ids.push(KeyMapRowId {
-            from_parts: parts,
-            valid_from,
-        });
-    }
-    let found = read_baselines_batch_on_conn(
-        conn,
-        alias,
-        schema,
-        table,
-        from_columns,
-        output_columns,
-        editable,
-        valid_from_col,
-        &tuples,
-    )?;
-    for (b, id) in baselines.iter().zip(ids.iter()) {
-        let current = found.get(&id.token());
-        match (b.existed, current) {
-            (false, Some(_)) => {
-                return Err(format!(
-                    "refused: KeyMap row {id:?} was created concurrently"
-                ));
-            }
-            (false, None) => {}
-            (true, None) => {
-                return Err(format!(
-                    "refused: KeyMap row {id:?} was deleted concurrently"
-                ));
-            }
-            (true, Some(row)) => {
-                if !entry_to_matches(b, row, output_columns, editable) {
-                    return Err(format!(
-                        "refused: KeyMap row {id:?} changed concurrently \
-                         (expected outputs={:?}, got {:?})",
-                        b.outputs,
-                        row.output_values.clone()
-                    ));
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 fn read_entries_on_conn(
@@ -1338,58 +1418,52 @@ fn apply_validated_delta_to_postgres(
         .collect();
 
     let baseline_list = delta.baseline_list();
-
-    // Optimistic DuckDB pre-checks (baselines / content hash), then a direct PG
-    // READ COMMITTED transaction for lock + mutate + SCD guard. DuckDB's
-    // postgres_execute forces REPEATABLE READ per call and cannot serialize
-    // concurrent SCD writers correctly.
-    if !baseline_list.is_empty() || expected_content_hash.is_some() {
-        db.with_conn(|conn| {
-            let alias = ensure_pg_attached_rw(conn, connection_string)?;
-            if !full_set_replace && !baseline_list.is_empty() {
-                verify_baselines_on_conn(
-                    conn,
-                    &alias,
-                    schema,
-                    table,
-                    from_columns,
-                    output_columns,
-                    &editable,
-                    range_scd.as_ref().map(|(vf, _)| vf.as_str()),
-                    &baseline_list,
-                )?;
-            } else if let Some(expected) = expected_content_hash
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let (current, _) = read_entries_on_conn(
-                    conn,
-                    &alias,
-                    schema,
-                    table,
-                    from_columns,
-                    output_columns,
-                    &editable,
-                    &KeyMapReadQuery::default(),
-                )?;
-                let got = key_map_content_hash(&current);
-                if got != expected {
-                    return Err(
-                        "refused: KeyMap changed concurrently (content hash mismatch)".into(),
-                    );
-                }
-            }
-            Ok(())
-        })?;
-    }
+    // col_type_map uses DuckDB ATTACH (same DSN). Mutations use a native
+    // READ COMMITTED transaction so cooperating writers cannot lose updates.
 
     let mut client = connect_pg(connection_string)?;
     let tx_result = (|| -> Result<usize, String> {
-        pg_batch(&mut client, "BEGIN")?;
+        // Explicit isolation: statement-visible commits after lock acquisition.
+        pg_batch(
+            &mut client,
+            "BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        )?;
         pg_batch(
             &mut client,
             &format!("SELECT pg_advisory_xact_lock({lock_key})"),
         )?;
+
+        // Authoritative concurrency: after lock, before any mutation.
+        if !full_set_replace && !baseline_list.is_empty() {
+            verify_baselines_on_pg(
+                &mut client,
+                schema,
+                table,
+                from_columns,
+                output_columns,
+                &editable,
+                range_scd.as_ref().map(|(vf, _)| vf.as_str()),
+                &baseline_list,
+            )?;
+        } else if let Some(expected) = expected_content_hash
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let current = read_entries_on_pg(
+                &mut client,
+                schema,
+                table,
+                from_columns,
+                output_columns,
+                &editable,
+            )?;
+            let got = key_map_content_hash(&current);
+            if got != expected {
+                return Err(
+                    "refused: KeyMap changed concurrently (content hash mismatch)".into(),
+                );
+            }
+        }
 
         if full_set_replace {
             let del = full_set_delete_sql(

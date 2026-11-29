@@ -22,6 +22,8 @@ type Step = "keys" | "fields" | "review";
 type Props = {
   open: boolean;
   project: Project;
+  /** Open project file path — required for relative Load paths (ADR-0043 / ADR-0056). */
+  projectFile?: string | null;
   onCancel: () => void;
   onConfirm: (plan: MappingCreatePlan) => void;
 };
@@ -51,6 +53,7 @@ function draftLooksFilled(d: MappingCreateDraft): boolean {
 export function MappingCreateWizard({
   open,
   project,
+  projectFile,
   onCancel,
   onConfirm,
 }: Props) {
@@ -150,7 +153,7 @@ export function MappingCreateWizard({
     targetId: string,
     gen: number,
   ): Promise<SchemaEvidence[] | null> {
-    const pref = projectRefContext(project);
+    const pref = projectRefContext(project, projectFile);
     const ids = [...new Set([sourceId, targetId].filter(Boolean))];
     const out: SchemaEvidence[] = [];
     for (const id of ids) {

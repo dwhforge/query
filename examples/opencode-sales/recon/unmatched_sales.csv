@@ -1,0 +1,2 @@
+sale_id,sku,units,amount,sale_date,exclusion_reason
+S004,ALT-200,2,160,2026-11-11,sku not found in products.csv

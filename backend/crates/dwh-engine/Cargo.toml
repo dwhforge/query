@@ -24,6 +24,8 @@ duckdb = { version = "~1.20000.0" }
 # Direct PG client for KeyMap Source writes: DuckDB postgres_execute wraps each
 # call in REPEATABLE READ and cannot hold a cross-statement write transaction.
 postgres = "0.19"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

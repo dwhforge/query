@@ -22,11 +22,16 @@ const server = net.createServer(socket => {
       data = data.subarray(len+4);
       let result;
       try {
-        if (msg.cmd === 'save_project_tool') {
-          fs.writeFileSync(msg.args.path, JSON.stringify(msg.args.project));
-          result = msg.args.project;
+        // Host returns ProjectContext { project, rootPath } (ADR-0056 Phase 1a).
+        if (msg.cmd === 'save_project_tool' || msg.cmd === 'save_project') {
+          const project = {...msg.args.project};
+          if (!project.project_uid) project.project_uid = require('node:crypto').randomUUID();
+          if (!project.format_version) project.format_version = 6;
+          fs.writeFileSync(msg.args.path, JSON.stringify(project));
+          result = { project, rootPath: msg.args.path };
         } else if (msg.cmd === 'load_project') {
-          result = JSON.parse(fs.readFileSync(msg.args.path, 'utf8'));
+          const project = JSON.parse(fs.readFileSync(msg.args.path, 'utf8'));
+          result = { project, rootPath: msg.args.path };
         } else if (msg.cmd === 'describe_workspace') {
           result = {columns: [{name: 'contract_id', type: 'VARCHAR'}], rows: [], sql: ''};
         } else if (msg.cmd === 'preview_workspace') {

@@ -25,8 +25,10 @@ export function fixtureTemplateDir() {
 }
 
 /**
- * Copy fixture into a temp dir with absolute LoadCsv paths (host resolves
- * relative paths against process cwd, not the project file).
+ * Copy fixture into a temp dir. Keep LoadCsv `path_kind: relative` + paths
+ * like `data/….csv` (ADR-0043): Host resolves against the project file dir.
+ * Do not rewrite to absolute while leaving kind=relative — that doubles
+ * (`/tmp/proj` + `/tmp/proj/data/…` → `/tmp/proj/tmp/proj/data/…`).
  */
 export function materializeFixtureProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dwh-e2e-proj-"));
@@ -44,14 +46,6 @@ export function materializeFixtureProject() {
       "utf8",
     ),
   );
-  const abs = (rel) => path.join(dir, rel);
-  for (const q of template.workspace.queries) {
-    for (const s of q.steps) {
-      if (s.type === "LoadCsv" && s.payload?.path) {
-        s.payload.path = abs(s.payload.path);
-      }
-    }
-  }
   const projectPath = path.join(dir, "smoke.dwhproj.json");
   fs.writeFileSync(projectPath, JSON.stringify(template, null, 2));
   return { dir, projectPath };

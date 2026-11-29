@@ -563,31 +563,34 @@ fn live_advisory_lock_blocks_then_full_set_replans_under_lock() {
     ready_rx
         .recv_timeout(Duration::from_secs(30))
         .expect("writer ready");
-    // Give the writer time to finish DuckDB type-map setup and block on the lock.
-    let block_deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < block_deadline && writer.is_finished() {
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(
-        !writer.is_finished(),
-        "full-set writer must wait while advisory lock is held"
-    );
-    // Lock visibility: holder still granted; writer is a waiter (or blocked in lock call).
+    // Wait until the writer appears as an *ungranted* advisory waiter before release.
     let key_u = lock_key as u64;
     let classid = key_u >> 32;
     let objid = key_u & 0xffff_ffff;
-    let lock_rows = psql_query(
-        &dsn,
-        &format!(
-            "SELECT count(*) FROM pg_locks \
-             WHERE locktype = 'advisory' \
-               AND classid = {classid}::oid AND objid = {objid}::oid"
-        ),
-    );
-    assert!(
-        lock_rows.parse::<usize>().unwrap_or(0) >= 1,
-        "expected advisory lock rows visible in pg_locks, got {lock_rows}"
-    );
+    let wait_deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let waiting = psql_query(
+            &dsn,
+            &format!(
+                "SELECT count(*) FROM pg_locks \
+                 WHERE locktype = 'advisory' \
+                   AND classid = {classid}::oid AND objid = {objid}::oid \
+                   AND NOT granted"
+            ),
+        );
+        if waiting != "0" {
+            break;
+        }
+        assert!(
+            !writer.is_finished(),
+            "writer finished before appearing as ungranted advisory waiter"
+        );
+        assert!(
+            Instant::now() < wait_deadline,
+            "writer never appeared as ungranted advisory lock in pg_locks"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
 
     // Concurrent commit while writer waits: row a stale pre-TX plan would keep.
     {
@@ -625,6 +628,262 @@ fn live_advisory_lock_blocks_then_full_set_replans_under_lock() {
             )
         ),
         "pNew|2022-01-01"
+    );
+}
+
+#[test]
+fn live_two_writers_same_static_baseline_stale_refuses() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_static_baseline_race: DWH_PG_DSN unset");
+        return;
+    };
+    psql(
+        &dsn,
+        "DROP SCHEMA IF EXISTS dwh_p1a_base_static CASCADE; \
+         CREATE SCHEMA dwh_p1a_base_static; \
+         CREATE TABLE dwh_p1a_base_static.m ( \
+           supplier_id text PRIMARY KEY, product_id text NOT NULL); \
+         INSERT INTO dwh_p1a_base_static.m VALUES ('s1', 'p0');",
+    );
+    let baseline = KeyMapDirtyBaseline {
+        from_parts: vec!["s1".into()],
+        valid_from: None,
+        existed: true,
+        outputs: BTreeMap::from([("product_id".into(), "p0".into())]),
+        attrs: BTreeMap::new(),
+    };
+    let barrier = Arc::new(Barrier::new(2));
+    let dsn_a = dsn.clone();
+    let dsn_b = dsn.clone();
+    let b1 = barrier.clone();
+    let b2 = barrier;
+    let base_a = baseline.clone();
+    let base_b = baseline;
+    let h1 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb a");
+        let map = static_map("km_a", "dwh_p1a_base_static", "m");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![KeyMapEntry::pair("s1", "pA")],
+            deleted: vec![],
+            baselines: vec![base_a],
+        };
+        b1.wait();
+        write_key_map_with_delta(&db, &map, &dsn_a, Some(&delta), None)
+    });
+    let h2 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb b");
+        let map = static_map("km_b", "dwh_p1a_base_static", "m");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![KeyMapEntry::pair("s1", "pB")],
+            deleted: vec![],
+            baselines: vec![base_b],
+        };
+        b2.wait();
+        write_key_map_with_delta(&db, &map, &dsn_b, Some(&delta), None)
+    });
+    let r1 = h1.join().expect("a");
+    let r2 = h2.join().expect("b");
+    let ok = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
+    assert_eq!(ok, 1, "exactly one baseline writer: a={r1:?} b={r2:?}");
+    let err = r1.err().or(r2.err()).expect("stale");
+    assert!(
+        err.contains("concurrently") || err.contains("refused"),
+        "{err}"
+    );
+    let product = psql_query(
+        &dsn,
+        "SELECT product_id FROM dwh_p1a_base_static.m WHERE supplier_id='s1'",
+    );
+    assert!(
+        product == "pA" || product == "pB",
+        "winner value retained, got {product}"
+    );
+}
+
+#[test]
+fn live_two_writers_same_scd_version_baseline_stale_refuses() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_scd_baseline_race: DWH_PG_DSN unset");
+        return;
+    };
+    psql(
+        &dsn,
+        "DROP SCHEMA IF EXISTS dwh_p1a_base_scd CASCADE; \
+         CREATE SCHEMA dwh_p1a_base_scd; \
+         CREATE TABLE dwh_p1a_base_scd.m ( \
+           supplier_id text NOT NULL, product_id text NOT NULL, \
+           valid_from date NOT NULL, valid_to date, \
+           PRIMARY KEY (supplier_id, valid_from)); \
+         INSERT INTO dwh_p1a_base_scd.m VALUES ('s1', 'p0', '2020-01-01', NULL);",
+    );
+    let baseline = KeyMapDirtyBaseline {
+        from_parts: vec!["s1".into()],
+        valid_from: Some("2020-01-01".into()),
+        existed: true,
+        outputs: BTreeMap::from([("product_id".into(), "p0".into())]),
+        attrs: BTreeMap::from([
+            ("valid_from".into(), Some("2020-01-01".into())),
+            ("valid_to".into(), None),
+        ]),
+    };
+    let barrier = Arc::new(Barrier::new(2));
+    let dsn_a = dsn.clone();
+    let dsn_b = dsn.clone();
+    let b1 = barrier.clone();
+    let b2 = barrier;
+    let base_a = baseline.clone();
+    let base_b = baseline;
+    let h1 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb a");
+        let map = scd_map("km_a", "dwh_p1a_base_scd", "m");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![scd_entry("s1", "pA", "2020-01-01", None)],
+            deleted: vec![],
+            baselines: vec![base_a],
+        };
+        b1.wait();
+        write_key_map_with_delta(&db, &map, &dsn_a, Some(&delta), None)
+    });
+    let h2 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb b");
+        let map = scd_map("km_b", "dwh_p1a_base_scd", "m");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![scd_entry("s1", "pB", "2020-01-01", None)],
+            deleted: vec![],
+            baselines: vec![base_b],
+        };
+        b2.wait();
+        write_key_map_with_delta(&db, &map, &dsn_b, Some(&delta), None)
+    });
+    let r1 = h1.join().expect("a");
+    let r2 = h2.join().expect("b");
+    assert_eq!(
+        usize::from(r1.is_ok()) + usize::from(r2.is_ok()),
+        1,
+        "exactly one SCD version writer: a={r1:?} b={r2:?}"
+    );
+    let err = r1.err().or(r2.err()).expect("stale");
+    assert!(
+        err.contains("concurrently") || err.contains("refused"),
+        "{err}"
+    );
+    assert_eq!(
+        psql_query(&dsn, "SELECT count(*) FROM dwh_p1a_base_scd.m"),
+        "1"
+    );
+}
+
+#[test]
+fn live_full_set_expected_hash_refuses_after_concurrent_change() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_full_set_hash_race: DWH_PG_DSN unset");
+        return;
+    };
+    psql(
+        &dsn,
+        "DROP SCHEMA IF EXISTS dwh_p1a_hash_race CASCADE; \
+         CREATE SCHEMA dwh_p1a_hash_race; \
+         CREATE TABLE dwh_p1a_hash_race.m ( \
+           supplier_id text PRIMARY KEY, product_id text NOT NULL);",
+    );
+    let db = DbSession::new().expect("duckdb");
+    let mut map = static_map("km_hash", "dwh_p1a_hash_race", "m");
+    map.entries = vec![KeyMapEntry::pair("s1", "p0")];
+    let w = write_key_map_with_expected(&db, &map, &dsn, None).expect("seed");
+    let lock_key = advisory_lock_key("dwh_p1a_hash_race", "m");
+    let hold = Arc::new(Mutex::new(None::<std::process::Child>));
+    {
+        let mut child = Command::new("psql")
+            .arg(&dsn)
+            .arg("-v")
+            .arg("ON_ERROR_STOP=1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("psql");
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        write!(
+            stdin,
+            "BEGIN;\nSELECT pg_advisory_xact_lock({lock_key});\n"
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        let key_u = lock_key as u64;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while psql_query(
+            &dsn,
+            &format!(
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' \
+                 AND classid={}::oid AND objid={}::oid AND granted",
+                key_u >> 32,
+                key_u & 0xffff_ffff
+            ),
+        ) == "0"
+        {
+            assert!(Instant::now() < deadline, "holder missing");
+            thread::sleep(Duration::from_millis(20));
+        }
+        *hold.lock().unwrap() = Some(child);
+    }
+    let dsn_w = dsn.clone();
+    let hash = w.content_hash.clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let writer = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb");
+        let mut map = static_map("km_hash", "dwh_p1a_hash_race", "m");
+        map.entries = vec![KeyMapEntry::pair("s1", "pNew")];
+        ready_tx.send(()).unwrap();
+        write_key_map_with_expected(&db, &map, &dsn_w, Some(&hash))
+    });
+    ready_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    let key_u = lock_key as u64;
+    let wait_deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let waiting = psql_query(
+            &dsn,
+            &format!(
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' \
+                 AND classid={}::oid AND objid={}::oid AND NOT granted",
+                key_u >> 32,
+                key_u & 0xffff_ffff
+            ),
+        );
+        if waiting != "0" {
+            break;
+        }
+        assert!(!writer.is_finished(), "writer finished early");
+        assert!(Instant::now() < wait_deadline, "no waiter");
+        thread::sleep(Duration::from_millis(20));
+    }
+    {
+        let mut guard = hold.lock().unwrap();
+        let child = guard.as_mut().unwrap();
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().unwrap();
+        write!(
+            stdin,
+            "UPDATE dwh_p1a_hash_race.m SET product_id='pOther' WHERE supplier_id='s1';\nCOMMIT;\n"
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        *guard = None;
+    }
+    let err = writer.join().unwrap().expect_err("stale hash");
+    assert!(
+        err.contains("content hash mismatch") || err.contains("concurrently"),
+        "{err}"
+    );
+    assert_eq!(
+        psql_query(
+            &dsn,
+            "SELECT product_id FROM dwh_p1a_hash_race.m WHERE supplier_id='s1'"
+        ),
+        "pOther",
+        "stale full-set must not overwrite concurrent change"
     );
 }
 
@@ -672,4 +931,37 @@ fn live_full_set_scd_duplicate_business_keys_ok_self_overlap_refused() {
         ),
         "pA"
     );
+}
+
+/// Representative native-writer latency for full-set replace at several delta sizes.
+#[test]
+fn live_native_writer_latency_by_delta_size() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_native_writer_latency: DWH_PG_DSN unset");
+        return;
+    };
+    psql(
+        &dsn,
+        "DROP SCHEMA IF EXISTS dwh_p1a_lat CASCADE; \
+         CREATE SCHEMA dwh_p1a_lat; \
+         CREATE TABLE dwh_p1a_lat.m ( \
+           supplier_id text PRIMARY KEY, \
+           product_id text NOT NULL \
+         );",
+    );
+    let db = DbSession::new().expect("duckdb");
+    let mut map = static_map("km_lat", "dwh_p1a_lat", "m");
+    for n in [10usize, 100, 1_000] {
+        map.entries = (0..n)
+            .map(|i| KeyMapEntry::pair(format!("s{i}"), format!("p{i}")))
+            .collect();
+        let t0 = Instant::now();
+        let w = write_key_map_with_expected(&db, &map, &dsn, None).expect("write");
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(w.rows_written as usize, n);
+        eprintln!(
+            "native_writer_latency full_set n={n} rows_written={} wall_ms={ms:.1}",
+            w.rows_written
+        );
+    }
 }

@@ -75,10 +75,16 @@ test.describe("execution confidence", () => {
     const { page } = session;
     await page.evaluate(() => (window as any).__dwhE2ePatchProject((p: any) => ({ ...p,
       workspace: { ...p.workspace,
-        key_maps: [{ id: "large_map", name: "Large seed", storage: { kind: "seed" }, entries:
-          Array.from({ length: 5000 }, (_, i) => ({ from: `unused_${i}`, to: `same_${i}` })) }],
+        // ADR-0057: canonical from_parts/output_values only (no legacy from/to).
+        key_maps: [{ id: "large_map", name: "Large seed", storage: { kind: "seed" },
+          from_columns: ["product_name"], output_columns: ["mapped"],
+          entries: Array.from({ length: 5000 }, (_, i) => ({
+            from_parts: [`unused_${i}`], output_values: [`same_${i}`],
+          })) }],
         queries: p.workspace.queries.map((q: any) => q.id === "supplier_products" ? { ...q,
-          steps: [...q.steps, { type: "ApplyKeyMap", payload: { column: "product_name", map_id: "large_map", entries: [] } }] } : q),
+          steps: [...q.steps, { type: "ApplyKeyMap", payload: {
+            columns: ["product_name"], map_id: "large_map", entries: [],
+          } }] } : q),
       },
     })));
     await expect.poll(() => page.getByRole("row").count()).toBeGreaterThan(0);

@@ -4632,6 +4632,7 @@ function App() {
       <MappingCreateWizard
         open={mappingCreateOpen}
         project={project}
+        projectFile={projectPath}
         onCancel={() => setMappingCreateOpen(false)}
         onConfirm={handleMappingCreateConfirm}
       />

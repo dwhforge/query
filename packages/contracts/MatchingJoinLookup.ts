@@ -2,4 +2,8 @@
 import type { MatchingJoinSnapshot } from "./MatchingJoinSnapshot";
 import type { MatchingLookupPage } from "./MatchingLookupPage";
 
-export type MatchingJoinLookup = { expectedSnapshot: MatchingJoinSnapshot, sourceParts: Array<string>, page: MatchingLookupPage, };
+export type MatchingJoinLookup = { 
+/**
+ * When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
+ */
+expectedSnapshot?: MatchingJoinSnapshot, sourceParts: Array<string>, page: MatchingLookupPage, };

@@ -84,6 +84,7 @@ import type {
   MatchingPlanCommitResult,
   MatchingCandidate,
   MatchingRetrieveRequest,
+  MatchingRunCacheEvictArgs,
 } from "@dwhforge/application/matching/hostTypes";
 export type {
   FuzzyFieldSample,
@@ -1216,16 +1217,27 @@ export type {
   MatchingJoinLookupResult,
 };
 export function matchingLookupJoinCandidates(args: MatchingAcquireJoinArgs & { lookup: {
-  expectedSnapshot: MatchingJoinSnapshot; sourceParts: string[]; page: MatchingLookupPage;
+  expectedSnapshot?: MatchingJoinSnapshot; sourceParts: string[]; page: MatchingLookupPage;
 } }): Promise<MatchingJoinLookupResult> { return invoke("matching_lookup_join_candidates", args); }
 
 export function matchingAcquireJoin(args: MatchingAcquireJoinArgs): Promise<MatchingJoinSnapshot> {
   return invoke("matching_acquire_join", args);
 }
 export function matchingVerifyJoinCandidates(args: MatchingAcquireJoinArgs & {
-  verification: { expectedSemanticRevision: number; expectedSnapshot: MatchingJoinSnapshot; decisions: MatchingJoinVerifyDecision[] };
+  verification: {
+    expectedSemanticRevision: number;
+    expectedSnapshot?: MatchingJoinSnapshot;
+    decisions: MatchingJoinVerifyDecision[];
+  };
 }): Promise<MatchingJoinVerified> {
   return invoke("matching_verify_join_candidates", args);
+}
+
+/** Evict process-local Matching run evidence (tab close / project close / cancel). */
+export function matchingRunCacheEvict(
+  args: MatchingRunCacheEvictArgs,
+): Promise<{ ok: boolean; cachedRuns: number; cachedBytes: number }> {
+  return invoke("matching_run_cache_evict", args);
 }
 
 export function matchingRetrieve(

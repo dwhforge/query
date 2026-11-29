@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use dwh_host::commands::keymap::KeyMapWhArgs;
 use dwh_host::commands::matching::{
     MatchingAcquireJoinArgs, MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs,
+    MatchingRunCacheEvictArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
     MatchingPlanCommitResult, MatchingProgressArgs, MatchingProgressListArgs,
@@ -142,6 +143,7 @@ fn main() {
     MatchingDraftAcceptResult::export_all_to(&out).expect("export MatchingDraftAcceptResult");
     MatchingPlanCommitArgs::export_all_to(&out).expect("export MatchingPlanCommitArgs");
     MatchingPlanCommitResult::export_all_to(&out).expect("export MatchingPlanCommitResult");
+    MatchingRunCacheEvictArgs::export_all_to(&out).expect("export MatchingRunCacheEvictArgs");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

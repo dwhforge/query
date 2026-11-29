@@ -191,7 +191,7 @@ import { MappingCreateWizard } from "./components/MappingCreateWizard";
 import { importWriteRefusal } from "./lib/pgImport";
 import { planBatchTupleMapping, planTupleMapping } from "./app/keyMap/tupleMapping";
 import { batchContextFingerprint } from "./lib/joinLensBatch";
-import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates } from "./lib/bridge";
+import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingRunCacheEvict } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
 import { lookupAdvancedMatching, commitAdvancedMatching as commitAdvancedMatchingSvc, reconcileAdvancedContext, runAdvancedMatching as runAdvancedMatchingSvc } from "./app/matching/advanced";
 import { matchingWriteRefusal } from "./app/matching/executionPolicy";
@@ -1562,6 +1562,13 @@ function App() {
     const session = matchingTabsLiveRef.current.find((t) => t.id === sessionId);
     if (!session || !acceptTabClose(matchingTab(sessionId), session.hasUnsavedDecisions,
       "Matching has unsaved decisions. Close this tab? The draft will be lost.")) return;
+    void matchingRunCacheEvict({
+      projectUid: projectRef.current.project_uid,
+      projectFile: projectPathRef.current ?? undefined,
+      sessionId,
+      cancelInFlight: true,
+      allForProject: false,
+    }).catch(() => undefined);
     setMatchingTabs((tabs) => tabs.filter((t) => t.id !== sessionId));
   }
 

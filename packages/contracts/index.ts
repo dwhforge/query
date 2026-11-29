@@ -144,6 +144,7 @@ export type { MatchingPublicationReceipt } from "./MatchingPublicationReceipt";
 export type { MatchingPublishSourceArgs } from "./MatchingPublishSourceArgs";
 export type { MatchingRetrieveRequest } from "./MatchingRetrieveRequest";
 export type { MatchingRetrieveResult } from "./MatchingRetrieveResult";
+export type { MatchingRunCacheEvictArgs } from "./MatchingRunCacheEvictArgs";
 export type { MatchingRunMetrics } from "./MatchingRunMetrics";
 export type { MatchingRunMode } from "./MatchingRunMode";
 export type { MatchingScopeKind } from "./MatchingScopeKind";

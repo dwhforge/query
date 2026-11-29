@@ -87,7 +87,7 @@ Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.
   - [x] Slice 0 — docs / OpenSpec (this checklist + plan land)
   - [x] Slice 1 — eliminate verified-dead Save / trial / joinLens surfaces; preserve Basic/Advanced/Dataset
   - [x] Slice 2 — auto vs manual confirm eligibility matrix in Rust
-  - [ ] Slice 3 — process-local Host run cache (bounds, cancel/supersede install guard, multi-tab)
+  - [x] Slice 3 — process-local Host run cache (bounds, cancel/supersede install guard, multi-tab)
   - [ ] Slice 4 — commit-plan → Phase 1a KeyMap dirty delta; Saved only after persist; receipts bind decision set
   - [ ] Slice 5 — LLM Host registry registration; generated observational contracts; shrink Views
   - [ ] Slice 6 — Basic/Advanced/Dataset invariant ownership audit (no scorer unify)

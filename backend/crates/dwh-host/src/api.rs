@@ -1415,6 +1415,8 @@ pub struct HostState {
     /// Outside `db` so a new preview can cancel without waiting on the conn lock.
     preview_cancel: QueryCancelHandle,
     preview_cache: Mutex<PreviewCache>,
+    /// Process-local Matching acquire/retrieve evidence (Phase 1b). Not an editor session.
+    matching_run_cache: Mutex<crate::matching_run_cache::MatchingRunCache>,
     /// One pending slot per lane; worker prefers analysis.
     heavy_pending: Mutex<HeavyPending>,
     heavy_cv: Condvar,
@@ -1433,6 +1435,7 @@ impl HostState {
             db: Mutex::new(db),
             preview_cancel,
             preview_cache: Mutex::new(PreviewCache::new(8)),
+            matching_run_cache: Mutex::new(crate::matching_run_cache::MatchingRunCache::default()),
             heavy_pending: Mutex::new(HeavyPending::default()),
             heavy_cv: Condvar::new(),
             heavy_running_fp: Mutex::new(None),
@@ -1864,6 +1867,13 @@ impl HostState {
                 self.interrupt_running_query();
                 Ok(Value::Bool(true))
             }
+            "matching_run_cache_evict" => {
+                let a: commands::matching::MatchingRunCacheEvictArgs = serde_json::from_value(args)
+                    .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+                let mut cache = self.matching_run_cache.lock()
+                    .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                commands::matching::matching_run_cache_evict(&mut cache, a)
+            }
             "get_llm_config" => {
                 let settings = settings_io::load_settings()?;
                 Ok(llm_public(&settings))
@@ -2265,14 +2275,61 @@ impl HostState {
                 if (cmd == "matching_verify_join_candidates") != verification.is_some() {
                     return Err(HostError::validation("Verification is required only for matching_verify_join_candidates").into());
                 }
+                let project_key = crate::matching_run_cache::MatchingRunCache::project_key(
+                    a.project_uid.as_deref(), a.project_file.as_deref(),
+                );
+                let install_gen = if cmd == "matching_acquire_join" {
+                    Some(self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))?
+                        .begin_acquire(&project_key, &a.session_id))
+                } else {
+                    None
+                };
                 let (ws, sources) = lower_focused(&a.workspace, &a.query_id, &a.sources, &a.connections,
                     a.project_file.as_deref(), a.project_uid.as_deref(), &a.references,
                     &a.connection_bindings, a.execution_engine)?;
                 let fresh = commands::matching::matching_acquire_join(&db, &a, &ws, &sources)?;
+                if let Some(gen) = install_gen {
+                    let mut cache = self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                    // Late/cancelled acquires must not install evidence.
+                    let _ = cache.try_install(&project_key, gen, fresh.clone());
+                }
+                let resolve_expected = |provided: Option<commands::matching::MatchingJoinSnapshot>,
+                    session_id: &str,
+                    run_id: &str,
+                    evidence_revision: u64,
+                    semantic: Option<u64>|
+                 -> Result<commands::matching::MatchingJoinSnapshot, RpcError> {
+                    if let Some(snap) = provided {
+                        return Ok(snap);
+                    }
+                    let mut cache = self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                    cache.get(&project_key, session_id, run_id, evidence_revision, semantic)
+                        .map_err(|e| RpcError::from(e.into_host_error()))
+                };
                 let typed = if let Some(l) = lookup {
-                    serde_json::to_value(commands::matching::matching_lookup_join_candidates(fresh, l)?)
+                    let expected = resolve_expected(
+                        l.expected_snapshot.clone(),
+                        &a.session_id,
+                        &a.run_id,
+                        a.evidence_revision,
+                        Some(a.plan.semantic_revision),
+                    )?;
+                    serde_json::to_value(commands::matching::matching_lookup_join_candidates(fresh, &expected, l)?)
                 } else if let Some(v) = verification {
-                    serde_json::to_value(commands::matching::matching_verify_join_candidates(fresh, v)?)
+                    let (rid, evid) = v.decisions.first()
+                        .map(|d| (d.run_id.as_str(), d.evidence_revision))
+                        .unwrap_or((a.run_id.as_str(), a.evidence_revision));
+                    let expected = resolve_expected(
+                        v.expected_snapshot.clone(),
+                        &a.session_id,
+                        rid,
+                        evid,
+                        Some(v.expected_semantic_revision),
+                    )?;
+                    serde_json::to_value(commands::matching::matching_verify_join_candidates(fresh, &expected, v)?)
                 } else {
                     serde_json::to_value(fresh)
                 };

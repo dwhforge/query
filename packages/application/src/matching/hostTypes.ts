@@ -67,6 +67,7 @@ export type {
   MatchingProposalState,
   MatchingDecisionKind,
   MatchingConfirmMode,
+  MatchingRunCacheEvictArgs,
 } from "@dwhforge/contracts";
 
 /** Structured outcome of Save (local AST always written; external sync varies). */

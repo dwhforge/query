@@ -2,4 +2,8 @@
 import type { MatchingJoinSnapshot } from "./MatchingJoinSnapshot";
 import type { MatchingJoinVerifyDecision } from "./MatchingJoinVerifyDecision";
 
-export type MatchingJoinVerification = { expectedSemanticRevision: number, expectedSnapshot: MatchingJoinSnapshot, decisions: Array<MatchingJoinVerifyDecision>, };
+export type MatchingJoinVerification = { expectedSemanticRevision: number, 
+/**
+ * When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
+ */
+expectedSnapshot?: MatchingJoinSnapshot, decisions: Array<MatchingJoinVerifyDecision>, };

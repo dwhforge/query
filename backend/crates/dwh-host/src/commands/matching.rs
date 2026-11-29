@@ -67,7 +67,7 @@ pub struct MatchingAcquireJoinArgs {
 
 fn live_llm_budget() -> u32 { MAX_LLM_CALLS_PER_RUN as u32 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinSnapshot {
     pub session_id: String,
@@ -84,7 +84,10 @@ pub struct MatchingJoinSnapshot {
 pub struct MatchingJoinVerification {
     #[ts(type = "number")]
     pub expected_semantic_revision: u64,
-    pub expected_snapshot: MatchingJoinSnapshot,
+    /// When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_snapshot: Option<MatchingJoinSnapshot>,
     pub decisions: Vec<MatchingJoinVerifyDecision>,
 }
 
@@ -121,14 +124,16 @@ pub fn matching_acquire_join(
         evidence_revision: args.evidence_revision, plan: args.plan.clone(), acquisition, retrieval })
 }
 
-/// Stateless freshness check, NOT a durable registry or proof of historical receipt.
-/// Reacquisition + contextual reranking validates actual current selected evidence.
+/// Freshness check against an expected snapshot (client-sent or cache-resolved).
+/// Reacquisition validates current selected evidence — cache membership alone is insufficient.
 pub fn matching_verify_join_candidates(
-    fresh: MatchingJoinSnapshot, verification: MatchingJoinVerification,
+    fresh: MatchingJoinSnapshot,
+    expected: &MatchingJoinSnapshot,
+    verification: MatchingJoinVerification,
 ) -> Result<MatchingJoinVerified, RpcError> {
     let stale = || RpcError::from(HostError::validation("Stale, forged or changed Advanced evidence; refresh and review again"));
     if verification.decisions.is_empty() { return Err(stale()); }
-    validate_join_snapshot(&fresh, &verification.expected_snapshot, verification.expected_semantic_revision)?;
+    validate_join_snapshot(&fresh, expected, verification.expected_semantic_revision)?;
     let mut seen = HashSet::new();
     let mut materialized = Vec::new();
     for decision in verification.decisions {
@@ -174,9 +179,34 @@ pub struct MatchingLookupPage {
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinLookup {
-    pub expected_snapshot: MatchingJoinSnapshot,
+    /// When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_snapshot: Option<MatchingJoinSnapshot>,
     pub source_parts: Vec<String>,
     pub page: MatchingLookupPage,
+}
+
+/// Evict Matching run-cache entries (tab close / project close / cancel).
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingRunCacheEvictArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    /// When set with project identity, evict only that Matching session's runs.
+    #[serde(default)]
+    #[ts(optional)]
+    pub session_id: Option<String>,
+    /// When true, bump install generation so in-flight acquire cannot install.
+    #[serde(default)]
+    pub cancel_in_flight: bool,
+    /// Evict every run for the project (project close / replace).
+    #[serde(default)]
+    pub all_for_project: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -299,9 +329,38 @@ fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], p
     })
 }
 
-pub fn matching_lookup_join_candidates(fresh: MatchingJoinSnapshot, lookup: MatchingJoinLookup) -> Result<MatchingJoinLookupResult, RpcError> {
-    validate_join_snapshot(&fresh, &lookup.expected_snapshot, lookup.expected_snapshot.plan.semantic_revision)?;
+pub fn matching_lookup_join_candidates(
+    fresh: MatchingJoinSnapshot,
+    expected: &MatchingJoinSnapshot,
+    lookup: MatchingJoinLookup,
+) -> Result<MatchingJoinLookupResult, RpcError> {
+    validate_join_snapshot(&fresh, expected, expected.plan.semantic_revision)?;
     matching_lookup_page(&fresh, &lookup.source_parts, &lookup.page)
+}
+
+pub fn matching_run_cache_evict(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingRunCacheEvictArgs,
+) -> Result<Value, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    if args.all_for_project {
+        cache.evict_project(&pk);
+    } else if let Some(session_id) = args.session_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if args.cancel_in_flight {
+            cache.cancel_acquire(&pk, session_id);
+        }
+        cache.evict_session(&pk, session_id);
+    } else if args.cancel_in_flight {
+        return Err(HostError::validation("cancel_in_flight requires sessionId").into());
+    } else {
+        return Err(HostError::validation("matching_run_cache_evict requires sessionId or allForProject").into());
+    }
+    Ok(serde_json::json!({
+        "ok": true,
+        "cachedRuns": cache.len(),
+        "cachedBytes": cache.total_bytes(),
+    }))
 }
 
 fn map_err(e: MatchingValidateError) -> RpcError {

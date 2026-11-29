@@ -3,13 +3,11 @@
  * [ADR-0041](../../docs/adr/0041-heavy-preview-sample.md)):
  * - Strip unused seed KeyMap rows on transport (lab has 95k — not every CSV click).
  * - Heavy = large needed seed map only (no lab query-id allowlist).
- * - Auto-preview always samples; full is on demand + session-cached.
+ * - Auto-preview always samples; full is on demand.
  */
-import { fromPartsEff, primaryTo } from "../mappings/keyMap";
 import { directUpstreamQueryIds } from "../queries/graphDeps";
 import type {
   KeyMapDef,
-  PreviewResult,
   QueryDef,
   Workspace,
 } from "../models/pipeline";
@@ -95,70 +93,7 @@ export function isHeavyPreviewFocus(
   return false;
 }
 
-/** Cheap fingerprint — never sort 95k rows. */
-function mapLiteFingerprint(map: KeyMapDef): string {
-  const n = map.entries.length;
-  if (n === 0) return `${map.id}:0`;
-  const label = (e: KeyMapDef["entries"][0] | undefined) =>
-    e
-      ? `${fromPartsEff(e).join("\0").trim()}→${primaryTo(e)}`
-      : "";
-  if (n <= 8) {
-    return `${map.id}:${n}:${map.entries.map((e) => label(e)).join("|")}`;
-  }
-  const mid = map.entries[Math.floor(n / 2)];
-  return `${map.id}:${n}:${label(map.entries[0])}|${label(mid)}|${label(map.entries[n - 1])}`;
-}
-
 export type HeavyPreviewMode = "sample" | "full";
-
-/**
- * Session cache key for a heavy focus. Stable across clicks; changes when
- * map ends or query steps that touch the map change.
- */
-export function heavyPreviewCacheKey(
-  workspace: Workspace,
-  focusId: string,
-  mode: HeavyPreviewMode = "sample",
-): string {
-  const needed = [...keyMapIdsNeededForFocus(workspace, focusId)].sort();
-  const maps = workspace.key_maps ?? [];
-  const mapFp = needed
-    .map((id) => {
-      const m = maps.find((x) => x.id === id);
-      return m ? mapLiteFingerprint(m) : `${id}:missing`;
-    })
-    .join(";");
-  const q = workspace.queries.find((x) => x.id === focusId);
-  const stepFp = q
-    ? q.steps
-        .map((s) => {
-          if (s.type === "ApplyKeyMap") {
-            return `ApplyKeyMap:${s.payload.map_id}:${(s.payload.columns ?? []).join(",")}`;
-          }
-          return `${s.type}:${JSON.stringify(s.payload).length}`;
-        })
-        .join(">")
-    : "";
-  return `${focusId}#${mode}#${mapFp}#${stepFp}`;
-}
-
-/** In-memory preview cache — one full IPC per heavy key per session fingerprint. */
-export class HeavyPreviewCache {
-  private readonly store = new Map<string, PreviewResult>();
-
-  get(key: string): PreviewResult | undefined {
-    return this.store.get(key);
-  }
-
-  set(key: string, result: PreviewResult): void {
-    this.store.set(key, result);
-  }
-
-  clear(): void {
-    this.store.clear();
-  }
-}
 
 /** Dev/test helper — count entries that would be sent. */
 export function previewTransportEntryCount(workspace: Workspace): number {

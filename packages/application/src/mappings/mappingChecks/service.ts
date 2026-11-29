@@ -29,7 +29,7 @@ import {
   outputColumnsEff,
   outputValuesEff,
 } from "../keyMap";
-import { validFromIdentity, type KeyMapDirtyBaseline, type KeyMapDirtyDelta } from "../dirtyDelta";
+import { dirtyDeltaHasChanges, validFromIdentity, type KeyMapDirtyBaseline, type KeyMapDirtyDelta } from "../dirtyDelta";
 import {
   QUALITY_SAMPLE_COLUMN,
   type QualityCell,
@@ -810,13 +810,6 @@ export function dirtyDeltaFromFrozenRemap(
   return { upserts, deleted: [], baselines };
 }
 
-function dirtyDeltaHasLocalChanges(delta: KeyMapDirtyDelta): boolean {
-  return (
-    delta.upserts.length > 0 ||
-    (delta.deleted?.length ?? 0) > 0
-  );
-}
-
 /** Stable identity of a frozen remap preview (for post-await stale checks). */
 export function frozenRemapFingerprint(frozen: FrozenRemapPreview): string {
   return JSON.stringify({
@@ -881,7 +874,7 @@ export function unrelatedDraftBlocksConfirm(args: {
 }): string | null {
   const frozen = new Set(args.frozenFroms.map((f) => f.trim()).filter(Boolean));
   const delta = args.dirtyDelta;
-  if (delta && dirtyDeltaHasLocalChanges(delta)) {
+  if (delta && dirtyDeltaHasChanges(delta)) {
     const draftFroms = new Set<string>();
     for (const u of delta.upserts) {
       draftFroms.add(entryFromKey(u));

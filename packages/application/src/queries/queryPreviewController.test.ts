@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { emptyProject, type PreviewResult, type Workspace } from "../models/pipeline";
 import { QueryPreviewController, type PreviewClock, type QueryPreviewInput } from "./queryPreviewController";
-import { heavyPreviewCacheKey } from "../lib/previewTransport";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -16,7 +15,7 @@ function harness(heavy = false) {
     { id: "a", name: "A", steps: [{ type: "LoadCsv", payload: { path: "a.csv" } },
       ...(heavy ? [{ type: "ApplyKeyMap" as const, payload: { column: "value", map_id: "m" } }] : [])] },
     { id: "b", name: "B", steps: [{ type: "LoadCsv", payload: { path: "b.csv" } }] },
-  ], key_maps: [{ id: "m", name: "M", entries: Array.from({ length: 5000 }, (_, i) => ({ from: `${i}`, to: `${i}` })) }] };
+  ], key_maps: [{ id: "m", name: "M", entries: Array.from({ length: 5000 }, (_, i) => ({ from_parts: [`${i}`], output_values: [`${i}`] })) }] };
   let current: QueryPreviewInput = { project, workspace: project.workspace, enabled: true, surface: "query" };
   const calls: { args: Parameters<(...args: any[]) => Promise<PreviewResult>>; reply: ReturnType<typeof deferred<PreviewResult>> }[] = [];
   const errors: (string | null)[] = [];
@@ -148,7 +147,7 @@ for (const failure of [false, true]) {
   h.calls[4].reply.reject("superseded by cache"); await pending;
   assert.equal(h.owner.getSnapshot().phase, "ready"); assert.equal(h.errors.at(-1), null);
 }
-// Edits outside cheap fingerprint samples must clear the cache; replacement resets once.
+// Owner edits clear the cache; replacement resets once.
 {
   const h = harness(true); let pending = h.owner.run("full");
   h.calls[0].reply.resolve(result("old")); await pending;
@@ -164,7 +163,7 @@ for (const failure of [false, true]) {
   h.calls[2].reply.resolve(result("new project")); await settle();
   assert.deepEqual(h.owner.getSnapshot().result, result("new project"));
 }
-// Every authoritative cache owner edit invalidates even when the cheap key agrees.
+// Every execution context edit invalidates the cache.
 for (const edit of ["map-body", "connections", "sources", "path", "uid", "references", "bindings"] as const) {
   const h = harness(true);
   let pending = h.owner.run(); h.calls[0].reply.resolve(result("cached")); await pending;
@@ -172,9 +171,8 @@ for (const edit of ["map-body", "connections", "sources", "path", "uid", "refere
   if (edit === "map-body") {
     const maps = h.project.workspace.key_maps!;
     project.workspace = { ...h.project.workspace, key_maps: maps.map((map) => ({ ...map,
-      entries: map.entries.map((entry, i) => i === 100 ? { ...entry, to: "edited beyond fingerprint" } : entry),
+      entries: map.entries.map((entry, i) => i === 100 ? { ...entry, output_values: ["edited outside previous fingerprint"] } : entry),
     })) };
-    assert.equal(heavyPreviewCacheKey(project.workspace, "a"), heavyPreviewCacheKey(h.project.workspace, "a"));
   } else if (edit === "connections") project.connections = [...(project.connections ?? [])];
   else if (edit === "sources") project.sources = [...(project.sources ?? [])];
   else if (edit === "uid") project.project_uid = "other";
@@ -209,3 +207,15 @@ for (const edit of ["map-body", "connections", "sources", "path", "uid", "refere
   assert.equal(h.calls.length, 1);
 }
 console.log("queryPreview controller tests passed");
+
+// The project may stay identical while the Data tab changes its derived workspace.
+{
+  const h = harness(true);
+  let pending = h.owner.run(); h.calls[0].reply.resolve(result("old scope")); await pending;
+  h.change({ workspace: { ...h.project.workspace, queries: h.project.workspace.queries.map(q =>
+    q.id === "a" ? { ...q, steps: q.steps.map(s => s.type === "LoadCsv" ? { ...s, payload: { ...s.payload, path: "z.csv" } } : s) } : q) } });
+  pending = h.owner.run(); assert.equal(h.calls.length, 2, "same-length scope edit must not reuse cached preview");
+  h.calls[1].reply.resolve(result("new scope")); await pending;
+  await h.owner.run(); assert.equal(h.calls.length, 2, "unchanged scope reuses its sample");
+  assert.deepEqual(h.owner.getSnapshot().result, result("new scope"));
+}

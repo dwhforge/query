@@ -1,5 +1,5 @@
 import type { Project, QueryDef, TransformationStep, Workspace } from "../models/pipeline";
-import { targetKey } from "../models/pipeline";
+import { stepUpstreamQueryIds } from "./graphDeps";
 
 /** Renderer-only selection, never a project document or an execution scheduler. */
 export type QueryContext = {
@@ -35,20 +35,16 @@ import type { JoinNavigationTarget } from "../matching/navigationTypes";
 function joinInputRevision(workspace: Workspace, host: QueryDef, index: number): string | null {
   const step = host.steps[index];
   if (step?.type !== "Join") return null;
-  const right = workspace.queries.find((q) => q.id === targetKey(step.payload.right_query_id));
-  if (!right) return null;
+  const byId = new Map(workspace.queries.map(q => [q.id, q]));
   // Include transitive query inputs and all JOIN semantics, not just key names.
   // Exclude map bodies: acknowledged map edits should still allow result inspection.
   const definitions: [string, TransformationStep[]][] = [];
   const seen = new Set<string>([host.id]);
   function visit(steps: TransformationStep[]): boolean {
     for (const s of steps) {
-      const targets = s.type === "FromQuery" ? [s.payload.query_id] :
-        s.type === "Join" ? [s.payload.right_query_id] : s.type === "Append" ? s.payload.other_query_ids : [];
-      for (const target of targets) {
-        const id = targetKey(target);
+      for (const id of stepUpstreamQueryIds(s)) {
         if (seen.has(id)) continue;
-        const q = workspace.queries.find((q) => q.id === id);
+        const q = byId.get(id);
         if (!q) return false;
         seen.add(id);
         definitions.push([id, q.steps]);

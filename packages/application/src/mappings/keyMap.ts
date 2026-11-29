@@ -1,5 +1,6 @@
 import { DEFAULT_KEY_MAP_SKELETON } from "@dwhforge/contracts";
 import type {
+  ApplyKeyMapOutputBinding,
   ConnectionDef,
   KeyMapDef,
   KeyMapEntry,
@@ -40,10 +41,7 @@ export function primaryTo(e: KeyMapEntry): string {
   return outputValuesEff(e)[0] ?? "";
 }
 
-export type ApplyKeyMapOutputBinding = {
-  map_column: string;
-  destination_column: string;
-};
+export type { ApplyKeyMapOutputBinding } from "../models/pipeline";
 
 /** Apply output bindings (ADR-0037) — canonical bindings only. */
 export function applyKeymapOutputBindings(args: {
@@ -1059,4 +1057,36 @@ export function mergeLensOutputCells(
     ok: true,
     entry: { ...entry, output_values: outs },
   };
+}
+
+/** Exact document-row identity for local revision/dirty acknowledgement, not warehouse freshness. */
+export function keyMapEntrySnapshotKey(entry: KeyMapEntry): string {
+  return JSON.stringify({
+    from_parts: fromPartsEff(entry),
+    output_values: outputValuesEff(entry),
+    attrs: Object.fromEntries(Object.entries(entry.attrs ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)),
+  });
+}
+
+/**
+ * Mapping definition for dependency basis (ADR-0038 nested Apply).
+ * - seed: schema + entry content (affects upstream Apply computation)
+ * - query/source/ref: schema/binding only — not warehouse content
+ */
+export function keyMapDefinitionFingerprint(map: KeyMapDef): string {
+  const kind = map.storage?.kind ?? "seed";
+  const schema = {
+    from_columns: fromColumnsEff(map),
+    output_columns: outputColumnsEff(map),
+    editable_columns: map.editable_columns ?? [],
+    time_mode: map.time_mode ?? "none",
+    valid_from_column: map.valid_from_column ?? null,
+    valid_to_column: map.valid_to_column ?? null,
+    storage: map.storage ?? { kind: "seed" },
+  };
+  if (kind !== "seed") {
+    return JSON.stringify({ schema });
+  }
+  const rows = (map.entries ?? []).map(keyMapEntrySnapshotKey).sort();
+  return JSON.stringify({ schema, rows });
 }

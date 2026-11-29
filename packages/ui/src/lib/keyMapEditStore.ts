@@ -1,25 +1,19 @@
 import type { KeyMapEntry } from "../types/pipeline";
-import type {
-  KeyMapDirtyBaseline,
-  KeyMapDirtyDelta,
-  KeyMapRowId,
+import {
+  keyMapRowIdentityKey,
+  type KeyMapDirtyBaseline,
+  type KeyMapDirtyDelta,
+  type KeyMapRowId,
 } from "@dwhforge/application";
 import { fromPartsEff, outputValuesEff, tupleKey } from "./keyMap";
 
 export type RowId = string;
 
 /** Missing attr key ≡ SQL NULL. Present `""` ≡ empty string. */
-/** Matches generated KeyMapEntry.attrs index signature. */
-export type AttrMap = { [key: string]: string | undefined };
+type AttrMap = NonNullable<KeyMapEntry["attrs"]>;
 
-export type RowSnapshot = {
-  fromParts: string[];
-  /** First output (legacy single-To); always mirrors `outputs[0]`. */
-  to: string;
-  /** Values aligned to the map's output columns (ADR-0037); length ≥ 1. */
-  outputs: string[];
-  attrs: AttrMap;
-};
+/** Canonical row plus an initialized attrs object for mutable editor drafts. */
+export type RowSnapshot = KeyMapEntry & { attrs: AttrMap };
 
 function normOutputs(outputs: string[] | undefined, arity: number): string[] {
   const n = Math.max(1, arity);
@@ -66,9 +60,8 @@ function newRowId(): RowId {
 
 function cloneSnap(s: RowSnapshot): RowSnapshot {
   return {
-    fromParts: [...s.fromParts],
-    to: s.to,
-    outputs: [...s.outputs],
+    from_parts: [...s.from_parts],
+    output_values: [...s.output_values],
     attrs: { ...s.attrs },
   };
 }
@@ -81,25 +74,24 @@ function cloneEdit(e: RowEdit): RowEdit {
   };
 }
 
-export function snapshotFromEntry(entry: KeyMapEntry): RowSnapshot {
+function snapshotFromEntry(entry: KeyMapEntry): RowSnapshot {
   const fromParts = fromPartsEff(entry).map((p) => p.trim());
   const eff = outputValuesEff(entry);
   const outputs = eff.length ? [...eff] : [""];
   return {
-    fromParts,
-    to: outputs[0] ?? "",
-    outputs,
+    from_parts: fromParts,
+    output_values: outputs,
     attrs: entry.attrs ? { ...entry.attrs } : {},
   };
 }
 
-export function entryFromSnapshot(
+function entryFromSnapshot(
   snap: RowSnapshot,
   rowId: RowId,
 ): EditorKeyMapEntry {
   return {
-    from_parts: [...snap.fromParts],
-    output_values: [...snap.outputs],
+    from_parts: [...snap.from_parts],
+    output_values: [...snap.output_values],
     ...(Object.keys(snap.attrs).length ? { attrs: { ...snap.attrs } } : {}),
     __dwhRowId: rowId,
   };
@@ -110,10 +102,10 @@ function validKey(parts: string[]): boolean {
 }
 
 function snapEqual(a: RowSnapshot, b: RowSnapshot, editable: string[]): boolean {
-  if (tupleKey(a.fromParts) !== tupleKey(b.fromParts)) return false;
-  const n = Math.max(a.outputs.length, b.outputs.length);
+  if (tupleKey(a.from_parts) !== tupleKey(b.from_parts)) return false;
+  const n = Math.max(a.output_values.length, b.output_values.length);
   for (let i = 0; i < n; i++) {
-    if ((a.outputs[i] ?? "") !== (b.outputs[i] ?? "")) return false;
+    if ((a.output_values[i] ?? "") !== (b.output_values[i] ?? "")) return false;
   }
   for (const c of editable) {
     if ((a.attrs[c] ?? null) !== (b.attrs[c] ?? null)) return false;
@@ -127,9 +119,8 @@ function emptyDraft(
   outputArity = 1,
 ): RowSnapshot {
   return {
-    fromParts: Array.from({ length: Math.max(1, arity) }, () => ""),
-    to: "",
-    outputs: normOutputs([], outputArity),
+    from_parts: Array.from({ length: Math.max(1, arity) }, () => ""),
+    output_values: normOutputs([], outputArity),
     attrs: Object.fromEntries(editable.map((c) => [c, ""])),
   };
 }
@@ -147,7 +138,7 @@ function validFromOf(
 /** Wire `KeyMapRowId` for a snapshot (Rust `validate_mapping_delta` is authoritative). */
 function rowIdOf(snap: RowSnapshot, validFromCol: string | null): KeyMapRowId {
   return {
-    fromParts: [...snap.fromParts],
+    fromParts: [...snap.from_parts],
     ...validFromOf(snap, validFromCol),
   };
 }
@@ -155,7 +146,7 @@ function rowIdOf(snap: RowSnapshot, validFromCol: string | null): KeyMapRowId {
 function baselineFromOriginal(
   original: RowSnapshot | null,
   /** INSERT baseline identity (the draft's From + attrs) when `original` is null. */
-  insertSnap: { fromParts: string[]; attrs: AttrMap } | null,
+  insertSnap: Pick<RowSnapshot, "from_parts" | "attrs"> | null,
   editable: string[],
   outputColumns: string[] = [],
   validFromCol: string | null = null,
@@ -163,9 +154,9 @@ function baselineFromOriginal(
   const outputsMap = (values: string[]): Record<string, string> =>
     Object.fromEntries(outputColumns.map((c, i) => [c, values[i] ?? ""]));
   if (!original) {
-    const ins = insertSnap ?? { fromParts: [], attrs: {} };
+    const ins = insertSnap ?? { from_parts: [], attrs: {} };
     return {
-      fromParts: [...ins.fromParts],
+      fromParts: [...ins.from_parts],
       ...validFromOf(ins, validFromCol),
       existed: false,
       ...(outputColumns.length ? { outputs: outputsMap([]) } : {}),
@@ -173,10 +164,10 @@ function baselineFromOriginal(
     };
   }
   return {
-    fromParts: [...original.fromParts],
+    fromParts: [...original.from_parts],
     ...validFromOf(original, validFromCol),
     existed: true,
-    ...(outputColumns.length ? { outputs: outputsMap(original.outputs) } : {}),
+    ...(outputColumns.length ? { outputs: outputsMap(original.output_values) } : {}),
     attrs: Object.fromEntries(
       editable.map((c) => [c, original.attrs[c] ?? null]),
     ),
@@ -221,14 +212,11 @@ export class KeyMapEditStore {
    * Mirrors Rust `KeyMapRowId::token` semantics for local lookups only.
    */
   private identityKey(parts: string[], attrs?: AttrMap): string {
-    const base = tupleKey(parts);
-    if (!this.validFromCol) return base;
-    const vf = (attrs?.[this.validFromCol] ?? "").trim();
-    return vf ? `${base}\0\0${vf}` : base;
+    return keyMapRowIdentityKey({ fromParts: parts, ...validFromOf({ attrs: attrs ?? {} }, this.validFromCol) });
   }
 
   private snapKey(snap: RowSnapshot): string {
-    return this.identityKey(snap.fromParts, snap.attrs);
+    return this.identityKey(snap.from_parts, snap.attrs);
   }
 
   /** Current output arity (≥ 1). */
@@ -275,12 +263,12 @@ export class KeyMapEditStore {
    * Reuses an existing RowId when the origin From was seen before.
    */
   bindPageRow(loaded: RowSnapshot, preferId?: RowId): RowId {
-    const parts = loaded.fromParts.map((p) => p.trim());
+    const parts = loaded.from_parts.map((p) => p.trim());
     const key = validKey(parts) ? this.identityKey(parts, loaded.attrs) : "";
     let id =
       (key ? this.byOriginFrom.get(key) : undefined) ?? preferId ?? newRowId();
-    if (!this.origins.has(id)) {
-      this.origins.set(id, cloneSnap({ ...loaded, fromParts: parts }));
+    if (!this.origins.has(id) || (!this.rows.has(id) && !this.lastCapture?.sent.has(id))) {
+      this.origins.set(id, cloneSnap({ ...loaded, from_parts: parts }));
     }
     if (key) this.byOriginFrom.set(key, id);
     return id;
@@ -292,14 +280,14 @@ export class KeyMapEditStore {
   adoptPage(entries: KeyMapEntry[], prev: PageSlot[]): PageSlot[] {
     const prevByFrom = new Map<string, RowId>();
     for (const s of prev) {
-      if (validKey(s.loaded.fromParts)) {
+      if (validKey(s.loaded.from_parts)) {
         prevByFrom.set(this.snapKey(s.loaded), s.id);
       }
     }
     return entries.map((e) => {
       const loaded = this.normSnap(snapshotFromEntry(e));
       const prefer =
-        (validKey(loaded.fromParts)
+        (validKey(loaded.from_parts)
           ? prevByFrom.get(this.snapKey(loaded))
           : undefined) ?? undefined;
       const id = this.bindPageRow(loaded, prefer);
@@ -331,8 +319,8 @@ export class KeyMapEditStore {
   }
 
   private normSnap(s: RowSnapshot): RowSnapshot {
-    const outputs = normOutputs(s.outputs, this.outputArity);
-    return { ...s, outputs, to: outputs[0] ?? "" };
+    const outputs = normOutputs(s.output_values, this.outputArity);
+    return { ...s, output_values: outputs };
   }
 
   private ensureEdit(id: RowId, fallback?: RowSnapshot | null): RowEdit {
@@ -364,7 +352,7 @@ export class KeyMapEditStore {
 
   /** After WH accepted `saved`, rebase origins and keep the user's latest draft. */
   private rebaseAfterSave(id: RowId, savedDraft: RowSnapshot, latest: RowEdit) {
-    if (validKey(savedDraft.fromParts)) {
+    if (validKey(savedDraft.from_parts)) {
       this.origins.set(id, cloneSnap(savedDraft));
       this.byOriginFrom.set(this.snapKey(savedDraft), id);
     }
@@ -388,39 +376,30 @@ export class KeyMapEditStore {
   /** Patch draft fields. Creates a dirty entry on first edit of a loaded row. */
   updateDraft(
     id: RowId,
-    patch: {
-      fromParts?: string[];
-      /** Sets the first output (legacy). */
-      to?: string;
-      /** Full output vector aligned to output columns (ADR-0037). */
-      outputs?: string[];
-      attrs?: AttrMap;
-    },
+    patch: Partial<RowSnapshot>,
     fallback?: RowSnapshot | null,
   ) {
     const edit = this.ensureEdit(id, fallback);
     edit.deleted = false;
-    if (patch.fromParts) {
-      edit.draft.fromParts = patch.fromParts.map((p) => p.trim());
-    }
-    if (patch.outputs) {
-      edit.draft.outputs = normOutputs(patch.outputs, this.outputArity);
-    }
-    if (patch.to !== undefined) edit.draft.outputs[0] = patch.to;
-    edit.draft.to = edit.draft.outputs[0] ?? "";
-    if (patch.attrs) edit.draft.attrs = { ...edit.draft.attrs, ...patch.attrs };
+    this.patchDraft(edit.draft, patch);
     this.pruneIfPristine(id);
+  }
+
+  private patchDraft(draft: RowSnapshot, patch: Partial<RowSnapshot>) {
+    if (patch.from_parts) {
+      draft.from_parts = patch.from_parts.map((p) => p.trim());
+    }
+    if (patch.output_values) {
+      draft.output_values = normOutputs(patch.output_values, this.outputArity);
+    }
+    if (patch.attrs) draft.attrs = { ...draft.attrs, ...patch.attrs };
   }
 
   /** Brand-new row (INSERT). Returns RowId. */
   addRow(init?: Partial<RowSnapshot>): RowId {
     const id = newRowId();
     const draft = emptyDraft(this.arity, this.editable, this.outputArity);
-    if (init?.fromParts) draft.fromParts = init.fromParts.map((p) => p.trim());
-    if (init?.outputs) draft.outputs = normOutputs(init.outputs, this.outputArity);
-    if (init?.to !== undefined) draft.outputs[0] = init.to;
-    draft.to = draft.outputs[0] ?? "";
-    if (init?.attrs) draft.attrs = { ...draft.attrs, ...init.attrs };
+    if (init) this.patchDraft(draft, init);
     this.rows.set(id, { original: null, draft, deleted: false });
     return id;
   }
@@ -453,12 +432,13 @@ export class KeyMapEditStore {
    * Matches by origin/draft From; creates INSERTs for unknown keys.
    */
   applyProposals(
-    proposals: { fromParts: string[]; to: string; outputs?: string[] }[],
+    proposals: KeyMapEntry[],
     page: PageSlot[],
   ): { newIds: RowId[] } {
+    const pageById = new Map(page.map(slot => [slot.id, slot.loaded]));
     const pageByFrom = new Map<string, RowId>();
     for (const s of page) {
-      if (validKey(s.loaded.fromParts)) {
+      if (validKey(s.loaded.from_parts)) {
         pageByFrom.set(this.snapKey(s.loaded), s.id);
       }
     }
@@ -466,14 +446,14 @@ export class KeyMapEditStore {
     const dirtyByFrom = new Map<string, RowId>();
     for (const [id, edit] of this.rows) {
       if (edit.deleted) continue;
-      if (validKey(edit.draft.fromParts)) {
+      if (validKey(edit.draft.from_parts)) {
         dirtyByFrom.set(this.snapKey(edit.draft), id);
       }
     }
 
     const newIds: RowId[] = [];
     for (const p of proposals) {
-      const parts = p.fromParts.map((x) => x.trim());
+      const parts = p.from_parts.map((x) => x.trim());
       if (!validKey(parts)) continue;
       // Proposals carry a business key only: for range SCD this never matches an
       // existing version (identity needs valid_from) and creates a new draft row.
@@ -485,21 +465,20 @@ export class KeyMapEditStore {
 
       if (id) {
         const fallback =
-          page.find((s) => s.id === id)?.loaded ?? this.origins.get(id) ?? null;
+          pageById.get(id) ?? this.origins.get(id) ?? null;
         const edit = this.ensureEdit(id, fallback);
         if (edit.deleted) continue;
-        const eff = normOutputs(p.outputs ?? [p.to], this.outputArity);
-        if (edit.draft.outputs.some((v) => v.trim())) continue; // leave filled mappings
+        const eff = normOutputs(p.output_values, this.outputArity);
+        if (edit.draft.output_values.some((v) => v.trim())) continue; // leave filled mappings
         if (eff.some((v) => v)) {
-          edit.draft.outputs = eff;
-          edit.draft.to = eff[0] ?? "";
+          edit.draft.output_values = eff;
         }
         dirtyByFrom.set(key, id);
         this.pruneIfPristine(id);
       } else {
         const nid = this.addRow({
-          fromParts: parts,
-          outputs: p.outputs ?? [p.to],
+          from_parts: parts,
+          output_values: p.output_values,
         });
         newIds.push(nid);
         dirtyByFrom.set(key, nid);
@@ -516,24 +495,9 @@ export class KeyMapEditStore {
     return this.deltaFromEdits(this.rows);
   }
 
-  /** True when this edit contributes at least one wire op. */
-  private editIsSendable(edit: RowEdit): boolean {
-    if (edit.deleted) {
-      return edit.original !== null && validKey(edit.original.fromParts);
-    }
-    const draftParts = edit.draft.fromParts.map((p) => p.trim());
-    if (!validKey(draftParts) || !outputsFilled(edit.draft.outputs)) return false;
-    // Range SCD: a row without valid_from has no identity — keep dirty, do not send.
-    if (this.validFromCol && !validFromOf(edit.draft, this.validFromCol).validFrom) {
-      return false;
-    }
-    if (!edit.original) return true;
-    if (this.snapKey(edit.original) !== this.snapKey(edit.draft)) return true;
-    return !snapEqual(edit.original, edit.draft, this.editable);
-  }
-
   private deltaFromEdits(
     rows: Map<RowId, RowEdit>,
+    sent?: Map<RowId, RowEdit>,
   ): KeyMapDirtyDelta | null {
     if (rows.size === 0) return null;
 
@@ -552,64 +516,40 @@ export class KeyMapEditStore {
       baselines.push(b);
     };
 
-    for (const edit of rows.values()) {
+    for (const [id, edit] of rows) {
       if (edit.deleted) {
-        if (!edit.original) continue;
+        if (!edit.original || !validKey(edit.original.from_parts)) continue;
+        sent?.set(id, cloneEdit(edit));
         deleted.push(rowIdOf(edit.original, vfCol));
         pushBaseline(baselineFromOriginal(edit.original, null, this.editable, this.outputColumns, vfCol));
         continue;
       }
 
-      const draftParts = edit.draft.fromParts.map((p) => p.trim());
-      if (!validKey(draftParts) || !outputsFilled(edit.draft.outputs)) continue;
+      const draftParts = edit.draft.from_parts.map((p) => p.trim());
+      if (!validKey(draftParts) || !outputsFilled(edit.draft.output_values)) continue;
       if (vfCol && !validFromOf(edit.draft, vfCol).validFrom) continue;
 
+      const identityChanged = edit.original !== null && this.snapKey(edit.original) !== this.snapKey(edit.draft);
+      if (edit.original && !identityChanged && snapEqual(edit.original, edit.draft, this.editable)) continue;
+      sent?.set(id, cloneEdit(edit));
       const draftEntry: KeyMapEntry = {
         from_parts: draftParts,
-        output_values: [...edit.draft.outputs],
+        output_values: [...edit.draft.output_values],
         ...(Object.keys(edit.draft.attrs).length
           ? { attrs: { ...edit.draft.attrs } }
           : {}),
       };
 
-      if (!edit.original) {
-        upserts.push(draftEntry);
-        pushBaseline(
-          baselineFromOriginal(
-            null,
-            { fromParts: draftParts, attrs: edit.draft.attrs },
-            this.editable,
-            this.outputColumns,
-            vfCol,
-          ),
-        );
-        continue;
-      }
-
-      // Identity change (From rename, or valid_from edit on range SCD) = delete + insert.
-      const origKey = this.snapKey(edit.original);
-      const draftKey = this.snapKey(edit.draft);
-
-      if (origKey !== draftKey) {
+      if (edit.original && identityChanged) {
         deleted.push(rowIdOf(edit.original, vfCol));
         pushBaseline(baselineFromOriginal(edit.original, null, this.editable, this.outputColumns, vfCol));
-        upserts.push(draftEntry);
-        pushBaseline(
-          baselineFromOriginal(
-            null,
-            { fromParts: draftParts, attrs: edit.draft.attrs },
-            this.editable,
-            this.outputColumns,
-            vfCol,
-          ),
-        );
-        continue;
       }
-
-      if (!snapEqual(edit.original, edit.draft, this.editable)) {
-        upserts.push(draftEntry);
-        pushBaseline(baselineFromOriginal(edit.original, null, this.editable, this.outputColumns, vfCol));
-      }
+      upserts.push(draftEntry);
+      pushBaseline(baselineFromOriginal(
+        identityChanged ? null : edit.original,
+        { from_parts: draftParts, attrs: edit.draft.attrs },
+        this.editable, this.outputColumns, vfCol,
+      ));
     }
 
     if (!upserts.length && !deleted.length) return null;
@@ -635,10 +575,7 @@ export class KeyMapEditStore {
     if (this.lastCapture) return null;
     const token = ++this.captureToken;
     const sent = new Map<RowId, RowEdit>();
-    for (const [id, e] of this.rows) {
-      if (this.editIsSendable(e)) sent.set(id, cloneEdit(e));
-    }
-    const delta = this.deltaFromEdits(sent);
+    const delta = this.deltaFromEdits(this.rows, sent);
     const cap = { token, delta, sent };
     this.lastCapture = cap;
     return cap;
@@ -687,7 +624,7 @@ export class KeyMapEditStore {
         if (latest.deleted) {
           this.rows.delete(id);
           const orig = savedEdit.original;
-          if (orig && validKey(orig.fromParts)) {
+          if (orig && validKey(orig.from_parts)) {
             this.byOriginFrom.delete(this.snapKey(orig));
           }
           this.origins.delete(id);
@@ -697,7 +634,7 @@ export class KeyMapEditStore {
       }
 
       const savedDraft = savedEdit.draft;
-      if (!validKey(savedDraft.fromParts)) continue;
+      if (!validKey(savedDraft.from_parts)) continue;
 
       // Rename: old From is gone from WH.
       if (
@@ -713,6 +650,3 @@ export class KeyMapEditStore {
 }
 
 export const KEYMAP_PAGE_SIZE = 200;
-
-/** @deprecated Use KeyMapEditStore — kept as alias during migration. */
-export { KeyMapEditStore as KeyMapDirtyBuffer };

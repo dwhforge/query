@@ -109,7 +109,7 @@ pub fn demo_keymap_crosswalk(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["sku_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -177,7 +177,7 @@ pub fn demo_keymap_dual(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_covers".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["brand".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map_sales.id.clone().into(),
@@ -201,7 +201,7 @@ pub fn demo_keymap_dual(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "ap_invoices".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["vendor_name".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map_spend.id.clone().into(),
@@ -244,7 +244,7 @@ pub fn demo_keymap_codes(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "ecommerce_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -280,7 +280,7 @@ pub fn demo_keymap_hop(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "store_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["store_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: m1.id.clone().into(),
@@ -290,7 +290,7 @@ pub fn demo_keymap_hop(fixtures: &Path) -> Result<Workspace, String> {
                         from: "store_code".into(),
                         to: "region_id".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["region_id".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: m2.id.clone().into(),
@@ -340,8 +340,12 @@ pub fn demo_keymap_offer(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "offer_events".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec!["ext_offer_id".into(), "day".into()],
-                        output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {
+                        columns: vec!["ext_offer_id".into(), "day".into()],
+                        output_bindings: vec![dwh_pipeline::ApplyKeyMapOutputBinding {
+                            map_column: "offer_sk".into(),
+                            destination_column: "offer_sk".into(),
+                        }],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: entries.clone(),
@@ -412,7 +416,7 @@ pub fn demo_keymap_pg_crosswalk(_fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["sku_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -505,7 +509,7 @@ pub fn demo_keymap_pg_dual(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_covers".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["brand".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map_sales.id.clone().into(),
@@ -529,7 +533,7 @@ pub fn demo_keymap_pg_dual(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "ap_invoices".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["vendor_name".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map_spend.id.clone().into(),
@@ -581,7 +585,7 @@ pub fn demo_keymap_ref(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "ecommerce_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -626,7 +630,7 @@ pub fn demo_keymap_mixed(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["sku_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -680,7 +684,7 @@ pub fn demo_keymap_parquet(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["sku_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -720,7 +724,7 @@ pub fn demo_keymap_pg_seed(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "ecommerce_sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel_code".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),

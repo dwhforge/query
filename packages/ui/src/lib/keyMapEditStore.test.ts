@@ -37,10 +37,10 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [] });
-  const id = store.addRow({ fromParts: [""], to: "" });
-  store.updateDraft(id, { fromParts: ["A"], to: "B" });
+  const id = store.addRow({ from_parts: [""], output_values: [""] });
+  store.updateDraft(id, { from_parts: ["A"], output_values: ["B"] });
   assert(summarize(store).upserts[0] === "A→B", "insert upsert");
-  store.updateDraft(id, { fromParts: [""], to: "B" }); // clear From
+  store.updateDraft(id, { from_parts: [""], output_values: ["B"] }); // clear From
   assert(store.toDelta() === null, "invalid draft omitted from delta");
   store.deleteRow(id);
   assert(store.isEmpty(), "delete new row removes store entry");
@@ -50,8 +50,8 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
-  store.updateDraft(slot.id, { fromParts: [""], to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: [""], output_values: ["Y"] }, slot.loaded);
   store.deleteRow(slot.id, slot.loaded);
   const s = summarize(store);
   assert(s.upserts.length === 0, "no upsert");
@@ -66,8 +66,8 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { fromParts: ["B"], to: "X" }, slot.loaded);
-  store.updateDraft(slot.id, { fromParts: ["C"], to: "X" }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: ["B"], output_values: ["X"] }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: ["C"], output_values: ["X"] }, slot.loaded);
   const s = summarize(store);
   assert(s.deletes.join() === "A", "one delete of origin A");
   assert(s.upserts.join() === "C→X", "final insert C");
@@ -77,8 +77,8 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { fromParts: ["B"], to: "X" }, slot.loaded);
-  store.updateDraft(slot.id, { fromParts: ["A"], to: "X" }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: ["B"], output_values: ["X"] }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: ["A"], output_values: ["X"] }, slot.loaded);
   assert(store.isEmpty() || summarize(store).upserts.length === 0, "back to A pristine");
   // to still X and attrs same → pruned
   assert(store.isEmpty(), "fully pristine after A→B→A");
@@ -88,9 +88,9 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   assert(summarize(store).upserts[0] === "A→Y", "dirty Y");
-  store.updateDraft(slot.id, { to: "X" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["X"] }, slot.loaded);
   assert(store.isEmpty(), "reverted → no ops");
 }
 
@@ -98,9 +98,9 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
-  store.updateDraft(slot.id, { fromParts: [""], to: "Y" }, slot.loaded);
-  store.updateDraft(slot.id, { fromParts: ["B"], to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: [""], output_values: ["Y"] }, slot.loaded);
+  store.updateDraft(slot.id, { from_parts: ["B"], output_values: ["Y"] }, slot.loaded);
   const s = summarize(store);
   assert(s.deletes.join() === "A", "delete A");
   assert(s.upserts.join() === "B→Y", "insert B");
@@ -111,12 +111,12 @@ function summarize(store: KeyMapEditStore) {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [] });
   const page1 = store.adoptPage(
-    [{ from_parts: ["A"] }],
+    [{ from_parts: ["A"], output_values: [""] }],
     [],
   );
-  store.updateDraft(page1[0]!.id, { to: "Y" }, page1[0]!.loaded);
+  store.updateDraft(page1[0]!.id, { output_values: ["Y"] }, page1[0]!.loaded);
   const page2 = store.adoptPage(
-    [{ from_parts: ["Z"] }],
+    [{ from_parts: ["Z"], output_values: [""] }],
     page1,
   );
   const view = store.viewEntries(page2, []);
@@ -128,38 +128,38 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   const cap = store.captureSave()!;
   assert(cap.delta?.upserts[0]?.output_values?.[0] === "Y", "captured Y");
-  store.updateDraft(slot.id, { to: "Z" }, slot.loaded); // during save
+  store.updateDraft(slot.id, { output_values: ["Z"] }, slot.loaded); // during save
   store.confirmSave(cap.token);
   const s = summarize(store);
   assert(s.upserts.join() === "A→Z", "kept mid-save Z against new original Y");
   const b = store.get(slot.id);
-  assert(b?.original?.to === "Y", "original rebased to saved Y");
+  assert(b?.original?.output_values[0] === "Y", "original rebased to saved Y");
 }
 
 // --- revert to pre-save value during Save stays dirty against sent baseline ---
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store); // A→X
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   const cap = store.captureSave()!;
   assert(cap.delta?.upserts[0]?.output_values?.[0] === "Y", "sent Y");
-  store.updateDraft(slot.id, { to: "X" }, slot.loaded); // revert while in flight
+  store.updateDraft(slot.id, { output_values: ["X"] }, slot.loaded); // revert while in flight
   assert(!!store.get(slot.id), "pinned — not pruned against old X baseline");
   store.confirmSave(cap.token);
   const s = summarize(store);
   assert(s.upserts.join() === "A→X", "must send X after WH has Y");
-  assert(store.get(slot.id)?.original?.to === "Y", "baseline is sent Y");
+  assert(store.get(slot.id)?.original?.output_values[0] === "Y", "baseline is sent Y");
 }
 
 // --- unsent empty draft survives confirm of a sibling insert ---
 {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [] });
-  const filled = store.addRow({ fromParts: ["A"], to: "B" });
-  const empty = store.addRow({ fromParts: [""], to: "" });
+  const filled = store.addRow({ from_parts: ["A"], output_values: ["B"] });
+  const empty = store.addRow({ from_parts: [""], output_values: [""] });
   const cap = store.captureSave()!;
   assert(cap.sent.has(filled), "filled is sent");
   assert(!cap.sent.has(empty), "empty draft not sent");
@@ -174,7 +174,7 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   store.setSchema({ arity: 1, editable: [] });
-  const id = store.addRow({ fromParts: ["N"], to: "Y" });
+  const id = store.addRow({ from_parts: ["N"], output_values: ["Y"] });
   const cap = store.captureSave()!;
   assert(cap.delta?.upserts[0]?.from_parts?.[0] === "N", "insert N sent");
   store.deleteRow(id); // removes from store (was insert)
@@ -188,7 +188,7 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   const cap = store.captureSave()!;
   assert(store.isSaveInFlight(), "in flight after capture");
   store.abortSave(cap.token);
@@ -200,9 +200,9 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store); // A→X
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   const cap = store.captureSave()!;
-  store.updateDraft(slot.id, { to: "X" }, slot.loaded); // revert while pinned
+  store.updateDraft(slot.id, { output_values: ["X"] }, slot.loaded); // revert while pinned
   assert(!!store.get(slot.id), "pinned during flight");
   assert(store.dirtyCount() === 1, "still present while pinned");
   store.abortSave(cap.token);
@@ -215,9 +215,9 @@ function summarize(store: KeyMapEditStore) {
 {
   const store = new KeyMapEditStore();
   const slot = loadA(store);
-  store.updateDraft(slot.id, { to: "Y" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Y"] }, slot.loaded);
   const cap1 = store.captureSave()!;
-  store.updateDraft(slot.id, { to: "Z" }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["Z"] }, slot.loaded);
   assert(store.captureSave() === null, "second capture rejected");
   assert(store.isSaveInFlight(), "still first capture");
   // Wrong token must not confirm
@@ -227,7 +227,7 @@ function summarize(store: KeyMapEditStore) {
   store.confirmSave(cap1.token);
   assert(!store.isSaveInFlight(), "confirmed");
   assert(summarize(store).upserts.join() === "A→Z", "Z kept vs sent Y");
-  assert(store.get(slot.id)?.original?.to === "Y", "baseline = sent Y");
+  assert(store.get(slot.id)?.original?.output_values[0] === "Y", "baseline = sent Y");
 }
 
 // --- fuzzy batch 100K: timing ---
@@ -236,14 +236,14 @@ function summarize(store: KeyMapEditStore) {
   store.setSchema({ arity: 1, editable: [] });
   const page = store.adoptPage(
     Array.from({ length: 200 }, (_, i) => ({
-      from: `p${i}`,
       from_parts: [`p${i}`],
+      output_values: [""],
     })),
     [],
   );
   const proposals = Array.from({ length: 100_000 }, (_, i) => ({
-    fromParts: [`k${i}`],
-    to: `t${i}`,
+    from_parts: [`k${i}`],
+    output_values: [`t${i}`],
   }));
   const t0 = performance.now();
   const { newIds } = store.applyProposals(proposals, page);
@@ -267,13 +267,13 @@ function summarize(store: KeyMapEditStore) {
     [],
   );
   const slot = page[0]!;
-  store.updateDraft(slot.id, { outputs: ["1", "3"] }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["1", "3"] }, slot.loaded);
   const d = store.toDelta()!;
   assert(d.upserts[0]!.output_values?.join() === "1,3", "upsert outputs");
   assert(d.baselines![0]!.outputs?.b === "2", "baseline outputs by name");
-  store.updateDraft(slot.id, { outputs: ["1", ""] }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["1", ""] }, slot.loaded);
   assert(store.toDelta() === null, "empty output not sendable");
-  store.updateDraft(slot.id, { outputs: ["1", "2"] }, slot.loaded);
+  store.updateDraft(slot.id, { output_values: ["1", "2"] }, slot.loaded);
   assert(store.isEmpty(), "revert prunes");
 }
 
@@ -318,10 +318,26 @@ function summarize(store: KeyMapEditStore) {
   );
 
   // Missing valid_from → not sendable.
-  const id = store.addRow({ fromParts: ["B"], to: "Y" });
+  const id = store.addRow({ from_parts: ["B"], output_values: ["Y"] });
   store.updateDraft(id, { attrs: { valid_from: "" } });
   const d3 = store.toDelta()!;
   assert(!d3.upserts.some((e) => e.from_parts?.[0] === "B"), "SCD insert without valid_from not sent");
 }
 
 console.log("keyMapEditStore.test.ts: ok");
+
+// Clean page reload updates the baseline, dirty reload preserves it, successful DELETE clears identity.
+{
+  const store = new KeyMapEditStore();
+  const first = loadA(store);
+  const [fresh] = store.adoptPage([{ from_parts: ["A"], output_values: ["remote"], attrs: { note: "n2" } }], [first]);
+  assert(fresh.id === first.id && fresh.loaded.output_values[0] === "remote", "clean reload updates origin");
+  store.updateDraft(fresh.id, { output_values: ["local"] }, fresh.loaded);
+  const [again] = store.adoptPage([{ from_parts: ["A"], output_values: ["changed again"] }], [fresh]);
+  assert(again.loaded.output_values[0] === "remote", "dirty origin remains frozen");
+  store.deleteRow(again.id, again.loaded);
+  const cap = store.captureSave()!;
+  assert(cap.sent.has(again.id) && cap.delta?.deleted?.length === 1, "capture uses actual delete delta");
+  store.confirmSave(cap.token);
+  assert(store.isEmpty() && store.rowIdByOriginFrom(["A"]) === undefined, "confirmed delete removes origin identity");
+}

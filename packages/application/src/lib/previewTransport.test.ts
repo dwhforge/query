@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  HeavyPreviewCache,
-  heavyPreviewCacheKey,
   isHeavyPreviewFocus,
   keyMapIdsNeededForFocus,
   previewTransportEntryCount,
@@ -180,16 +178,5 @@ assert.ok(
 const sqlSlim = workspaceForPreviewTransport(wsSql);
 assert.equal(sqlSlim.key_maps!.find((m) => m.id === "seed_map")!.entries.length, 3);
 assert.equal(sqlSlim.key_maps!.find((m) => m.id === "unused_map")!.entries.length, 0);
-
-const k1 = heavyPreviewCacheKey(wsMapped, "mapped", "sample");
-const k2 = heavyPreviewCacheKey(wsMapped, "mapped", "sample");
-assert.equal(k1, k2);
-const kFull = heavyPreviewCacheKey(wsMapped, "mapped", "full");
-assert.notEqual(k1, kFull);
-
-const cache = new HeavyPreviewCache();
-const fake = { columns: ["c"], rows: [["1"]] };
-cache.set(k1, fake as never);
-assert.equal(cache.get(k1), fake as never);
 
 console.log("previewTransport.test.ts: ok");

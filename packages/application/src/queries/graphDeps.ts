@@ -1,5 +1,7 @@
 /** Graph dependency helpers shared by Query Editing (ADR-0036). */
-import { targetKey, type KeyMapDef, type QueryDef, type TransformationStep } from "../models/pipeline";
+import { targetKey, type KeyMapDef, type QueryDef, type TransformationStep, type Workspace } from "../models/pipeline";
+
+import { keyMapDefinitionFingerprint } from "../mappings/keyMap";
 
 export function extractQueryPlaceholders(rawSql: string): string[] {
   const out: string[] = [];
@@ -36,4 +38,64 @@ export function stepUpstreamQueryIds(step: TransformationStep, keyMaps?: KeyMapD
 
 export function directUpstreamQueryIds(query: QueryDef, keyMaps?: KeyMapDef[] | null): string[] {
   return [...new Set(query.steps.flatMap(step => stepUpstreamQueryIds(step, keyMaps)).filter(Boolean))];
+}
+
+/**
+ * Fingerprints for `rootQueryId` and its transitive known upstreams,
+ * plus definitions of KeyMaps Applied along that walk (ADR-0038).
+ * Missing upstream ids → refuse (conservative outside supported graph).
+ */
+export function basisQueryFingerprints(
+  workspace: Workspace,
+  rootQueryId: string,
+):
+  | { ok: true; defs: Record<string, string>; maps: Record<string, string> }
+  | { ok: false; error: string } {
+  const byId = new Map(workspace.queries.map((q) => [q.id, q]));
+  if (!byId.has(rootQueryId)) {
+    return { ok: false, error: `Query “${rootQueryId}” is missing.` };
+  }
+  const keyMaps = workspace.key_maps ?? [];
+  const defs: Record<string, string> = {};
+  const maps: Record<string, string> = {};
+  const stack = [rootQueryId];
+  const seen = new Set<string>();
+  const seenMaps = new Set<string>();
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const q = byId.get(id);
+    if (!q) {
+      return {
+        ok: false,
+        error: `Upstream query “${id}” is missing — cannot confirm schema basis.`,
+      };
+    }
+    if (String(id).startsWith("xref:")) {
+      return {
+        ok: false,
+        error: `External upstream “${id}” is outside the supported create graph.`,
+      };
+    }
+    defs[id] = JSON.stringify(q.steps);
+    for (const s of q.steps) {
+      if (s.type !== "ApplyKeyMap") continue;
+      const mid = targetKey(s.payload.map_id);
+      if (!mid || seenMaps.has(mid)) continue;
+      const km = keyMaps.find((m) => m.id === mid);
+      if (!km) {
+        return {
+          ok: false,
+          error: `Applied Mapping “${mid}” is missing — cannot confirm basis.`,
+        };
+      }
+      seenMaps.add(mid);
+      maps[mid] = keyMapDefinitionFingerprint(km);
+    }
+    for (const up of directUpstreamQueryIds(q, keyMaps)) {
+      stack.push(up);
+    }
+  }
+  return { ok: true, defs, maps };
 }

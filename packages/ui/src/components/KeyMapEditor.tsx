@@ -49,7 +49,7 @@ import {
   type EditorKeyMapEntry,
   type PageSlot,
   type RowId,
-} from "../lib/keyMapDirty";
+} from "../lib/keyMapEditStore";
 import {
   KeyMapBindWizard,
   applyKeyMapBind,
@@ -726,8 +726,8 @@ export function KeyMapEditor({
       storeRef.current.updateDraft(
         rowId,
         {
-          fromParts: fromPartsEff(merged),
-          outputs: padOutputs(outputValuesEff(merged)),
+          from_parts: fromPartsEff(merged),
+          output_values: padOutputs(outputValuesEff(merged)),
           attrs: merged.attrs ?? {},
         },
         slot?.loaded ?? null,
@@ -778,8 +778,8 @@ export function KeyMapEditor({
           : Array.from({ length: arity }, () => "");
     if (isSource) {
       const id = storeRef.current.addRow({
-        fromParts: parts,
-        outputs: padOutputs([to]),
+        from_parts: parts,
+        output_values: padOutputs([to]),
         attrs: Object.fromEntries(editableCols.map((c) => [c, ""])),
       });
       newIdsRef.current = [...newIdsRef.current, id];
@@ -832,7 +832,7 @@ export function KeyMapEditor({
     const proposals = fromTuples
       .map((parts) => parts.map((p) => p.trim()))
       .filter((parts) => parts.every(Boolean) && !have.has(tupleKey(parts)))
-      .map((parts) => ({ fromParts: parts, to: "" }));
+      .map((parts) => ({ from_parts: parts, output_values: [""] }));
     if (!proposals.length) return;
     if (isSource) {
       const { newIds } = storeRef.current.applyProposals(
@@ -853,7 +853,7 @@ export function KeyMapEditor({
       return;
     }
     const extra = proposals.map((p) => ({
-      from_parts: p.fromParts,
+      from_parts: p.from_parts,
       output_values: padOutputs([]),
     }));
     setEntries([...map.entries, ...extra]);
@@ -870,7 +870,7 @@ export function KeyMapEditor({
         const parts = fromPartsEff(e);
         const key = tupleKey(parts);
         const pageHit = pageRef.current.find(
-          (s) => tupleKey(s.loaded.fromParts) === key,
+          (s) => tupleKey(s.loaded.from_parts) === key,
         );
         const existingId =
           pageHit?.id ??
@@ -885,16 +885,16 @@ export function KeyMapEditor({
           storeRef.current.updateDraft(
             existingId,
             {
-              fromParts: parts,
-              outputs: padOutputs(outputValuesEff(e)),
+              from_parts: parts,
+              output_values: padOutputs(outputValuesEff(e)),
               attrs: e.attrs ?? {},
             },
             pageHit?.loaded ?? null,
           );
         } else {
           const id = storeRef.current.addRow({
-            fromParts: parts,
-            outputs: padOutputs(outputValuesEff(e)),
+            from_parts: parts,
+            output_values: padOutputs(outputValuesEff(e)),
             attrs: e.attrs ?? {},
           });
           newIdsRef.current.push(id);
@@ -2036,14 +2036,14 @@ export function KeyMapEditor({
               const proposals = suggestions
                 .filter((s) => !s.ambiguous)
                 .map((s) => ({
-                  fromParts: s.from_parts?.length
+                  from_parts: s.from_parts?.length
                     ? s.from_parts
                     : s.from_key.trim()
                       ? [s.from_key]
                       : [],
-                  to: s.to_key,
+                  output_values: [s.to_key],
                 }))
-                .filter((p) => p.fromParts.every(Boolean) && p.to.trim());
+                .filter((p) => p.from_parts.every(Boolean) && p.output_values[0]?.trim());
               const { newIds } = storeRef.current.applyProposals(
                 proposals,
                 pageRef.current,

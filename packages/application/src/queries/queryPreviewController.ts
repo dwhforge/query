@@ -3,7 +3,7 @@ import { projectRefContext } from "../rpc/hostOperations";
 import { isHostCancelled } from "../rpc/hostRpc";
 import { createRequestGen, nextRequestGen, isCurrentRequest } from "../lib/requestGen";
 import {
-  HeavyPreviewCache, heavyPreviewCacheKey, isHeavyPreviewFocus,
+  isHeavyPreviewFocus,
   workspaceForPreviewTransport, PREVIEW_SAMPLE_LIMIT, type HeavyPreviewMode,
 } from "../lib/previewTransport";
 import type { PreviewPhase } from "../preview/previewState";
@@ -43,8 +43,10 @@ const idle = (): QueryPreviewState => ({ input: null, result: null, phase: "idle
 /** Query Data only, not a scheduler for diagnostics/Matching or a second host lane. */
 export class QueryPreviewController {
   private generation = createRequestGen();
-  private cache = new HeavyPreviewCache();
-  private cacheOwner: Project | null = null;
+  // The current immutable execution scope owns at most two results (sample/full).
+  // A reconstructed scope may miss the cache; it must never reuse another scope's data.
+  private cache: Partial<Record<HeavyPreviewMode, PreviewResult>> = {};
+  private cacheOwner: QueryPreviewInput | null = null;
   private timer: unknown = null;
   private state = idle();
   private listeners = new Set<() => void>();
@@ -71,21 +73,22 @@ export class QueryPreviewController {
   private isCurrent(input: QueryPreviewInput, request: number) {
     return isCurrentRequest(this.generation, request) && this.ports.current() === input;
   }
-  private cacheProjectFile: string | null | undefined = undefined;
-  private validateCache(project: Project, projectFile?: string | null) {
-    const old = this.cacheOwner;
-    if (!old || old.workspace !== project.workspace || old.connections !== project.connections ||
-      old.sources !== project.sources || this.cacheProjectFile !== projectFile || old.project_uid !== project.project_uid ||
-      old.references !== project.references || old.connection_bindings !== project.connection_bindings ||
-      old.execution_engine !== project.execution_engine || old.target_dialect !== project.target_dialect) this.cache.clear();
-    this.cacheOwner = project;
-    this.cacheProjectFile = projectFile;
+  private validateCache(input: QueryPreviewInput) {
+    const previous = this.cacheOwner;
+    const old = previous?.project;
+    const project = input.project;
+    if (!old || previous?.workspace !== input.workspace || previous.projectFile !== input.projectFile ||
+      old.workspace !== project.workspace || old.connections !== project.connections || old.sources !== project.sources ||
+      old.project_uid !== project.project_uid || old.references !== project.references ||
+      old.connection_bindings !== project.connection_bindings || old.execution_engine !== project.execution_engine ||
+      old.target_dialect !== project.target_dialect) this.cache = {};
+    this.cacheOwner = input;
   }
   /** Actual input/availability changes schedule; QueryContext revisions do not. */
   autoPreview = () => {
     this.invalidate();
     const input = this.ports.current();
-    this.validateCache(input.project, input.projectFile);
+    this.validateCache(input);
     this.publish({ ...idle(), input, phase: input.workspace ? "queued" : "idle" });
     if (!input.enabled || !input.workspace) return;
     this.timer = this.timers.set(() => {
@@ -98,13 +101,13 @@ export class QueryPreviewController {
     const input = this.ports.current();
     const ws = input.workspace;
     if (!ws) return;
-    this.validateCache(input.project, input.projectFile);
+    this.validateCache(input);
     const request = nextRequestGen(this.generation);
     const base = { input, result: null, phase: "running" as const, mode, loading: true };
     this.publish(base);
     const focus = ws.focus_query_id;
-    const key = focus && isHeavyPreviewFocus(ws, focus) ? heavyPreviewCacheKey(ws, focus, mode) : null;
-    const cached = key ? this.cache.get(key) : null;
+    const heavy = isHeavyPreviewFocus(ws, focus);
+    const cached = heavy ? this.cache[mode] : undefined;
     if (cached) {
       this.publish({ ...base, result: cached, phase: "ready", loading: false });
       this.ports.clientError(null);
@@ -116,7 +119,7 @@ export class QueryPreviewController {
         projectRefContext(input.project, input.projectFile),
         mode === "full" ? { fullPreview: true } : { rowLimit: PREVIEW_SAMPLE_LIMIT });
       if (!this.isCurrent(input, request)) return;
-      if (key) this.cache.set(key, result);
+      if (heavy) this.cache[mode] = result;
       this.publish({ ...base, result, phase: "ready", loading: false });
       this.ports.clientError(null);
     } catch (error) {
@@ -138,7 +141,7 @@ export class QueryPreviewController {
     }
   };
   refresh = () => {
-    this.cache.clear();
+    this.cache = {};
     return this.run(this.state.mode);
   };
   /** Analysis takes the lane; its owner separately invokes existing host cancel. */
@@ -157,9 +160,8 @@ export class QueryPreviewController {
   /** One replacement-only reset; no document, Mapping or Matching mutation. */
   reset = () => {
     this.invalidate();
-    this.cache.clear();
+    this.cache = {};
     this.cacheOwner = null;
-    this.cacheProjectFile = undefined;
     this.publish(idle());
   };
 }

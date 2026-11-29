@@ -1,13 +1,15 @@
 /**
  * KeyMap editing application use-cases (ADR-0020/0022 / ADR-0032).
  */
-import type { KeyMapDirtyDelta, KeyMapRowId } from "../dirtyDelta";
+import { dirtyDeltaHasChanges, keyMapRowIdentityKey, validFromIdentity, type KeyMapDirtyDelta } from "../dirtyDelta";
+export { dirtyDeltaHasChanges };
 import type { KeyMapSaveResult } from "../../matching/hostTypes";
 import {
   applyKeyMapToWorkspace,
   fromColumnsEff,
   fromPartsEff,
   mergeLensOutputCells,
+  keyMapEntrySnapshotKey,
   outputColumnsEff,
   outputValuesEff,
   syncApplyKeyMapEntries,
@@ -18,7 +20,6 @@ import {
 import type {
   KeyMapDef,
   KeyMapEntry,
-  KeyMapStorage,
   Project,
   TransformationStep,
   Workspace,
@@ -47,64 +48,12 @@ export function keyMapEntryIdentity(
   entry: KeyMapEntry,
   map: KeyMapIdentityMeta,
 ): string {
-  const parts = tupleKey(fromPartsEff(entry));
-  if (map.time_mode === "range_scd") {
-    const vf = map.valid_from_column?.trim() || "valid_from";
-    const from = (entry.attrs?.[vf] ?? "").trim();
-    return `${parts}\0${from}`;
-  }
-  return parts;
-}
-
-function storageBindingKey(storage: KeyMapStorage | undefined): string {
-  if (!storage || storage.kind === "seed") return "seed";
-  if (storage.kind === "ref") return `ref:${storage.model}`;
-  if (storage.kind === "query") return `query:${storage.query_id}`;
-  return `source:${storage.connection_id ?? ""}:${storage.source}:${storage.table}`;
+  return keyMapRowIdentityKey({ fromParts: entry.from_parts, ...validFromIdentity(entry, map) });
 }
 
 /** True when warehouse / seed binding changed — drop concurrency tokens. */
-export function isKeyMapBindingChanged(
-  prev: KeyMapDef,
-  incoming: KeyMapDef,
-): boolean {
-  return (
-    storageBindingKey(prev.storage) !== storageBindingKey(incoming.storage)
-  );
-}
-
-/** Identity string for a wire `KeyMapRowId` (same shape as [`keyMapEntryIdentity`]). */
-function rowIdIdentity(
-  id: KeyMapRowId,
-  map: KeyMapIdentityMeta,
-): string {
-  const parts = tupleKey(id.fromParts);
-  return map.time_mode === "range_scd" ? `${parts}\0${(id.validFrom ?? "").trim()}` : parts;
-}
-
-function dirtyTouchesEntry(
-  delta: KeyMapDirtyDelta | null | undefined,
-  entry: KeyMapEntry,
-  meta: KeyMapIdentityMeta,
-): boolean {
-  if (!delta) return false;
-  const id = keyMapEntryIdentity(entry, meta);
-  if (
-    delta.upserts.some((u) => keyMapEntryIdentity(u, meta) === id)
-  ) {
-    return true;
-  }
-  return dirtyDeletesEntry(delta, entry, meta);
-}
-
-function dirtyDeletesEntry(
-  delta: KeyMapDirtyDelta | null | undefined,
-  entry: KeyMapEntry,
-  meta: KeyMapIdentityMeta,
-): boolean {
-  if (!delta) return false;
-  const id = keyMapEntryIdentity(entry, meta);
-  return (delta.deleted ?? []).some((d) => rowIdIdentity(d, meta) === id);
+export function isKeyMapBindingChanged(prev: KeyMapDef, incoming: KeyMapDef): boolean {
+  return keyMapBindingFingerprint(prev) !== keyMapBindingFingerprint(incoming);
 }
 
 /** True when a warehouse Save is awaiting response for this tab. */
@@ -269,25 +218,11 @@ export { mergeLensOutputCells, outputColumnsEff, outputValuesEff };
 export type { LensOutputCell };
 
 function outputsKey(e: KeyMapEntry): string {
-  return JSON.stringify(outputValuesEff(e).map((v) => v.trim()));
+  return JSON.stringify(outputValuesEff(e));
 }
 
 function hasAnyOutput(e: KeyMapEntry): boolean {
   return outputValuesEff(e).some((v) => v.trim());
-}
-
-function entrySnapshotsEqual(a: KeyMapEntry, b: KeyMapEntry): boolean {
-  if (outputsKey(a) !== outputsKey(b)) return false;
-  const ap = fromPartsEff(a).map((p) => p.trim());
-  const bp = fromPartsEff(b).map((p) => p.trim());
-  if (tupleKey(ap) !== tupleKey(bp)) return false;
-  const aa = a.attrs ?? {};
-  const ba = b.attrs ?? {};
-  const keys = new Set([...Object.keys(aa), ...Object.keys(ba)]);
-  for (const k of keys) {
-    if ((aa[k] ?? "").trim() !== (ba[k] ?? "").trim()) return false;
-  }
-  return true;
 }
 
 function isSeedOrRefStorage(map: KeyMapDef): boolean {
@@ -297,23 +232,9 @@ function isSeedOrRefStorage(map: KeyMapDef): boolean {
 
 /** Stable fingerprint of map rows — used to settle seed/ref Save without wiping newer edits. */
 export function keyMapEntriesFingerprint(map: KeyMapDef): string {
-  const meta: KeyMapIdentityMeta = {
-    time_mode: map.time_mode,
-    valid_from_column: map.valid_from_column,
-    valid_to_column: map.valid_to_column,
-  };
-  const rows = map.entries
-    .map((e) => {
-      const id = keyMapEntryIdentity(e, meta);
-      const attrs = e.attrs ?? {};
-      const attrKeys = Object.keys(attrs).sort();
-      const attrPart = attrKeys
-        .map((k) => `${k}=${(attrs[k] ?? "").trim()}`)
-        .join("&");
-      return `${id}\t${outputsKey(e)}\t${attrPart}`;
-    })
-    .sort();
-  return rows.join("\n");
+  // Exact row values matter for late Save acknowledgements, including whitespace.
+  // JSON framing avoids collisions between attributes containing delimiters.
+  return JSON.stringify(map.entries.map(keyMapEntrySnapshotKey).sort());
 }
 
 /**
@@ -349,20 +270,7 @@ export function mergeKeyMapTabSession(
   if (isKeyMapBindingChanged(prev.map, normalized)) {
     // Never union previous binding rows into the new relation.
     const rebound = applyKeyMapTabMapChange(prev, normalized);
-    const base = rebound.ok
-      ? rebound.session
-      : {
-          // Busy save: keep prior session; caller should surface refusal.
-          ...prev,
-        };
-    const next: KeyMapTabSession = { ...base };
-    if (opts && "pickTo" in opts) next.pickTo = opts.pickTo;
-    if (opts && "suggestedFrom" in opts) next.suggestedFrom = opts.suggestedFrom;
-    if (opts && "suggestedFromParts" in opts) {
-      next.suggestedFromParts = opts.suggestedFromParts;
-    }
-    if (opts && "joinCtx" in opts) next.joinCtx = opts.joinCtx;
-    return next;
+    return { ...(rebound.ok ? rebound.session : prev), ...opts };
   }
 
   const meta: KeyMapIdentityMeta = {
@@ -374,19 +282,21 @@ export function mergeKeyMapTabSession(
   const byId = new Map(
     prev.map.entries.map((e) => [keyMapEntryIdentity(e, meta), e] as const),
   );
-  // Protect divergent rows when the tab has unsaved edits. Source maps usually
-  // have dirtyDelta; seed/ref may only flip localDraft (no warehouse wire).
-  const protectLocalDrafts =
-    dirtyDeltaHasChanges(prev.dirtyDelta) || Boolean(prev.localDraft);
+  // Index the delta once, rather than scanning every dirty row for every incoming row.
+  const deleted = new Set((prev.dirtyDelta?.deleted ?? []).map(id => keyMapRowIdentityKey({
+    fromParts: id.fromParts,
+    ...(meta.time_mode === "range_scd" ? { validFrom: id.validFrom } : {}),
+  })));
+  const edited = new Set((prev.dirtyDelta?.upserts ?? []).map(e => keyMapEntryIdentity(e, meta)));
+  const protectLocalDrafts = dirtyDeltaHasChanges(prev.dirtyDelta) || Boolean(prev.localDraft);
+  // Apply deletions even if the incoming page no longer contains the row.
+  for (const id of deleted) byId.delete(id);
 
   for (const e of normalized.entries) {
     const id = keyMapEntryIdentity(e, meta);
-    if (!id || id === "[]" || id.startsWith("[]\0")) continue;
+    if (!e.from_parts.length) continue;
     // Deleted drafts must not be resurrected by a SoT/suggest refresh.
-    if (dirtyDeletesEntry(prev.dirtyDelta, e, meta)) {
-      byId.delete(id);
-      continue;
-    }
+    if (deleted.has(id)) continue;
     const cur = byId.get(id);
     if (!cur) {
       // Seed/ref local draft has no reliable add-vs-delete baseline when
@@ -399,10 +309,10 @@ export function mergeKeyMapTabSession(
       continue;
     }
     // Local dirty draft wins over SoT/suggest refresh for this identity.
-    if (dirtyTouchesEntry(prev.dirtyDelta, cur, meta)) {
+    if (edited.has(id)) {
       continue;
     }
-    if (protectLocalDrafts && !entrySnapshotsEqual(cur, e)) {
+    if (protectLocalDrafts && keyMapEntrySnapshotKey(cur) !== keyMapEntrySnapshotKey(e)) {
       continue;
     }
     const toIn = hasAnyOutput(e) ? outputsKey(e) : "";
@@ -423,34 +333,23 @@ export function mergeKeyMapTabSession(
           : {}),
         attrs: { ...(cur.attrs ?? {}), ...e.attrs },
       });
-    } else if (toIn && !toCur) {
-      byId.set(id, {
-        ...cur,
-        output_values: outputValuesEff(e),
-      });
     }
   }
 
-  const next: KeyMapTabSession = {
+  return {
     ...prev,
-    map: {
-      ...normalized,
-      entries: [...byId.values()],
-      storage: normalized.storage ?? prev.map.storage,
-    },
+    ...opts,
+    map: { ...normalized, entries: [...byId.values()], storage: normalized.storage ?? prev.map.storage },
   };
-  if (opts && "pickTo" in opts) next.pickTo = opts.pickTo;
-  if (opts && "suggestedFrom" in opts) next.suggestedFrom = opts.suggestedFrom;
-  if (opts && "suggestedFromParts" in opts) {
-    next.suggestedFromParts = opts.suggestedFromParts;
-  }
-  if (opts && "joinCtx" in opts) next.joinCtx = opts.joinCtx;
-  return next;
 }
 
 /** Binding fingerprint for late Save-ack isolation. */
 export function keyMapBindingFingerprint(map: KeyMapDef): string {
-  return storageBindingKey(map.storage);
+  const storage = map.storage;
+  if (!storage || storage.kind === "seed") return "seed";
+  if (storage.kind === "ref") return JSON.stringify(["ref", storage.model]);
+  if (storage.kind === "query") return JSON.stringify(["query", storage.query_id]);
+  return JSON.stringify(["source", storage.connection_id ?? "", storage.source, storage.table, storage.db_schema ?? ""]);
 }
 
 /**
@@ -471,16 +370,6 @@ export function upsertKeyMapIntoProject(
     ...project,
     workspace: { ...project.workspace, key_maps, queries },
   };
-}
-
-export function dirtyDeltaHasChanges(
-  delta: KeyMapDirtyDelta | null | undefined,
-): boolean {
-  if (!delta) return false;
-  return (
-    delta.upserts.length > 0 ||
-    (delta.deleted?.length ?? 0) > 0
-  );
 }
 
 export function isSyncConflictMessage(msg: string): boolean {

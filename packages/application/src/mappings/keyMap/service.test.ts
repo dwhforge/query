@@ -934,3 +934,14 @@ assert(seedSaveResult({ exportPath: "/x" }).external === "synced", "synced");
 }
 
 console.log("keyMap/service.test.ts: ok");
+
+// Save tokens must distinguish exact values and unambiguous attribute framing.
+{
+  const base: KeyMapDef = { id: "exact", name: "exact", storage: { kind: "seed" }, from_columns: ["k"], output_columns: ["v"], entries: [{ from_parts: ["A"], output_values: ["X"], attrs: { note: "a&b=c" } }] };
+  const edited = { ...base, entries: [{ ...base.entries[0], output_values: [" X "] }] };
+  assert(keyMapEntriesFingerprint(base) !== keyMapEntriesFingerprint(edited), "whitespace edit must survive late Save acknowledgement");
+  assert(keyMapEntriesFingerprint(base) !== keyMapEntriesFingerprint({ ...base, entries: [{ ...base.entries[0], attrs: { note: "a", b: "c" } }] }), "attribute delimiters do not alias");
+  const source: KeyMapDef = { ...base, storage: { kind: "source", source: "catalog", table: "rows", db_schema: "old" } };
+  const result = mergeKeyMapTabSession({ map: source, contentHash: "old-hash" }, { ...source, storage: { ...source.storage, db_schema: "new" } as KeyMapDef["storage"], entries: [] });
+  assert(result.contentHash === undefined && result.map.entries.length === 0, "schema rebind discards old warehouse state");
+}

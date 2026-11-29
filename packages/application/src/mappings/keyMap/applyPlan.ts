@@ -6,14 +6,13 @@ import {
   applyKeymapOutputBindings,
   applyReviewBindingsForSide,
   fromColumnsEff,
-  fromPartsEff,
   outputColumnsEff,
-  outputValuesEff,
+  keyMapDefinitionFingerprint,
   type ApplyKeyMapOutputBinding,
   type ApplySide,
 } from "../keyMap";
 import type { KeyMapDef, Workspace } from "../../models/pipeline";
-import { basisQueryFingerprints } from "../mappingCreate/service";
+import { basisQueryFingerprints } from "../../queries/graphDeps";
 import type { KeyMapApplyIntent, KeyMapJoinCtx } from "./types";
 
 /** Confirmed review / Lens choice — no App-side defaults after this. */
@@ -54,67 +53,20 @@ export function keyMapRevisionFingerprint(
   map: KeyMapDef,
   workspace?: Workspace | null,
 ): string {
-  const from = fromColumnsEff(map);
-  const outs = outputColumnsEff(map);
-  const schema = JSON.stringify({
-    from_columns: from,
-    output_columns: outs,
-    editable_columns: map.editable_columns ?? [],
-    time_mode: map.time_mode ?? "none",
-    valid_from_column: map.valid_from_column ?? null,
-    valid_to_column: map.valid_to_column ?? null,
-    storage: map.storage ?? { kind: "seed" },
-  });
+  const definition = keyMapDefinitionFingerprint(map);
   const kind = map.storage?.kind ?? "seed";
-  if (kind === "query") {
-    const qid =
-      map.storage && map.storage.kind === "query"
-        ? map.storage.query_id.trim()
-        : "";
-    const q = workspace?.queries.find((x) => x.id === qid);
-    let basisPart: string;
-    if (!workspace || !qid) {
-      basisPart = `missing:${qid || "?"}`;
-    } else {
-      const basis = basisQueryFingerprints(workspace, qid);
-      if (!basis.ok) {
-        basisPart = `err:${basis.error}`;
-      } else {
-        const qPart = Object.keys(basis.defs)
-          .sort()
-          .map((id) => `q:${id}=${basis.defs[id]}`);
-        const mPart = Object.keys(basis.maps)
-          .sort()
-          .map((id) => `m:${id}=${basis.maps[id]}`);
-        basisPart = [...qPart, ...mPart].join("|");
-      }
-    }
-    const qFinger = JSON.stringify({
-      root: qid,
-      basis: basisPart,
-      execution: q?.execution ?? "local",
-    });
-    return `apply:${map.id}:query:${hashStr(qFinger + "|" + schema)}`;
+  if (map.storage?.kind !== "query") {
+    return `apply:${map.id}:${kind}:${hashStr(definition)}`;
   }
-  if (kind === "source" || kind === "ref") {
-    // Binding/definition only — local entry cache is not external SoT.
-    return `apply:${map.id}:${kind}:${hashStr(schema)}`;
-  }
-  // Structured JSON — preserves significant whitespace in From/outputs.
-  const rows = [...(map.entries ?? [])]
-    .map((e) =>
-      JSON.stringify({
-        from_parts: fromPartsEff(e),
-        output_values: outputValuesEff(e),
-        attrs: Object.fromEntries(
-          Object.entries(e.attrs ?? {}).sort(([a], [b]) =>
-            a.localeCompare(b),
-          ),
-        ),
-      }),
-    )
-    .sort();
-  return `apply:${map.id}:seed:${hashStr(JSON.stringify(rows) + "|" + schema)}`;
+  const qid = map.storage.query_id.trim();
+  const q = workspace?.queries.find(x => x.id === qid);
+  const basis = workspace && qid ? basisQueryFingerprints(workspace, qid) : null;
+  // Stable ordering; structured framing avoids delimiter collisions in SQL/ids.
+  const ordered = (values: Record<string, string>) => Object.entries(values).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return `apply:${map.id}:query:${hashStr(JSON.stringify([
+    definition, qid, q?.execution ?? "local",
+    basis?.ok ? [ordered(basis.defs), ordered(basis.maps)] : basis?.error ?? null,
+  ]))}`;
 }
 
 function hashStr(s: string): string {

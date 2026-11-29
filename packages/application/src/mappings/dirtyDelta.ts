@@ -5,7 +5,7 @@
  * Row identity is Rust `KeyMapRowId` (`fromParts` + optional `validFrom` for range SCD);
  * `deleted` and baselines carry it flat. Rust (`validate_mapping_delta`) is authoritative.
  */
-import type { KeyMapDef, KeyMapEntry } from "@dwhforge/contracts";
+import type { KeyMapDef, KeyMapEntry, KeyMapDirtyDelta, KeyMapRowId } from "@dwhforge/contracts";
 
 export type {
   KeyMapDirtyBaseline,
@@ -27,4 +27,13 @@ export function validFromIdentity(
   const col = map.valid_from_column?.trim() || "valid_from";
   const vf = (entry.attrs?.[col] ?? "").trim();
   return vf ? { validFrom: vf } : {};
+}
+
+/** Local editor index only; the generated row-id fields are sent to Rust for validation. */
+export function keyMapRowIdentityKey(id: KeyMapRowId): string {
+  return JSON.stringify([id.fromParts.map(p => p.trim()), id.validFrom?.trim() || null]);
+}
+
+export function dirtyDeltaHasChanges(delta: KeyMapDirtyDelta | null | undefined): boolean {
+  return Boolean(delta && (delta.upserts.length || delta.deleted?.length));
 }

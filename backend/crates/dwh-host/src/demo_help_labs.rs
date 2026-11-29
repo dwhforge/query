@@ -112,7 +112,7 @@ pub fn demo_recon_ship_sales(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "sales".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["commercial_sku".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -285,8 +285,12 @@ pub fn demo_name_region_match(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "pos_invoices".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec!["vendor_label".into(), "region".into()],
-                        output_bindings: vec![],
+                    TransformationStep::ApplyKeyMap {
+                        columns: vec!["vendor_label".into(), "region".into()],
+                        output_bindings: vec![dwh_pipeline::ApplyKeyMapOutputBinding {
+                            map_column: "vendor_id".into(),
+                            destination_column: "vendor_id".into(),
+                        }],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
                         entries: entries.clone(),
@@ -388,7 +392,7 @@ pub fn demo_name_id_match(fixtures: &Path) -> Result<Workspace, String> {
                     TransformationStep::FromQuery {
                         query_id: "crm_products".into(),
                     },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["crm_id".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -457,6 +461,16 @@ mod tests {
         assert!(map.entries[0].attrs.contains_key("from_name"));
         assert!(ws.query("crm_mapped").is_some());
         assert!(ws.query("dirty_by_id").is_some());
+        let mapped = ws.query("crm_mapped").unwrap();
+        let apply = mapped
+            .steps
+            .iter()
+            .find_map(|s| match s {
+                TransformationStep::ApplyKeyMap { columns, .. } => Some(columns.as_slice()),
+                _ => None,
+            })
+            .expect("crm_mapped ApplyKeyMap");
+        assert_eq!(apply, &["crm_id".to_string()], "format v6 requires non-empty ApplyKeyMap columns");
     }
 
     #[test]

@@ -1,9 +1,8 @@
-import { directUpstreamQueryIds } from "../../queries/graphDeps";
+import { basisQueryFingerprints, directUpstreamQueryIds } from "../../queries/graphDeps";
 import {
   allocateMapRelationColumns,
   applyMappingCreateOntoProject,
   assertLiveSchemaMatchesPlan,
-  basisQueryFingerprints,
   buildMappingCreatePlan,
   directQueryConsumers,
   excludedByLastFields,

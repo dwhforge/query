@@ -9,7 +9,7 @@
 use crate::commands::matching::MatchingJoinSnapshot;
 use crate::error::HostError;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Concurrent cached runs (Trial/Mass multi-tab). Evict LRU beyond this.
 pub const MATCHING_RUN_CACHE_MAX_RUNS: usize = 16;
@@ -259,10 +259,12 @@ impl MatchingRunCache {
 
     /// Test helper: age an entry's last_used.
     #[cfg(test)]
-    fn age_entry(&mut self, project_key: &str, session_id: &str, run_id: &str, ago: Duration) {
+    fn age_entry(&mut self, project_key: &str, session_id: &str, run_id: &str, ago_secs: u64) {
         let key = Self::entry_key(project_key, session_id, run_id);
         if let Some(e) = self.entries.get_mut(&key) {
-            e.last_used = Instant::now().checked_sub(ago).unwrap_or_else(Instant::now);
+            e.last_used = Instant::now()
+                .checked_sub(std::time::Duration::from_secs(ago_secs))
+                .unwrap_or_else(Instant::now);
         }
     }
 }
@@ -421,7 +423,7 @@ mod tests {
             let g = cache.begin_acquire(&pk, &sid);
             cache.try_install(&pk, g, snap(&sid, &rid, 1, 1)).unwrap();
             if i == 1 {
-                cache.age_entry(&pk, "s1", "s1:1", Duration::from_secs(60));
+                cache.age_entry(&pk, "s1", "s1:1", 60);
             }
         }
         assert!(cache.len() <= 2);

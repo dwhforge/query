@@ -1874,6 +1874,15 @@ impl HostState {
                     .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
                 commands::matching::matching_run_cache_evict(&mut cache, a)
             }
+            "matching_register_run_candidates" => {
+                let a: commands::matching::MatchingRegisterRunCandidatesArgs =
+                    serde_json::from_value(args)
+                        .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+                let mut cache = self.matching_run_cache.lock()
+                    .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                let out = commands::matching::matching_register_run_candidates(&mut cache, a)?;
+                serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+            }
             "get_llm_config" => {
                 let settings = settings_io::load_settings()?;
                 Ok(llm_public(&settings))

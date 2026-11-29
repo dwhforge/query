@@ -441,29 +441,26 @@ export async function widenAllowlistWithLlmAliases(
   };
 }
 
-/** Merge expanded target ids into proposal alternatives (by targetId → candidateId). */
+/**
+ * Merge expanded target ids into proposal alternatives (by targetId → candidateId).
+ * New identities must already be Host-registered (`registered`); Phase 1b forbids
+ * fabricating `cand:expand:*` materializable outputs in TypeScript.
+ */
 export function applyAllowlistToProposals(
   session: MatchingTabSession,
   allowlistByProposal: Record<string, string[]>,
+  registered: MatchingCandidateView[] = [],
 ): MatchingTabSession {
   const byTarget = new Map(
     session.candidates.map((c) => [c.targetId, c] as const),
   );
   const extra: MatchingCandidateView[] = [];
-  for (const ids of Object.values(allowlistByProposal)) {
-    for (const tid of ids) {
-      if (byTarget.has(tid)) continue;
-      const cand: MatchingCandidateView = {
-        candidateId: `cand:expand:${tid}`,
-        targetId: tid,
-        outputValues: [tid],
-        fields: { id: tid },
-        evidenceRevision: session.plan?.semanticRevision ?? 1,
-      };
-      extra.push(cand);
-      byTarget.set(tid, cand);
-    }
+  for (const cand of registered) {
+    if (byTarget.has(cand.targetId)) continue;
+    extra.push(cand);
+    byTarget.set(cand.targetId, cand);
   }
+  // Unknown allowlist target ids without Host registration are skipped — never invented.
   const candidates = extra.length
     ? [...session.candidates, ...extra]
     : session.candidates;

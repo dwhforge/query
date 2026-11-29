@@ -9,7 +9,8 @@ use dwh_host::commands::matching::{
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
     MatchingPersistPlanReceipt, MatchingPlanCommitResult, MatchingProgressArgs,
-    MatchingProgressListArgs, MatchingPublishSourceArgs,
+    MatchingProgressListArgs, MatchingPublishSourceArgs, MatchingRegisterRunCandidatesArgs,
+    MatchingRegisterRunCandidatesResult,
 };
 use dwh_host::commands::pg_import::{
     PgImportCommitArgs, PgImportDiagnoseArgs, PgImportScanArgs, PgImportScanHit,
@@ -24,11 +25,11 @@ use dwh_engine::{
     JoinPrepareProgress, JoinPrepareResult, JoinPrepareStatus, JoinRowExplanation, JoinTupleReport,
     KeyMapDirtyBaseline, KeyMapDirtyDelta, KeyMapReadResult, KeyMapWriteResult,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
-    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCheckpoint, MatchingJoinAcquisition,
-    MatchingJoinScope, MatchingMergeItem, MatchingPlan, MatchingProgressSummary,
-    MatchingPublicationHistoryRow, MatchingPublicationReceipt, MatchingRetrieveRequest,
-    MatchingRetrieveResult, PARALLEL_LLM_REQUESTS, PreviewResult, RETRIEVAL_SHORTLIST_PER_KEY,
-    TRIAL_UNIQUE_KEYS,
+    MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCandidateObservation, MatchingCheckpoint,
+    MatchingJoinAcquisition, MatchingJoinScope, MatchingMergeItem, MatchingPlan,
+    MatchingProgressSummary, MatchingPublicationHistoryRow, MatchingPublicationReceipt,
+    MatchingRetrieveRequest, MatchingRetrieveResult, MatchingScoreEdge, PARALLEL_LLM_REQUESTS,
+    PreviewResult, RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
 };
 use std::path::Path;
 use ts_rs::TS;
@@ -145,6 +146,12 @@ fn main() {
     MatchingPlanCommitResult::export_all_to(&out).expect("export MatchingPlanCommitResult");
     MatchingPersistPlanReceipt::export_all_to(&out).expect("export MatchingPersistPlanReceipt");
     MatchingRunCacheEvictArgs::export_all_to(&out).expect("export MatchingRunCacheEvictArgs");
+    MatchingRegisterRunCandidatesArgs::export_all_to(&out)
+        .expect("export MatchingRegisterRunCandidatesArgs");
+    MatchingRegisterRunCandidatesResult::export_all_to(&out)
+        .expect("export MatchingRegisterRunCandidatesResult");
+    MatchingCandidateObservation::export_all_to(&out).expect("export MatchingCandidateObservation");
+    MatchingScoreEdge::export_all_to(&out).expect("export MatchingScoreEdge");
 
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)

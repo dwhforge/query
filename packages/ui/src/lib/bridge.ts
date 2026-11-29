@@ -1252,6 +1252,13 @@ export function matchingValidateLlmIntake(
   return invoke<MatchingCandidate>("matching_validate_llm_intake", args);
 }
 
+/** Register expansion targets from Host run-cache acquisition evidence (no TS fabrication). */
+export function matchingRegisterRunCandidates(
+  args: import("@dwhforge/contracts").MatchingRegisterRunCandidatesArgs,
+): Promise<import("@dwhforge/contracts").MatchingRegisterRunCandidatesResult> {
+  return invoke("matching_register_run_candidates", args);
+}
+
 export function matchingAcceptDraft(
   args: MatchingDraftAcceptArgs,
 ): Promise<MatchingDraftAcceptResult> {

@@ -5,6 +5,7 @@
 
 mod caps;
 mod merge;
+mod observe;
 mod retrieve;
 mod types;
 mod validate;
@@ -29,6 +30,7 @@ pub use types::{
     MatchingPlanComparison, MatchingProposal, MatchingProposalState, MatchingProvenance,
     MatchingScopeKind,
 };
+pub use observe::{MatchingCandidateObservation, MatchingScoreEdge};
 pub use validate::{
     accept_draft_decision, gate_commit_write_policy, validate_llm_intake, LlmIntakeRequest,
     MaterializedDecision, MatchingValidateError,

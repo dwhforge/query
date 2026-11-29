@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MatchingSetView } from "./matching/MatchingSetView";
 import type { SetEvaluation } from "../app/matching/setEvaluation";
-import { llmChat, matchingValidateLlmIntake, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
+import { llmChat, matchingValidateLlmIntake, matchingRegisterRunCandidates, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
 import { tupleCell } from "../lib/joinLensTuple";
 import { basicPrompt, basicHighConfidenceIds, basicPlanCompatible } from "../app/matching/basic";
 import {
@@ -609,9 +609,41 @@ export function MatchingWorkspace({
           });
         },
       });
+      const expandTargetIds = [...new Set(Object.values(expanded.allowlistByProposal).flat())];
+      const run = session.advancedRun ?? session.basicRun;
+      let registeredViews: import("../app/matching/types").MatchingCandidateView[] = [];
+      if (run && session.plan && expandTargetIds.length) {
+        try {
+          const registered = await matchingRegisterRunCandidates({
+            sessionId: session.id,
+            runId: run.id,
+            evidenceRevision: run.evidenceRevision,
+            plan: session.plan,
+            targetIds: expandTargetIds,
+          });
+          registeredViews = registered.candidates.map((c, i) => {
+            const obs = registered.observations[i];
+            return {
+              candidateId: c.candidateId,
+              targetId: c.targetId,
+              outputValues: c.outputValues,
+              fields: Object.fromEntries(
+                Object.entries(obs?.fields ?? {}).map(([k, v]) => [k, v ?? null]),
+              ),
+              identityParts: obs?.identityParts,
+              occurrences: obs?.occurrences ?? undefined,
+              evidenceRevision: c.evidenceRevision,
+              runId: run.id,
+            };
+          });
+        } catch {
+          // run_missing / Basic-without-cache: keep known candidates only; never fabricate.
+        }
+      }
       let working = applyAllowlistToProposals(
         session,
         expanded.allowlistByProposal,
+        registeredViews,
       );
       if (expanded.llmCalls && working.runMetrics) {
         working = {

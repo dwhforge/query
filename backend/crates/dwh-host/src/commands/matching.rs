@@ -5,9 +5,9 @@ use dwh_engine::{
     accept_draft_decision, commit_blocked_reason, gate_commit_write_policy, matching_retrieve,
     matching_persist_plan_fingerprint, merge_items_to_dirty_delta, MatchingConfirmMode,
     plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, KeyMapDirtyDelta, LlmIntakeRequest,
-    MatchingCandidate, MatchingCheckpointPlan, MatchingDecision, MatchingMapRowSnapshot,
-    MatchingMergeItem, MatchingPlan, MatchingProposal, MatchingRetrieveRequest,
-    MatchingValidateError, MaterializedDecision,
+    MatchingCandidate, MatchingCandidateObservation, MatchingCheckpointPlan, MatchingDecision,
+    MatchingMapRowSnapshot, MatchingMergeItem, MatchingPlan, MatchingProposal,
+    MatchingRetrieveRequest, MatchingValidateError, MaterializedDecision,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS, RETRIEVAL_SHORTLIST_PER_KEY,
     TRIAL_UNIQUE_KEYS,
@@ -185,6 +185,96 @@ pub struct MatchingJoinLookup {
     pub expected_snapshot: Option<MatchingJoinSnapshot>,
     pub source_parts: Vec<String>,
     pub page: MatchingLookupPage,
+}
+
+/// Register LLM/lookup expansion targets from Host-held run acquisition evidence.
+/// Never invents materializable outputs — unknown target ids are refused.
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingRegisterRunCandidatesArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub plan: MatchingPlan,
+    pub target_ids: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingRegisterRunCandidatesResult {
+    pub candidates: Vec<MatchingCandidate>,
+    pub observations: Vec<MatchingCandidateObservation>,
+    pub refused_target_ids: Vec<String>,
+}
+
+/// Resolve target identities from the process-local run cache into registered candidates.
+pub fn matching_register_run_candidates(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingRegisterRunCandidatesArgs,
+) -> Result<MatchingRegisterRunCandidatesResult, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    let snap = cache
+        .get(
+            &pk,
+            &args.session_id,
+            &args.run_id,
+            args.evidence_revision,
+            Some(args.plan.semantic_revision),
+        )
+        .map_err(|e| RpcError::from(e.into_host_error()))?;
+    let mut candidates = Vec::new();
+    let mut observations = Vec::new();
+    let mut refused = Vec::new();
+    let mut seen = HashSet::new();
+    for tid in &args.target_ids {
+        let tid = tid.trim();
+        if tid.is_empty() || !seen.insert(tid.to_string()) {
+            continue;
+        }
+        let Some(row) = snap.acquisition.target_rows.iter().find(|t| t.target_id == tid) else {
+            refused.push(tid.to_string());
+            continue;
+        };
+        if row.output_values.len() != args.plan.outputs.len()
+            || row.output_values.iter().any(|v| v.trim().is_empty())
+        {
+            refused.push(tid.to_string());
+            continue;
+        }
+        let candidate_id = format!("cand:run:{}:{}", args.run_id, tid);
+        candidates.push(MatchingCandidate {
+            candidate_id: candidate_id.clone(),
+            session_id: args.session_id.clone(),
+            target_id: tid.to_string(),
+            output_values: row.output_values.clone(),
+            evidence_revision: args.evidence_revision,
+        });
+        observations.push(MatchingCandidateObservation {
+            candidate_id,
+            target_id: tid.to_string(),
+            fields: row
+                .fields
+                .iter()
+                .map(|(k, v)| (k.clone(), Some(v.clone())))
+                .collect(),
+            identity_parts: Some(row.identity_values.clone()),
+            occurrences: Some(row.occurrences),
+            score: None,
+        });
+    }
+    Ok(MatchingRegisterRunCandidatesResult {
+        candidates,
+        observations,
+        refused_target_ids: refused,
+    })
 }
 
 /// Evict Matching run-cache entries (tab close / project close / cancel).

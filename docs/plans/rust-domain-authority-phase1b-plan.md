@@ -192,18 +192,7 @@ Reuse Phase 1a concurrency and mutation semantics unchanged.
 
 ## 7. Dataset Matching — invariant audit (required deliverable, limited scope)
 
-Publish in plan docs / OpenSpec a table covering **common** invariants:
-
-| Invariant | Basic | Advanced | Dataset | 1b status |
-|-----------|-------|----------|---------|-----------|
-| Hard constraints / null identity refuse | … | … | … | Fill from code: Rust vs TS |
-| Decision eligibility / review actions | … | … | DuckDB-held decide | Dataset already Rust-held for decide |
-| Merge / blank overwrite / explicit replace | classify_merge | JOIN path gaps | checkNotReplacing diverge | JOIN → Host merge in 1b; Dataset align or **deferred** with explicit note |
-| Demo/fixture write refuse | … | … | … | Host |
-| Finish-review / checkpoint | n/a | n/a | Rust checkpoint | Already Rust |
-| Scorer / threshold policy | key_match | retrieve field_score | SQL jaro | **Deferred** unify |
-| Acquired-eval / setEvaluation | n/a | n/a | TS | **Deferred** Phase 2 |
-| Publication | n/a | n/a | Rust publish | Already Rust |
+**Delivered:** [phase1b-invariant-audit.md](rust-domain-authority-phase1b-invariant-audit.md) (Slice 6) fills the common-invariant table with file/symbol citations and deferred markers.
 
 **Claim discipline:** Phase 1b claims authority over Basic/Advanced confirm eligibility, run cache, JOIN commit-plan→KeyMap delta, LLM registry registration, and listed dead-code removal — **not** “complete Matching domain authority” while Dataset overwrite/scorer/acquired-eval remain deferred.
 

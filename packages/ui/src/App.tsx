@@ -910,10 +910,7 @@ function App() {
   });
   queryContextRef.current = queryContext;
   const contextIsCurrent = (captured: QueryContext) =>
-    isCurrentQueryContext(captured, queryContextRef.current!) &&
-    captured.projectUid === projectRef.current.project_uid && captured.workspace === projectRef.current.workspace &&
-    captured.connections === projectRef.current.connections && captured.sources === projectRef.current.sources &&
-    captured.projectFile === projectPathRef.current;
+    isCurrentQueryContext(captured, queryContextRef.current, projectRef.current, projectPathRef.current);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [exportFiles, setExportFiles] = useState<string[]>([]);
   const [otherProgress, setOpProgress] = useState<OpProgressState | null>(null);
@@ -1118,9 +1115,8 @@ function App() {
   useEffect(() => { setCheckSetup(null); }, [queryContext.revision]);
 
   function cancelHeavyQuery() {
-    // Always interrupt Host + clear Join diagnostics loading. Lens Cancel used to
-    // only call cancelRunningQuery, leaving diagnosticsLoading stuck on "Finding gaps…".
-    joinController.cancel(true);
+    // Clear both UI owners; Preview.cancel sends the single shared Host interrupt.
+    joinController.cancel(false);
     previewController.cancel();
   }
 

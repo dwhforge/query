@@ -84,19 +84,32 @@ assert.ok(joinTargetUnavailable({ ...transitive, workspace: { ...transitive.work
 } }, transitiveTarget), "transitive side changes invalidate the captured target");
 
 const input: QueryContextInput = { projectUid: base.project_uid, queryId: "host", stepIndex: 1,
-  view: "query:data", mode: "lens", workspace: base.workspace };
+  view: "query:data", mode: "lens", workspace: base.workspace, connections: base.connections, sources: base.sources };
 const initial = transitionQueryContext(null, input);
+// App stores an unsaved project path as null; the captured QueryContext omits it.
+assert.equal(initial.projectFile, undefined);
+assert.equal(isCurrentQueryContext(initial, initial, base, null), true, "unsaved project replies remain current");
+assert.equal(isCurrentQueryContext(initial, initial, base, undefined), true);
+assert.equal(isCurrentQueryContext(initial, initial, base, "/saved.json"), false, "Save As invalidates an old execution context before render");
+const saved = transitionQueryContext(initial, { ...input, projectFile: "/saved.json" });
+assert.equal(isCurrentQueryContext(saved, saved, base, "/saved.json"), true);
+assert.equal(isCurrentQueryContext(saved, saved, base, null), false);
+assert.equal(isCurrentQueryContext(saved, saved, base, "/other.json"), false);
+for (const changed of [{ ...base, project_uid: "different" }, { ...base, workspace: { ...base.workspace } },
+  { ...base, connections: [...(base.connections ?? [])] }, { ...base, sources: [...(base.sources ?? [])] }]) {
+  assert.equal(isCurrentQueryContext(initial, initial, changed, null), false, "live refs invalidate before the next render");
+}
 assert.equal(transitionQueryContext(initial, input), initial, "render-only changes preserve revision");
 const reentry = transitionQueryContext(initial, input, true);
 assert.equal(reentry.revision, initial.revision + 1);
-assert.equal(isCurrentQueryContext(initial, reentry), false, "explicit same-target navigation invalidates earlier panel work");
+assert.equal(isCurrentQueryContext(initial, reentry, base, null), false, "explicit same-target navigation invalidates earlier panel work");
 for (const patch of [ { projectUid: "new" }, { queryId: "right" }, { stepIndex: 2 },
   { view: "matching:data" }, { mode: "preview" }, { workspace: { ...base.workspace } },
   { connections: [] }, { sources: [] }, { projectFile: "/new/project.json" } ]) {
   const next = transitionQueryContext(initial, { ...input, ...patch });
   assert.equal(next.revision, initial.revision + 1);
-  assert.equal(isCurrentQueryContext(initial, next), false, "late success/error/progress is stale");
+  assert.equal(isCurrentQueryContext(initial, next, base, null), false, "late success/error/progress is stale");
   const back = transitionQueryContext(next, input);
-  assert.equal(isCurrentQueryContext(initial, back), false, "away/back must not revive a captured operation");
+  assert.equal(isCurrentQueryContext(initial, back, base, null), false, "away/back must not revive a captured operation");
 }
 console.log("queryNavigation tests passed (commands, targets, dependencies, context and ABA staleness)");

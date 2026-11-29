@@ -145,26 +145,27 @@ export class JoinDiagnosticsController {
       this.publish({ ...(kind === "diagnostics" ? { diag: null } : {}),
         error: isHostCancelled(error) ? null : error instanceof Error ? error.message : String(error) });
     } finally {
-      if (this.current(input.context, generation)) {
+      // Result freshness and ownership of busy state are different: live project
+      // refs may change before syncContext runs. Always release this run's lease,
+      // but never clear the busy state of a newer run.
+      if (isCurrentRequest(this.generation, generation)) {
         this.stopPolling();
         this.publish({ prepareLoading: false, diagnosticsLoading: false, progress: null });
-        if (kind === "diagnostics") void this.refreshStatus();
+        if (kind === "diagnostics" && this.current(input.context, generation)) void this.refreshStatus();
       }
     }
   };
   /** Callback is bound to the Lens render that started preparation. */
   lensPrepareBusy(context: QueryContext, busy: boolean, lease?: number) {
-    if (!this.ports.isCurrent(context)) return;
-    this.syncContext();
     if (!busy) {
-      if (!this.state.lensBusy || lease !== this.generation.gen) return;
+      if (this.state.context !== context || !this.state.lensBusy || lease !== this.generation.gen) return;
       this.stopPolling(); nextRequestGen(this.generation);
-      // Bumping generation orphans in-flight run()/finally — clear busy flags here
-      // so "Finding gaps…" cannot stick after Load sides completes.
       this.publish({ lensBusy: false, prepareLoading: false, diagnosticsLoading: false, progress: null });
-      void this.refreshStatus();
+      if (this.ports.isCurrent(context)) void this.refreshStatus();
       return;
     }
+    if (!this.ports.isCurrent(context)) return;
+    this.syncContext();
     this.invalidate();
     this.ports.preemptPreview();
     this.publish({ lensBusy: true, prepareLoading: false, diagnosticsLoading: false,

@@ -1,0 +1,265 @@
+diff --git a/frontend/e2e/electron/query-navigation.spec.ts b/frontend/e2e/electron/query-navigation.spec.ts
+index 973096b5d96f6feea37801ab93372329d7cf82ee..dace17aa8c7b480d8d5a7704a8739077fe03fa94 100644
+--- a/frontend/e2e/electron/query-navigation.spec.ts
++++ b/frontend/e2e/electron/query-navigation.spec.ts
+@@ -169,6 +169,24 @@ async function releaseJoin(page: Page, command: JoinCommand) {
+   await page.evaluate((command) => (window as any).__dwhE2eJoinHolds.settled(command), command);
+ }
+ 
++test("No match finishes Finding gaps in an unsaved Help Lab", async () => {
++  const { page } = session;
++  await openLab(page); // Help Lab has no saved project path (ProjectController uses null).
++  const noMatch = page.getByTestId("join-lens-no-match");
++  await expect(noMatch).toHaveAttribute("aria-pressed", "false");
++  await armJoin(page, "join_diagnostics");
++  try {
++    await noMatch.click(); // Small local CSV fixture automatically runs diagnostics.
++    await startedJoin(page, "join_diagnostics");
++    await expect(page.getByRole("status").filter({ hasText: "Finding gaps…" })).toBeVisible();
++  } finally {
++    await releaseJoin(page, "join_diagnostics");
++  }
++  await expect(page.getByText(/^Finding gaps…/i)).toHaveCount(0);
++  await expect(joinPanel(page).getByRole("button", { name: /^Left input rows/ })).toBeVisible();
++  await expect(noMatch).toHaveAttribute("aria-pressed", "true");
++});
++
+ test("Join numeric progress stops on cancel and rejects an outstanding poll after cleanup", async () => {
+   const { page } = session;
+   await openLab(page);
+diff --git a/packages/application/src/diagnostics/joinDiagnosticsController.test.ts b/packages/application/src/diagnostics/joinDiagnosticsController.test.ts
+index 24330f06117361d3f35a55dea0a3c7aadd0a7d31..51451636cea54c742143f3002b9681134bdf8035 100644
+--- a/packages/application/src/diagnostics/joinDiagnosticsController.test.ts
++++ b/packages/application/src/diagnostics/joinDiagnosticsController.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { emptyProject, type PreviewResult } from "../models/pipeline";
+ import type { JoinDiagnostics, JoinDiagSample, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress } from "./joinHost";
+-import { transitionQueryContext } from "../queries/queryNavigation";
++import { isCurrentQueryContext, transitionQueryContext } from "../queries/queryNavigation";
+ import { JoinDiagnosticsController, type JoinInput } from "./joinDiagnosticsController";
+ 
+ function deferred<T>() {
+@@ -15,14 +15,16 @@ const diag: JoinDiagnostics = { host_query_id: "left", join_step_index: 1, right
+   fanout_left_count: 0, right_dup_key_group_count: 0, unmatched_left: sample, unmatched_right: sample, fanout_pairs: sample, right_dup_keys: sample, sql_counts: "" };
+ const prepared: JoinPrepareResult = { fingerprint: "fp", host_query_id: "left", join_step_index: 1, right_query_id: "right", left_on: ["id"], right_on: ["rid"],
+   left_rows: 10, right_rows: 20, reused: false, left_expensive: true, right_expensive: false, left_materialized: true, right_materialized: false };
+-function harness() {
++function harness(projectFile: string | null = null) {
+   const project = emptyProject("Join test");
+   project.workspace.queries = [{ id: "left", name: "Left", steps: [
+     { type: "CustomSql", payload: { raw_sql: "select 1 as id" } },
+     { type: "Join", payload: { right_query_id: "right", left_on: ["id"], right_on: ["rid"], join_type: "left" } },
+   ] }, { id: "right", name: "Right", steps: [{ type: "CustomSql", payload: { raw_sql: "select 1 as rid" } }] }];
+   let input: JoinInput = { project, context: transitionQueryContext(null, { projectUid: project.project_uid,
+-    queryId: "left", stepIndex: 1, view: "query:data", mode: "lens", workspace: project.workspace }), skipStatus: false };
++    queryId: "left", stepIndex: 1, view: "query:data", mode: "lens", workspace: project.workspace,
++    connections: project.connections, sources: project.sources, projectFile: projectFile ?? undefined }), skipStatus: false };
++  let livePath = projectFile;
+   const prepares: ReturnType<typeof deferred<JoinPrepareResult>>[] = [];
+   const diagnostics: ReturnType<typeof deferred<JoinDiagnostics>>[] = [];
+   const statuses: ReturnType<typeof deferred<JoinPrepareStatus>>[] = [];
+@@ -30,7 +32,7 @@ function harness() {
+   const previews: ReturnType<typeof deferred<PreviewResult>>[] = [];
+   const ticks = new Set<() => void>();
+   let cancelled = 0, preempted = 0, shown = 0;
+-  const owner = new JoinDiagnosticsController({ current: () => input, isCurrent: (c) => c === input.context,
++  const owner = new JoinDiagnosticsController({ current: () => input, isCurrent: (c) => isCurrentQueryContext(c, input.context, input.project, livePath),
+     preemptPreview: () => { preempted++; }, sampleWorkspace: (i) => i.project.workspace, showData: () => { shown++; },
+     interval: (tick) => { ticks.add(tick); return () => { ticks.delete(tick); }; },
+     host: {
+@@ -45,6 +47,7 @@ function harness() {
+     input = { ...input, context: transitionQueryContext(input.context, { ...input.context, ...patch }, true) };
+   }
+   return { owner, prepares, diagnostics, statuses, progresses, previews, ticks, change,
++    setLivePath: (path: string | null) => { livePath = path; },
+     tick: () => ticks.forEach((t) => t()), input: () => input,
+     counts: () => ({ cancelled, preempted, shown }) };
+ }
+@@ -179,4 +182,42 @@ for (const error of [new Error("cancelled"), new Error("real failure")]) {
+   assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+   assert.equal(h.owner.getSnapshot().diag, diag);
+ }
++// Both new/Help Lab (null live path, undefined captured path) and saved projects
++// publish the result and stop Finding gaps when the real freshness guard is used.
++for (const path of [null, "/saved/project.json"]) {
++  const h = harness(path); const run = h.owner.run("diagnostics");
++  h.tick(); h.progresses[0].resolve(progress(0.5)); await flush();
++  assert.equal(h.owner.getSnapshot().progress?.percent, 50);
++  h.diagnostics[0].resolve(diag); await run;
++  assert.equal(h.owner.getSnapshot().diag, diag);
++  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
++  assert.equal(h.owner.getSnapshot().progress, null);
++  assert.equal(h.ticks.size, 0);
++}
++// Save As changes the live path before React has published a new context. A
++// rejected stale reply must release its own busy lease without publishing data.
++for (const fail of [false, true]) {
++  const h = harness(); const run = h.owner.run("diagnostics"); h.tick();
++  h.setLivePath("/new/project.json");
++  if (fail) h.diagnostics[0].reject(new Error("stale error")); else h.diagnostics[0].resolve(diag);
++  await run;
++  h.progresses[0].resolve(progress(0.9)); await flush();
++  assert.equal(h.owner.getSnapshot().diag, null);
++  assert.equal(h.owner.getSnapshot().error, null);
++  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
++  assert.equal(h.owner.getSnapshot().progress, null);
++  assert.equal(h.ticks.size, 0);
++  assert.equal(h.statuses.length, 0);
++}
++// Same ownership rule for the Lens's preparation lease.
++{
++  const h = harness(), c = h.input().context;
++  const lease = h.owner.lensPrepareBusy(c, true);
++  h.setLivePath("/new/project.json");
++  h.owner.lensPrepareBusy(c, false, lease);
++  assert.equal(h.owner.getSnapshot().lensBusy, false);
++  assert.equal(h.owner.getSnapshot().progress, null);
++  assert.equal(h.ticks.size, 0);
++  assert.equal(h.statuses.length, 0);
++}
+ console.log("Join diagnostics controller tests passed (supersede/status/poll/cancel/context/sample/Lens)");
+diff --git a/packages/application/src/diagnostics/joinDiagnosticsController.ts b/packages/application/src/diagnostics/joinDiagnosticsController.ts
+index 90ce2fa07f13f1144317a919b06616e61a8247d2..5cae09175db11296688fa24cabd29d0174a95b4d 100644
+--- a/packages/application/src/diagnostics/joinDiagnosticsController.ts
++++ b/packages/application/src/diagnostics/joinDiagnosticsController.ts
+@@ -145,26 +145,27 @@ export class JoinDiagnosticsController {
+       this.publish({ ...(kind === "diagnostics" ? { diag: null } : {}),
+         error: isHostCancelled(error) ? null : error instanceof Error ? error.message : String(error) });
+     } finally {
+-      if (this.current(input.context, generation)) {
++      // Result freshness and ownership of busy state are different: live project
++      // refs may change before syncContext runs. Always release this run's lease,
++      // but never clear the busy state of a newer run.
++      if (isCurrentRequest(this.generation, generation)) {
+         this.stopPolling();
+         this.publish({ prepareLoading: false, diagnosticsLoading: false, progress: null });
+-        if (kind === "diagnostics") void this.refreshStatus();
++        if (kind === "diagnostics" && this.current(input.context, generation)) void this.refreshStatus();
+       }
+     }
+   };
+   /** Callback is bound to the Lens render that started preparation. */
+   lensPrepareBusy(context: QueryContext, busy: boolean, lease?: number) {
+-    if (!this.ports.isCurrent(context)) return;
+-    this.syncContext();
+     if (!busy) {
+-      if (!this.state.lensBusy || lease !== this.generation.gen) return;
++      if (this.state.context !== context || !this.state.lensBusy || lease !== this.generation.gen) return;
+       this.stopPolling(); nextRequestGen(this.generation);
+-      // Bumping generation orphans in-flight run()/finally — clear busy flags here
+-      // so "Finding gaps…" cannot stick after Load sides completes.
+       this.publish({ lensBusy: false, prepareLoading: false, diagnosticsLoading: false, progress: null });
+-      void this.refreshStatus();
++      if (this.ports.isCurrent(context)) void this.refreshStatus();
+       return;
+     }
++    if (!this.ports.isCurrent(context)) return;
++    this.syncContext();
+     this.invalidate();
+     this.ports.preemptPreview();
+     this.publish({ lensBusy: true, prepareLoading: false, diagnosticsLoading: false,
+diff --git a/packages/application/src/queries/queryNavigation.ts b/packages/application/src/queries/queryNavigation.ts
+index 68e069b1bd30eff11d4456100226ca975e1fad83..0605be34330162317edd5ac2aa90524838516aeb 100644
+--- a/packages/application/src/queries/queryNavigation.ts
++++ b/packages/application/src/queries/queryNavigation.ts
+@@ -25,8 +25,13 @@ export function transitionQueryContext(previous: QueryContext | null, input: Que
+   return { ...input, revision: (previous?.revision ?? 0) + 1 };
+ }
+ 
+-export function isCurrentQueryContext(captured: QueryContext, current: QueryContext): boolean {
+-  return captured === current;
++/** Also check live project state: refs can change before the next renderer update. */
++export function isCurrentQueryContext(
++  captured: QueryContext, current: QueryContext | null, project: Project, projectFile: string | null | undefined,
++): boolean {
++  return captured === current && captured.projectUid === project.project_uid &&
++    captured.workspace === project.workspace && captured.connections === project.connections &&
++    captured.sources === project.sources && captured.projectFile === (projectFile ?? undefined);
+ }
+ 
+ export type { JoinNavigationTarget } from "../matching/navigationTypes";
+diff --git a/packages/ui/src/App.tsx b/packages/ui/src/App.tsx
+index 15066d11a1c09ba66db9408be4594b57f34eb233..164b8c3181a5353056bc9e670ca9bd196a73e9ad 100644
+--- a/packages/ui/src/App.tsx
++++ b/packages/ui/src/App.tsx
+@@ -910,10 +910,7 @@ function App() {
+   });
+   queryContextRef.current = queryContext;
+   const contextIsCurrent = (captured: QueryContext) =>
+-    isCurrentQueryContext(captured, queryContextRef.current!) &&
+-    captured.projectUid === projectRef.current.project_uid && captured.workspace === projectRef.current.workspace &&
+-    captured.connections === projectRef.current.connections && captured.sources === projectRef.current.sources &&
+-    captured.projectFile === projectPathRef.current;
++    isCurrentQueryContext(captured, queryContextRef.current, projectRef.current, projectPathRef.current);
+   const [exportMsg, setExportMsg] = useState<string | null>(null);
+   const [exportFiles, setExportFiles] = useState<string[]>([]);
+   const [otherProgress, setOpProgress] = useState<OpProgressState | null>(null);
+@@ -1118,9 +1115,8 @@ function App() {
+   useEffect(() => { setCheckSetup(null); }, [queryContext.revision]);
+ 
+   function cancelHeavyQuery() {
+-    // Always interrupt Host + clear Join diagnostics loading. Lens Cancel used to
+-    // only call cancelRunningQuery, leaving diagnosticsLoading stuck on "Finding gaps…".
+-    joinController.cancel(true);
++    // Clear both UI owners; Preview.cancel sends the single shared Host interrupt.
++    joinController.cancel(false);
+     previewController.cancel();
+   }
+ 
+diff --git a/packages/ui/src/app/queryNavigation.test.ts b/packages/ui/src/app/queryNavigation.test.ts
+index cef14c352a82ae43269507d827dbdf85801a3f21..cd593add2e388d9faf06ad6d1ce2d2e5f11887d3 100644
+--- a/packages/ui/src/app/queryNavigation.test.ts
++++ b/packages/ui/src/app/queryNavigation.test.ts
+@@ -84,19 +84,32 @@ assert.ok(joinTargetUnavailable({ ...transitive, workspace: { ...transitive.work
+ } }, transitiveTarget), "transitive side changes invalidate the captured target");
+ 
+ const input: QueryContextInput = { projectUid: base.project_uid, queryId: "host", stepIndex: 1,
+-  view: "query:data", mode: "lens", workspace: base.workspace };
++  view: "query:data", mode: "lens", workspace: base.workspace, connections: base.connections, sources: base.sources };
+ const initial = transitionQueryContext(null, input);
++// App stores an unsaved project path as null; the captured QueryContext omits it.
++assert.equal(initial.projectFile, undefined);
++assert.equal(isCurrentQueryContext(initial, initial, base, null), true, "unsaved project replies remain current");
++assert.equal(isCurrentQueryContext(initial, initial, base, undefined), true);
++assert.equal(isCurrentQueryContext(initial, initial, base, "/saved.json"), false, "Save As invalidates an old execution context before render");
++const saved = transitionQueryContext(initial, { ...input, projectFile: "/saved.json" });
++assert.equal(isCurrentQueryContext(saved, saved, base, "/saved.json"), true);
++assert.equal(isCurrentQueryContext(saved, saved, base, null), false);
++assert.equal(isCurrentQueryContext(saved, saved, base, "/other.json"), false);
++for (const changed of [{ ...base, project_uid: "different" }, { ...base, workspace: { ...base.workspace } },
++  { ...base, connections: [...(base.connections ?? [])] }, { ...base, sources: [...(base.sources ?? [])] }]) {
++  assert.equal(isCurrentQueryContext(initial, initial, changed, null), false, "live refs invalidate before the next render");
++}
+ assert.equal(transitionQueryContext(initial, input), initial, "render-only changes preserve revision");
+ const reentry = transitionQueryContext(initial, input, true);
+ assert.equal(reentry.revision, initial.revision + 1);
+-assert.equal(isCurrentQueryContext(initial, reentry), false, "explicit same-target navigation invalidates earlier panel work");
++assert.equal(isCurrentQueryContext(initial, reentry, base, null), false, "explicit same-target navigation invalidates earlier panel work");
+ for (const patch of [ { projectUid: "new" }, { queryId: "right" }, { stepIndex: 2 },
+   { view: "matching:data" }, { mode: "preview" }, { workspace: { ...base.workspace } },
+   { connections: [] }, { sources: [] }, { projectFile: "/new/project.json" } ]) {
+   const next = transitionQueryContext(initial, { ...input, ...patch });
+   assert.equal(next.revision, initial.revision + 1);
+-  assert.equal(isCurrentQueryContext(initial, next), false, "late success/error/progress is stale");
++  assert.equal(isCurrentQueryContext(initial, next, base, null), false, "late success/error/progress is stale");
+   const back = transitionQueryContext(next, input);
+-  assert.equal(isCurrentQueryContext(initial, back), false, "away/back must not revive a captured operation");
++  assert.equal(isCurrentQueryContext(initial, back, base, null), false, "away/back must not revive a captured operation");
+ }
+ console.log("queryNavigation tests passed (commands, targets, dependencies, context and ABA staleness)");
+diff --git a/packages/ui/src/components/JoinLens.tsx b/packages/ui/src/components/JoinLens.tsx
+index bd01adaac2c0c0e522f21622eef65b0ab8257283..4c9fcac573d70d6e42fb1a781f392e0a356a0be6 100644
+--- a/packages/ui/src/components/JoinLens.tsx
++++ b/packages/ui/src/components/JoinLens.tsx
+@@ -1076,8 +1076,8 @@ function JoinLensImpl({
+     }
+     // App-owned diagnosticsLoading must clear here — Host interrupt alone is not enough
+     // if the heavy RPC never settles (stuck DuckDB / queued worker).
+-    onCancelDiagnostics?.();
+-    void cancelRunningQuery().catch(() => {});
++    if (onCancelDiagnostics) onCancelDiagnostics();
++    else void cancelRunningQuery().catch(() => {});
+   }
+ 
+   function runNearMiss() {

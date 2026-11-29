@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { emptyProject, type PreviewResult } from "../models/pipeline";
 import type { JoinDiagnostics, JoinDiagSample, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress } from "./joinHost";
-import { transitionQueryContext } from "../queries/queryNavigation";
+import { isCurrentQueryContext, transitionQueryContext } from "../queries/queryNavigation";
 import { JoinDiagnosticsController, type JoinInput } from "./joinDiagnosticsController";
 
 function deferred<T>() {
@@ -15,14 +15,16 @@ const diag: JoinDiagnostics = { host_query_id: "left", join_step_index: 1, right
   fanout_left_count: 0, right_dup_key_group_count: 0, unmatched_left: sample, unmatched_right: sample, fanout_pairs: sample, right_dup_keys: sample, sql_counts: "" };
 const prepared: JoinPrepareResult = { fingerprint: "fp", host_query_id: "left", join_step_index: 1, right_query_id: "right", left_on: ["id"], right_on: ["rid"],
   left_rows: 10, right_rows: 20, reused: false, left_expensive: true, right_expensive: false, left_materialized: true, right_materialized: false };
-function harness() {
+function harness(projectFile: string | null = null) {
   const project = emptyProject("Join test");
   project.workspace.queries = [{ id: "left", name: "Left", steps: [
     { type: "CustomSql", payload: { raw_sql: "select 1 as id" } },
     { type: "Join", payload: { right_query_id: "right", left_on: ["id"], right_on: ["rid"], join_type: "left" } },
   ] }, { id: "right", name: "Right", steps: [{ type: "CustomSql", payload: { raw_sql: "select 1 as rid" } }] }];
   let input: JoinInput = { project, context: transitionQueryContext(null, { projectUid: project.project_uid,
-    queryId: "left", stepIndex: 1, view: "query:data", mode: "lens", workspace: project.workspace }), skipStatus: false };
+    queryId: "left", stepIndex: 1, view: "query:data", mode: "lens", workspace: project.workspace,
+    connections: project.connections, sources: project.sources, projectFile: projectFile ?? undefined }), skipStatus: false };
+  let livePath = projectFile;
   const prepares: ReturnType<typeof deferred<JoinPrepareResult>>[] = [];
   const diagnostics: ReturnType<typeof deferred<JoinDiagnostics>>[] = [];
   const statuses: ReturnType<typeof deferred<JoinPrepareStatus>>[] = [];
@@ -30,7 +32,7 @@ function harness() {
   const previews: ReturnType<typeof deferred<PreviewResult>>[] = [];
   const ticks = new Set<() => void>();
   let cancelled = 0, preempted = 0, shown = 0;
-  const owner = new JoinDiagnosticsController({ current: () => input, isCurrent: (c) => c === input.context,
+  const owner = new JoinDiagnosticsController({ current: () => input, isCurrent: (c) => isCurrentQueryContext(c, input.context, input.project, livePath),
     preemptPreview: () => { preempted++; }, sampleWorkspace: (i) => i.project.workspace, showData: () => { shown++; },
     interval: (tick) => { ticks.add(tick); return () => { ticks.delete(tick); }; },
     host: {
@@ -45,6 +47,7 @@ function harness() {
     input = { ...input, context: transitionQueryContext(input.context, { ...input.context, ...patch }, true) };
   }
   return { owner, prepares, diagnostics, statuses, progresses, previews, ticks, change,
+    setLivePath: (path: string | null) => { livePath = path; },
     tick: () => ticks.forEach((t) => t()), input: () => input,
     counts: () => ({ cancelled, preempted, shown }) };
 }
@@ -178,5 +181,43 @@ for (const error of [new Error("cancelled"), new Error("real failure")]) {
   h.diagnostics[0].resolve(diag); await run;
   assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
   assert.equal(h.owner.getSnapshot().diag, diag);
+}
+// Both new/Help Lab (null live path, undefined captured path) and saved projects
+// publish the result and stop Finding gaps when the real freshness guard is used.
+for (const path of [null, "/saved/project.json"]) {
+  const h = harness(path); const run = h.owner.run("diagnostics");
+  h.tick(); h.progresses[0].resolve(progress(0.5)); await flush();
+  assert.equal(h.owner.getSnapshot().progress?.percent, 50);
+  h.diagnostics[0].resolve(diag); await run;
+  assert.equal(h.owner.getSnapshot().diag, diag);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+  assert.equal(h.owner.getSnapshot().progress, null);
+  assert.equal(h.ticks.size, 0);
+}
+// Save As changes the live path before React has published a new context. A
+// rejected stale reply must release its own busy lease without publishing data.
+for (const fail of [false, true]) {
+  const h = harness(); const run = h.owner.run("diagnostics"); h.tick();
+  h.setLivePath("/new/project.json");
+  if (fail) h.diagnostics[0].reject(new Error("stale error")); else h.diagnostics[0].resolve(diag);
+  await run;
+  h.progresses[0].resolve(progress(0.9)); await flush();
+  assert.equal(h.owner.getSnapshot().diag, null);
+  assert.equal(h.owner.getSnapshot().error, null);
+  assert.equal(h.owner.getSnapshot().diagnosticsLoading, false);
+  assert.equal(h.owner.getSnapshot().progress, null);
+  assert.equal(h.ticks.size, 0);
+  assert.equal(h.statuses.length, 0);
+}
+// Same ownership rule for the Lens's preparation lease.
+{
+  const h = harness(), c = h.input().context;
+  const lease = h.owner.lensPrepareBusy(c, true);
+  h.setLivePath("/new/project.json");
+  h.owner.lensPrepareBusy(c, false, lease);
+  assert.equal(h.owner.getSnapshot().lensBusy, false);
+  assert.equal(h.owner.getSnapshot().progress, null);
+  assert.equal(h.ticks.size, 0);
+  assert.equal(h.statuses.length, 0);
 }
 console.log("Join diagnostics controller tests passed (supersede/status/poll/cancel/context/sample/Lens)");

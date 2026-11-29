@@ -1076,8 +1076,8 @@ function JoinLensImpl({
     }
     // App-owned diagnosticsLoading must clear here — Host interrupt alone is not enough
     // if the heavy RPC never settles (stuck DuckDB / queued worker).
-    onCancelDiagnostics?.();
-    void cancelRunningQuery().catch(() => {});
+    if (onCancelDiagnostics) onCancelDiagnostics();
+    else void cancelRunningQuery().catch(() => {});
   }
 
   function runNearMiss() {

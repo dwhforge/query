@@ -169,6 +169,24 @@ async function releaseJoin(page: Page, command: JoinCommand) {
   await page.evaluate((command) => (window as any).__dwhE2eJoinHolds.settled(command), command);
 }
 
+test("No match finishes Finding gaps in an unsaved Help Lab", async () => {
+  const { page } = session;
+  await openLab(page); // Help Lab has no saved project path (ProjectController uses null).
+  const noMatch = page.getByTestId("join-lens-no-match");
+  await expect(noMatch).toHaveAttribute("aria-pressed", "false");
+  await armJoin(page, "join_diagnostics");
+  try {
+    await noMatch.click(); // Small local CSV fixture automatically runs diagnostics.
+    await startedJoin(page, "join_diagnostics");
+    await expect(page.getByRole("status").filter({ hasText: "Finding gaps…" })).toBeVisible();
+  } finally {
+    await releaseJoin(page, "join_diagnostics");
+  }
+  await expect(page.getByText(/^Finding gaps…/i)).toHaveCount(0);
+  await expect(joinPanel(page).getByRole("button", { name: /^Left input rows/ })).toBeVisible();
+  await expect(noMatch).toHaveAttribute("aria-pressed", "true");
+});
+
 test("Join numeric progress stops on cancel and rejects an outstanding poll after cleanup", async () => {
   const { page } = session;
   await openLab(page);

@@ -25,8 +25,13 @@ export function transitionQueryContext(previous: QueryContext | null, input: Que
   return { ...input, revision: (previous?.revision ?? 0) + 1 };
 }
 
-export function isCurrentQueryContext(captured: QueryContext, current: QueryContext): boolean {
-  return captured === current;
+/** Also check live project state: refs can change before the next renderer update. */
+export function isCurrentQueryContext(
+  captured: QueryContext, current: QueryContext | null, project: Project, projectFile: string | null | undefined,
+): boolean {
+  return captured === current && captured.projectUid === project.project_uid &&
+    captured.workspace === project.workspace && captured.connections === project.connections &&
+    captured.sources === project.sources && captured.projectFile === (projectFile ?? undefined);
 }
 
 export type { JoinNavigationTarget } from "../matching/navigationTypes";

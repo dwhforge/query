@@ -127,13 +127,12 @@ import { projectMatchingBaseline } from "./app/matching/relationships";
 import { explainJoinKey } from "./lib/bridge";
 import { MatchingWorkspace } from "./components/MatchingWorkspace";
 import { DatasetMatchingWorkspace } from "./components/matching/DatasetMatchingWorkspace";
-import { fullJoinContext } from "./app/matching/fullJoinContext";
-import { matchingDatasetApprovedPage, matchingDatasetPublishSource, matchingAcceptDraft, matchingPlanCommit } from "./lib/bridge";
+import { matchingDatasetApprovedPage, matchingDatasetPublishSource } from "./lib/bridge";
 import { saveDatasetMatching } from "./app/matching/saveDatasetMapping";
 import { createMatchingDemoSession } from "./app/matching/executionPolicy";
 import { buildLensMatchingPlan } from "./app/matching/planDefaults";
-import { matchingSaveRevision, persistMatchingSession } from "./app/matching/persistSave";
-import { commitMatchingSession } from "./app/matching/commitSave";
+import { matchingSaveRevision } from "./app/matching/saveRevision";
+import type { MatchingSaveResult } from "./app/matching/matchingSaveResult";
 import {
   emptyMatchingSession,
   newMatchingSessionId,
@@ -195,7 +194,6 @@ import { batchContextFingerprint } from "./lib/joinLensBatch";
 import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
 import { lookupAdvancedMatching, commitAdvancedMatching as commitAdvancedMatchingSvc, reconcileAdvancedContext, runAdvancedMatching as runAdvancedMatchingSvc } from "./app/matching/advanced";
-import type { MatchingSaveResult } from "./app/matching/persistSave";
 import { matchingWriteRefusal } from "./app/matching/executionPolicy";
 import type { TupleBatchCommitResult, TupleBatchCommitReceipt } from "./lib/joinLensBatchCommit";
 import type { LensTupleMapping } from "./lib/joinLensConfirm";
@@ -5484,7 +5482,7 @@ function App() {
               // ADR-0051 / matching-workspace: Join Lens Find Matches opens
               // MatchingWorkspace (Basic/Advanced). Dataset Matching is only for
               // unbound + Matching entry — not JOIN-bound Find Matches.
-              const fullJoin = tab.joinBinding ? fullJoinContext(project.workspace, tab) : null;
+              // (fullJoinContext cannot apply here: Dataset requires !joinBinding.)
               const useDatasetMatching =
                 !tab.joinBinding &&
                 !tab.targetMapId &&
@@ -5497,17 +5495,14 @@ function App() {
                 >
                   {useDatasetMatching ? (
                     <DatasetMatchingWorkspace
-                      workspace={fullJoin?.workspace ?? project.workspace}
+                      workspace={project.workspace}
                       connections={connections}
                       sources={sources}
                       projectRef={projectRefContext(project, projectPath)}
-                      initialPlan={fullJoin?.plan}
-                      lockedBindings={fullJoin?.locked}
                       autoEvaluate={false}
                       active={on}
                       showLabGuide={!!activeLabTask}
                       onSaveProject={() => { void handleSaveProject(); }}
-                      initialMapId={fullJoin && (project.workspace.key_maps ?? []).some(m => m.id === tab.targetMapId && (!m.storage || m.storage.kind === "seed" || m.storage.kind === "source") && m.time_mode !== "range_scd") ? tab.targetMapId : undefined}
                       mapOptions={(project.workspace.key_maps ?? []).filter(m => (!m.storage || m.storage.kind === "seed" || m.storage.kind === "source") && m.time_mode !== "range_scd").map(m => ({ id: m.id, name: m.name || m.id, kind: m.storage?.kind ?? "seed", fromArity: fromColumnsEff(m).length, outputArity: outputColumnsEff(m).length }))}
                       onOpenSavedMap={mapId => {
                         const map = projectRef.current.workspace.key_maps?.find(m => m.id === mapId);
@@ -5629,50 +5624,13 @@ function App() {
                     onSaveToMap={async ({ session }) => {
                       if (session.joinBinding && session.advancedRun) return commitAdvancedMatching(session);
                       if (session.joinBinding) return commitBasicMatching(session);
-                      if (mapWritesInFlight.current) {
-                        return { status: "refused", message: "A Mapping write is already in progress. Retry after it finishes." };
-                      }
-                      const ownerUid = projectRef.current.project_uid;
-                      const revision = matchingSaveRevision(session);
-                      const isSessionCurrent = () =>
-                        projectRef.current.project_uid === ownerUid &&
-                        matchingTabsLiveRef.current.some((s) => s.id === session.id && matchingSaveRevision(s) === revision);
-                      let ownWriteStarted = false;
-                      // Cover baseline reads/planning as well as the existing persistent write.
-                      mapWritesInFlight.current += 1;
-                      try {
-                        return await persistMatchingSession(session, {
-                          isSessionCurrent,
-                          plan: (s, opts) => commitMatchingSession(s, opts, {
-                            acceptDraft: matchingAcceptDraft,
-                            planCommit: matchingPlanCommit,
-                          }),
-                          context: () => {
-                            const current = projectRef.current;
-                            const editor = keyMapTabsLiveRef.current.find((t) => t.map.id === session.targetMapId);
-                            return {
-                              owner: JSON.stringify([current.project_uid, projectPath, current.last_dbt_export_path, current.connections, current.pg_import]),
-                              map: current.workspace.key_maps?.find((m) => m.id === session.targetMapId),
-                              externalSeed: !!current.last_dbt_export_path,
-                              refusal: (session.targetMapId ? importWriteRefusal(current.pg_import, session.targetMapId) : null) ??
-                                (editor?.localDraft || dirtyDeltaHasChanges(editor?.dirtyDelta) || (editor?.saveInFlight && !ownWriteStarted) || editor?.saveApi?.isSaving()
-                                  ? "Save or discard the Mapping editor draft first." : null),
-                            };
-                          },
-                          readSource: async (map, keys) => {
-                            const current = projectRef.current;
-                            const resolved = resolveKeyMapConnection(current, map, current.connections, true);
-                            if (!resolved.ok) throw new Error(resolved.error);
-                            return (await readKeyMap(map, resolved.dsn, { fromExact: keys })).entries;
-                          },
-                          saveMap: (map, dirtyDelta) => {
-                            ownWriteStarted = true;
-                            return saveKeyMapToProject(map, { dirtyDelta, preserveEditorDraft: true });
-                          },
-                        });
-                      } finally {
-                        mapWritesInFlight.current -= 1;
-                      }
+                      // Phase 1b: dead commitSave/persistMatchingSession path removed.
+                      // Supported Mapping writes are JOIN-bound Basic/Advanced only.
+                      return {
+                        status: "refused",
+                        message:
+                          "Matching Save requires a JOIN-bound Find Matches session (Basic or Advanced). Reopen Find Matches from the Join.",
+                      };
                     }}
                   />
                   )}

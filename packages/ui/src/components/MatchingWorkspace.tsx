@@ -42,7 +42,7 @@ import {
 } from "../app/matching/semanticExpand";
 import { loadFixtureTrial } from "../app/matching/runTrial";
 import { LIVE_TRIAL_UNAVAILABLE, matchingWriteRefusal } from "../app/matching/executionPolicy";
-import type { MatchingSaveResult } from "../app/matching/persistSave";
+import type { MatchingSaveResult } from "../app/matching/matchingSaveResult";
 import type {
   MatchingFieldRole,
   MatchingPlanDraft,

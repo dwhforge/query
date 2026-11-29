@@ -53,14 +53,15 @@ function boundSession(plan = basicPlan()): MatchingTabSession {
   });
 }
 function retrieval(): MatchingRetrieveResult {
+  // Host retrieve stamps evidence_revision ← plan.semantic_revision (here 2).
   return {
     candidates: [
-      { candidateId: "cand:t1", sessionId: "adv-test", targetId: "t1", outputValues: ["Acme Inc", "United States"], evidenceRevision: 1 },
-      { candidateId: "cand:t2", sessionId: "adv-test", targetId: "t2", outputValues: ["Widget", "Germany"], evidenceRevision: 1 },
+      { candidateId: "cand:t1", sessionId: "adv-test", targetId: "t1", outputValues: ["Acme Inc", "United States"], evidenceRevision: 2 },
+      { candidateId: "cand:t2", sessionId: "adv-test", targetId: "t2", outputValues: ["Widget", "Germany"], evidenceRevision: 2 },
     ],
     proposals: [{ proposalId: "prop:0", sessionId: "adv-test", mapKey: ["Acme", "US"], affectedSourceRows: 3,
       proposedCandidateId: "cand:t1", alternativeCandidateIds: ["cand:t2"],
-      state: "proposed", provenance: "fuzzy", semanticPlanRevision: 2, evidenceRevision: 1 }],
+      state: "proposed", provenance: "fuzzy", semanticPlanRevision: 2, evidenceRevision: 2 }],
     metrics: { mode: "trial", keysRequested: 1, keysProcessed: 1, keysUnprocessed: 0, candidatesScored: 2,
       llmCalls: 0, llmRetries: 0, durationMs: 5, stopReason: "complete",
       keyCap: 20, shortlistPerKey: 40, llmPerKey: 10, maxLlmCalls: 220, localUniverse: 10000 },
@@ -73,7 +74,7 @@ function retrieval(): MatchingRetrieveResult {
 function snapshot(planRev = 2): MatchingJoinSnapshot {
   const plan = advancedPlan(planRev);
   return {
-    sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1, plan,
+    sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: planRev, plan,
     acquisition: { queryId: "fact", joinIndex: 1, rightQueryId: "dim", scope: "all",
       sourceFields: ["vendor_name", "region"], targetFields: ["id", "vendor_name", "region"],
       sourceRows: [{ mapKey: ["Acme", "US"], fields: { vendor_name: "Acme", region: "US" }, affectedSourceRows: 3 }],
@@ -112,7 +113,7 @@ for (const change of ["none", "decision", "stale", "closed", "plan", "source-rep
       if (change === "closed") latest = undefined;
       if (change === "plan") latest = invalidateRunOnPlanChange(latest!);
       return { sessionId: adapted.id, runId: change === "run-reply" ? "foreign" : adapted.advancedRun!.id,
-        evidenceRevision: 1, sourceParts: change === "source-reply" ? ["foreign"] : ["Acme", "US"],
+        evidenceRevision: 2, sourceParts: change === "source-reply" ? ["foreign"] : ["Acme", "US"],
         page: { offset: args.lookup.page.offset, text: args.lookup.page.text }, total: 0, pageSize: 20, universeCount: 2, universeCap: 10000, candidates: [] };
     },
   });
@@ -134,7 +135,7 @@ for (const change of ["none", "decision", "stale", "closed", "plan", "source-rep
   assert.equal(p.proposedCandidateId, "cand:t1");
   assert.deepEqual(p.alternativeCandidateIds, ["cand:t1", "cand:t2"], "proposed candidate stays selectable in the ledger");
   assert.equal(p.affectedSourceRows, 3);
-  assert.equal(p.evidenceRevision, 1);
+  assert.equal(p.evidenceRevision, 2);
   assert.equal(p.runId, "adv-test:1");
   assert.equal(p.edges?.length, 2, "per-source candidate scores preserved");
   assert.equal(p.edges?.[0]?.metric, "contextual");
@@ -204,7 +205,7 @@ assert.throws(() => adaptAdvancedSnapshot(boundSession(advancedPlan()), { ...sna
   }), /confirmed plan/i);
   const id = advancedRunIdentity(s);
   assert.match(id.runId, /^adv-test:\d+:\d+$/);
-  assert.equal(id.evidenceRevision, 1);
+  assert.equal(id.evidenceRevision, 2, "evidence token tracks plan.semanticRevision");
 }
 
 // ── Explicit invalidation ───────────────────────────────────────────────────
@@ -348,7 +349,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
       verifyCalls++;
       assert.equal(args.verification.expectedSnapshot.runId, "adv-test:1");
       assert.deepEqual(args.verification.decisions.map((d) => d.outputValues), [["Acme Inc", "United States"]]);
-      return { sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1,
+      return { sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 2,
         materialized: [{ sourceParts: ["Acme", "US"], outputValues: ["Acme Inc", "United States"], candidateId: "cand:t1" }] };
     },
     write: async (latest: MatchingTabSession, materialized: { sourceParts: string[]; outputValues: string[] }[]) => {
@@ -432,7 +433,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   ]) {
     await assert.rejects(runAdvancedMatching(s, { ...ctx, latest: () => latest }), /context changed while retrieving/);
   }
-  for (const patch of [{ sessionId: "foreign" }, { runId: "old" }, { evidenceRevision: 2 },
+  for (const patch of [{ sessionId: "foreign" }, { runId: "old" }, { evidenceRevision: 9 },
     { plan: { ...snapshot().plan, scope: "selected" as const } }]) {
     await assert.rejects(runAdvancedMatching(s, {
       ...ctx, acquire: async args => ({ ...snapshot(), runId: args.runId, ...patch }),
@@ -460,7 +461,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   const s = adapted;
   const decided = applyDecision(s, s.proposals[0]!.proposalId, "confirm_proposed", "cand:t1");
   const pending: MatchingTabSession = { ...decided, commitLifecycle: { status: "pending", runId: s.advancedRun!.id } };
-  const verified = { sessionId: s.id, runId: s.advancedRun!.id, evidenceRevision: 1,
+  const verified = { sessionId: s.id, runId: s.advancedRun!.id, evidenceRevision: 2,
     materialized: [{ candidateId: "cand:t1", sourceParts: ["Acme", "US"], outputValues: ["Acme Inc", "United States"] }] };
   let writes = 0;
   const ctx = {

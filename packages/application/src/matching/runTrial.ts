@@ -1,5 +1,5 @@
 /** Apply plan → fixture or host retrieval proposals (ADR-0044). */
-import type { MatchingRetrieveRequest, MatchingRetrieveResult } from "./hostTypes";
+import type { MatchingRetrieveResult } from "./hostTypes";
 import { MATCHING_CAPS } from "../lib/matchingCaps";
 import {
   FIXTURE_PLAN,
@@ -156,45 +156,17 @@ export function loadFixtureTrial(session: MatchingTabSession): MatchingTabSessio
   };
 }
 
-/** Explicit demo or live retrieve. Rejections leave the caller's draft untouched. */
+/**
+ * Demo-only trial entry. Live JOIN Matching uses Basic/Advanced acquisition —
+ * the former live retrieve branch here had no production callers (Phase 1b Slice 1).
+ */
 export async function runMatchingTrial(
   session: MatchingTabSession,
-  live?: {
-    sourceRows: {
-      mapKey: string[];
-      fields: Record<string, string>;
-      affectedSourceRows?: number;
-    }[];
-    targetRows: {
-      targetId: string;
-      fields: Record<string, string>;
-      outputValues: string[];
-    }[];
-  },
-  retrieve?: (args: MatchingRetrieveRequest) => Promise<MatchingRetrieveResult>,
 ): Promise<MatchingTabSession> {
   if (session.executionMode === "demo") return loadFixtureTrial(session);
-  if (!session.plan) throw new Error("Live matching unavailable: confirm a plan first.");
-  if (!live?.sourceRows.length || !live.targetRows.length) {
-    throw new Error("Live matching unavailable: source and target rows must both be non-empty. No fixture fallback was used.");
-  }
-  if (!retrieve) {
-    throw new Error("Live matching unavailable: retrieve port was not supplied.");
-  }
-  const out = await retrieve({
-    sessionId: session.id,
-    plan: session.plan,
-    mode: "trial",
-    sourceRows: live.sourceRows.map((r) => ({
-      mapKey: r.mapKey,
-      fields: r.fields,
-      affectedSourceRows: r.affectedSourceRows ?? 1,
-    })),
-    targetRows: live.targetRows,
-    llmBudgetRemaining: MATCHING_CAPS.maxLlmCallsPerRun,
-    allowExpand: true,
-  });
-  return installMatchingRetrieval(session, out);
+  throw new Error(
+    "Live matching trial is unavailable. Use Find Matches (Basic/Advanced) for JOIN-bound live runs.",
+  );
 }
 
 /** Shared trial projection also consumes Host acquisition's already-run retrieval. */

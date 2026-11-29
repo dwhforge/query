@@ -212,9 +212,12 @@ function advancedPlanForAcquire(plan: MatchingPlanDraft, targetRef: string): Mat
 /** Build the immutable JOIN acquisition identity (runId / evidence revision).
  * Host requires runId = "<sessionId>:<non-empty>". */
 export function advancedRunIdentity(session: MatchingTabSession): { runId: string; evidenceRevision: number } {
+  // Must match Host retrieve stamps (proposal/candidate evidence_revision ← plan.semantic_revision).
+  // A hard-coded 1 made advancedHighConfidenceIds empty for every real Advanced plan.
+  const evidenceRevision = Math.max(1, session.plan?.semanticRevision ?? 1);
   return {
     runId: `${session.id}:${session.generation + 1}:${Date.now()}`,
-    evidenceRevision: 1,
+    evidenceRevision,
   };
 }
 

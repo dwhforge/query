@@ -26,6 +26,7 @@ Keep command→request→response registry as an **open infra task**. Prefer max
 
 ## Phase 1b — Matching domain authority
 
+**Delivered for review:** [phase1b-completion](rust-domain-authority-phase1b-completion.md), [invariant audit](rust-domain-authority-phase1b-invariant-audit.md).  
 See [phase1b-plan](rust-domain-authority-phase1b-plan.md). Summary:
 
 1. Eliminate verified-dead `commitSave` / related surfaces (do not port).

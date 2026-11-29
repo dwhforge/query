@@ -362,6 +362,28 @@ mod merge_matrix_tests {
     }
 
     #[test]
+    fn phase1b_scale_measurements_10_100_1000() {
+        use std::time::Instant;
+        for n in [10usize, 100, 1000] {
+            let decisions: Vec<_> = (0..n)
+                .map(|i| dec(&[&format!("k{i}")], &[&format!("o{i}")], 1))
+                .collect();
+            let t0 = Instant::now();
+            let items = plan_bulk_confirm(&decisions, &HashMap::new(), &HashMap::new(), &HashSet::new());
+            let delta = merge_items_to_dirty_delta(&items, &["id".into()], &HashMap::new()).unwrap();
+            let fp = matching_persist_plan_fingerprint(&decisions, &delta);
+            let elapsed = t0.elapsed();
+            let bytes = serde_json::to_vec(&delta).map(|v| v.len()).unwrap_or(0);
+            eprintln!(
+                "phase1b scale n={n}: plan+delta+fp={elapsed:?} upserts={} dirty_delta_bytes={bytes} fp={fp}",
+                delta.upserts.len()
+            );
+            assert_eq!(delta.upserts.len(), n);
+            assert_eq!(fp.len(), 16);
+        }
+    }
+
+    #[test]
     fn conflicting_proposals_block_bulk() {
         let decisions = vec![
             dec(&["a1", "Eurpope"], &["1"], 1),

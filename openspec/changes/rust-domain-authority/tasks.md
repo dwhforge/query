@@ -91,7 +91,7 @@ Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.
   - [x] Slice 4 — commit-plan → Phase 1a KeyMap dirty delta; Saved only after persist; receipts bind decision set
   - [x] Slice 5 — LLM Host registry registration; generated observational contracts; shrink Views
   - [x] Slice 6 — Basic/Advanced/Dataset invariant ownership audit (no scorer unify)
-  - [ ] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI, completion report + SHA
+  - [x] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI, completion report + SHA — [report](../../../docs/plans/rust-domain-authority-phase1b-completion.md)
 - [ ] **1c** Authoring graph-deps + caps — **do not start** until 1b reviewed
 - [ ] **1d** Tuple mapping plan authority — **do not start** until 1b reviewed
 - [ ] Close UI sole-authority gates for migrated rules

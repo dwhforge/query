@@ -1,7 +1,7 @@
 # Phase 1a completion report — Rust KeyMap domain authority
 
-**Tested tip (implementation):** _(filled after commit)_  
-**Docs pin:** _(filled after pin)_  
+**Tested tip (implementation):** `c031b4b020d56c2d67532e3ead0fb86f374756e0`  
+**Docs pin:** _(this commit)_  
 **Prior accepted HEAD:** `d0046839a139673d6aed3480120e408b46d6f21b`
 
 ## Verdict

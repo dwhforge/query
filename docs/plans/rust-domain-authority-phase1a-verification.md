@@ -1,7 +1,7 @@
 # Phase 1a verification — KeyMap authority + ProjectContext
 
-**Tested HEAD:** `120905effaf06c3bf03e0221e1be9d7065764e9e`  
-**Prior reviewed HEAD:** `e07ce83ec4f0076ce8f8de417794b907eacbc22c`  
+**Tested HEAD:** `c031b4b020d56c2d67532e3ead0fb86f374756e0` (completion: [phase1a-completion](rust-domain-authority-phase1a-completion.md))  
+**Prior reviewed HEAD:** `d0046839a139673d6aed3480120e408b46d6f21b`  
 **Policy:** [ADR-0057](../adr/0057-canonical-domain-no-dual-representation.md), [ADR-0030](../adr/0030-project-format-version.md) — CURRENT format only; no automatic migration.
 
 ## Commits

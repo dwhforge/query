@@ -77,14 +77,23 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
   - [x] Matching: Fixture provenance, revision semantics, scoped nullable registries (see Phase 1 handoff)
   - [x] Phase 1 handoff plan written — [rust-domain-authority-phase1-handoff.md](../../../docs/plans/rust-domain-authority-phase1-handoff.md)
 
-## 2. Phase 1 — reuse existing Rust (AFTER **Z4 + Phase 1 handoff review**)
+## 2. Phase 1 — reuse existing Rust
 
-Do **not** begin until authorized. Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.md).
+Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.md).  
+**1b plan (approved):** [phase1b-plan](../../../docs/plans/rust-domain-authority-phase1b-plan.md). Baseline `10e6ce5`.
 
-- [ ] **1a** KeyMap validate/SCD/dirty-delta authority
-- [ ] **1b** Matching **domain authority** + batched commit (eligibility, state, completeness, coverage, revisions, fixture refusal, FinalDiff; not RPC batch alone)
-- [ ] **1c** Authoring graph-deps + caps
-- [ ] **1d** Tuple mapping plan authority
+- [x] **1a** KeyMap validate/SCD/dirty-delta authority — architecturally accepted (Final Review)
+- [ ] **1b** Matching domain authority — **authorized**; implement slices 0→7 per phase1b-plan
+  - [x] Slice 0 — docs / OpenSpec (this checklist + plan land)
+  - [ ] Slice 1 — eliminate verified-dead Save / trial / joinLens surfaces; preserve Basic/Advanced/Dataset
+  - [ ] Slice 2 — auto vs manual confirm eligibility matrix in Rust
+  - [ ] Slice 3 — process-local Host run cache (bounds, cancel/supersede install guard, multi-tab)
+  - [ ] Slice 4 — commit-plan → Phase 1a KeyMap dirty delta; Saved only after persist; receipts bind decision set
+  - [ ] Slice 5 — LLM Host registry registration; generated observational contracts; shrink Views
+  - [ ] Slice 6 — Basic/Advanced/Dataset invariant ownership audit (no scorer unify)
+  - [ ] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI, completion report + SHA
+- [ ] **1c** Authoring graph-deps + caps — **do not start** until 1b reviewed
+- [ ] **1d** Tuple mapping plan authority — **do not start** until 1b reviewed
 - [ ] Close UI sole-authority gates for migrated rules
 - [ ] Continue RPC surface narrowing with each vertical slice (not a broad SDK refactor); new RPCs ship with ts-rs types only
 

@@ -65,7 +65,7 @@ Product decisions and behavior contracts are not optional context.
 
 ### Active OpenSpec changes
 
-- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Zero manual domain mapping ([audit](docs/plans/zero-manual-domain-mapping-audit.md)); Phase 1 suspended pending review. Strong contracts; no repo restructure / no wholesale TS rewrite. See also [domain migration audit](docs/plans/rust-domain-migration-audit.md).
+- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Zero manual domain mapping ([audit](docs/plans/zero-manual-domain-mapping-audit.md)); **Phase 1a accepted**; **Phase 1b Matching** authorized ([plan](docs/plans/rust-domain-authority-phase1b-plan.md)). Strong contracts; no repo restructure / no wholesale TS rewrite. See also [domain migration audit](docs/plans/rust-domain-migration-audit.md).
 
 - [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md). Domain authority follow-on: ADR-0056.
 

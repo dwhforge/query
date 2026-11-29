@@ -84,7 +84,7 @@ Freeze layout; no new crate/service; no arbitrary MCP RPC escape hatch.
 | Slice | Reuse | New? | TS cut-over | Acceptance | Risks |
 |-------|-------|------|-------------|------------|-------|
 | **1a KeyMap identity / validate / SCD / dirty-delta** | `model.rs` `*_eff`/`validate`/`parse_scd_bound`; `key_map_delta`; existing `write_key_map` | Optional validate/expose for parity | Application `keyMap.ts` / `scdBound.ts` non-authoritative or Host; UI edit-store / `keyMapQuery` not sole gate | Golden fixtures; mutation boundary rejects invalid | Editor draft feedback; blank/arity/SCD diffs |
-| **1b Matching batch accept+plan** | `accept_draft_decision`, `plan_bulk_confirm`, `gate_commit_write_policy` | **Yes:** one Host command; shared registry once + indexes once | `commitSave.ts` cut over | Stale/conflict/ambiguous/saved/demo/incomplete/replacement; bench 10/100/1000; plan ≠ save | Registry trust; all-or-none; accidental per-decision loop in Rust |
+| **1b Matching domain authority** | `accept_draft_decision`, `plan_bulk_confirm`, acquire/verify, caps; Phase 1a KeyMap write | **Yes:** process-local run cache; auto vs manual eligibility; commit-plan→dirty delta; Host LLM register | Eliminate dead `commitSave` path; Basic/Advanced Save cut over; generated observational DTOs | See [phase1b-plan](../../../docs/plans/rust-domain-authority-phase1b-plan.md); bench 10/100/1000; plan ≠ save; Saved after persist | Cache bounds/late-install; freshness ≠ membership; Dataset scorer deferred |
 | **1c Graph authoring deps + caps** | Caps: `matching/caps.rs` + `matching_caps`. Graph: do **not** raw-swap `direct_deps_ex` | **Yes:** authoring-deps op | `graphDeps.ts` + mappingCreate dup; caps → fetch/generated | Cycles, missing IDs, external refs, placeholders, query-backed maps | Compiler vs authoring |
 | **1d Tuple mapping** | KeyMap validate + existing batch tuple paths | Domain plan ops if missing | `keyMap/tupleMapping.ts` | ADR-0050/0051 arity/overwrite/all-or-nothing | Partial batch apply |
 
@@ -143,4 +143,4 @@ No sync RPC per keystroke; debounce/batch draft validation if needed. Matching b
 
 ## Explicit non-goals this change
 
-No new crate, no MCP, no Docker, no package moves, no blanket file ports, no equating dataset preflight APIs with acquired-evaluation APIs by name alone, no stateful Rust editing session without separate approval.
+No new crate, no MCP, no Docker, no package moves, no blanket file ports, no equating dataset preflight APIs with acquired-evaluation APIs by name alone. Process-local Matching **evidence** cache is approved for Phase 1b (not a stateful editor session; no disk Matching session store).

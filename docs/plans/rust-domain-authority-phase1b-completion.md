@@ -2,7 +2,7 @@
 
 **Status:** Slices 0–7 delivered for review. **Do not start Phase 1c / 1d / Phase 2** without review.  
 **Baseline:** `10e6ce5f3ff1ef8f5b1b05cccb6cb775ae01ad37`  
-**Tip (this report):** `149dcf631b73d376564f4b7475c1b78d3d317023`  
+**Tip (this report):** `06363604b5e1a4c6e53cd9b7ed45fe991a736a8e` (Slice 7 body `149dcf6`)  
 **Plan:** [rust-domain-authority-phase1b-plan.md](rust-domain-authority-phase1b-plan.md)  
 **Invariant audit:** [rust-domain-authority-phase1b-invariant-audit.md](rust-domain-authority-phase1b-invariant-audit.md)
 

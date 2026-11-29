@@ -606,6 +606,12 @@ export function matchingAuthorizeJoinSave(
   return invoke("matching_authorize_join_save", args);
 }
 
+export function matchingAuthorizeBasicSave(
+  args: import("@dwhforge/contracts").MatchingAuthorizeBasicSaveArgs,
+): Promise<import("@dwhforge/contracts").MatchingAuthorizeJoinSaveResult> {
+  return invoke("matching_authorize_basic_save", args);
+}
+
 export function matchingAutoEligible(
   args: import("@dwhforge/contracts").MatchingAutoEligibleArgs,
 ): Promise<import("@dwhforge/contracts").MatchingAutoEligibleResult> {

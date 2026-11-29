@@ -407,10 +407,14 @@ export async function commitAdvancedMatching(
         candidateId?: string; confirmMode: "manual" | "automatic";
         manualLookup?: MatchingLookupPage;
       }[];
+      mapBaseline: { fromParts: string[]; outputValues: string[] }[];
       mapLive: { fromParts: string[]; outputValues: string[] }[];
+      explicitReplaceKeys: string[][];
     }) => Promise<{
+      ok: boolean; blockedReason?: string | null;
       sessionId: string; runId: string; evidenceRevision: number;
       materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[];
+      finalDiff?: import("./types").MatchingFinalDiffRow[];
     }>;
     verify: (args: MatchingAcquireJoinArgs & {
       verification: {
@@ -468,11 +472,20 @@ export async function commitAdvancedMatching(
     runId: run.id,
     evidenceRevision: run.evidenceRevision,
     decisions: authorizeDecisions,
+    mapBaseline: session.mapBaseline,
     mapLive: session.mapLive,
+    explicitReplaceKeys: session.explicitReplaceKeys.map((token) => {
+      try { return JSON.parse(token) as string[]; } catch { return [token]; }
+    }),
   });
+  if (!authorized.ok) {
+    return refused(authorized.blockedReason
+      ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
+      : "Host merge classify blocked Save. Draft retained.");
+  }
   if (authorized.sessionId !== session.id || authorized.runId !== run.id
     || authorized.evidenceRevision !== run.evidenceRevision
-    || authorized.materialized.length !== selections.length) {
+    || !authorized.materialized.length) {
     return refused("Host authorize refused or returned mismatched evidence. Draft retained.");
   }
   const request: MatchingAcquireJoinArgs = {
@@ -506,12 +519,16 @@ export async function commitAdvancedMatching(
   const latest = ctx.latest();
   if (!latest || advancedReviewRevision(latest) !== revision || latest.commitLifecycle?.status !== "pending"
     || latest.commitLifecycle.runId !== run.id || !ctx.isContextCurrent(latest) || verified.sessionId !== session.id || verified.runId !== run.id
-    || verified.evidenceRevision !== run.evidenceRevision || verified.materialized.length !== selections.length
-    || selections.some(d => verified.materialized.filter(v => v.candidateId === d.candidateId
+    || verified.evidenceRevision !== run.evidenceRevision
+    || verified.materialized.length !== authorized.materialized.length
+    || authorized.materialized.some(d => verified.materialized.filter(v => v.candidateId === d.candidateId
       && mapKeyToken(v.sourceParts) === mapKeyToken(d.sourceParts)
       && mapKeyToken(v.outputValues) === mapKeyToken(d.outputValues)).length !== 1))
     return refused("Context changed during live verification. Draft retained.");
-  const written = await ctx.write(latest, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })));
+  const withDiff = authorized.finalDiff?.length
+    ? { ...latest, hostFinalDiff: authorized.finalDiff }
+    : latest;
+  const written = await ctx.write(withDiff, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })));
   if (written.result !== "applied" || !written.receipt) return { status: written.result === "error" ? "error" : "refused", message: written.message };
   const after = ctx.latest();
   if (!after) return refused("Matching session was closed before acknowledgement. Inspect the project.");

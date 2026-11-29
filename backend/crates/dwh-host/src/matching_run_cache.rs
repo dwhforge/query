@@ -349,6 +349,26 @@ impl MatchingRunCache {
         expected_semantic_revision: Option<u64>,
         f: impl FnOnce(&MatchingJoinSnapshot) -> R,
     ) -> Result<R, MatchingRunCacheError> {
+        self.with_snapshot_mut(
+            project_key,
+            session_id,
+            run_id,
+            evidence_revision,
+            expected_semantic_revision,
+            |snap| f(snap),
+        )
+    }
+
+    /// Mutate cached Advanced snapshot in place (registration / lookup allowlist).
+    pub fn with_snapshot_mut<R>(
+        &mut self,
+        project_key: &str,
+        session_id: &str,
+        run_id: &str,
+        evidence_revision: u64,
+        expected_semantic_revision: Option<u64>,
+        f: impl FnOnce(&mut MatchingJoinSnapshot) -> R,
+    ) -> Result<R, MatchingRunCacheError> {
         let key = Self::entry_key(project_key, session_id, run_id);
         let entry = self.entries.get_mut(&key).ok_or(MatchingRunCacheError::RunMissing)?;
         if entry.project_key != project_key {
@@ -366,7 +386,13 @@ impl MatchingRunCache {
             }
         }
         entry.last_used = Instant::now();
-        Ok(f(&entry.snapshot))
+        let out = f(&mut entry.snapshot);
+        // Keep entry.evidence_revision aligned with snapshot (registration may bump).
+        entry.evidence_revision = entry.snapshot.evidence_revision;
+        entry.approx_bytes = serde_json::to_vec(&entry.snapshot)
+            .map(|v| v.len())
+            .unwrap_or(entry.approx_bytes);
+        Ok(out)
     }
 
     pub fn get(

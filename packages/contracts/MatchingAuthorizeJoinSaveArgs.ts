@@ -8,6 +8,14 @@ import type { MatchingMapRowSnapshot } from "./MatchingMapRowSnapshot";
  */
 export type MatchingAuthorizeJoinSaveArgs = { projectUid?: string, projectFile?: string, sessionId: string, runId: string, evidenceRevision: number, decisions: Array<MatchingAuthorizeDecision>, 
 /**
- * Live map rows for FinalDiff planning only (not warehouse SoT / not evidence).
+ * Prepare-time map snapshot for merge stale detection.
  */
-mapLive: Array<MatchingMapRowSnapshot>, };
+mapBaseline: Array<MatchingMapRowSnapshot>, 
+/**
+ * Live map rows for merge classify + FinalDiff (not warehouse SoT / not evidence).
+ */
+mapLive: Array<MatchingMapRowSnapshot>, 
+/**
+ * Keys the user explicitly agreed to overwrite (NeedsExplicitReplace → Replace).
+ */
+explicitReplaceKeys: Array<Array<string>>, };

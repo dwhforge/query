@@ -2,4 +2,8 @@
 import type { MatchingCandidate } from "./MatchingCandidate";
 import type { MatchingCandidateObservation } from "./MatchingCandidateObservation";
 
-export type MatchingRegisterRunCandidatesResult = { candidates: Array<MatchingCandidate>, observations: Array<MatchingCandidateObservation>, refusedTargetIds: Array<string>, };
+export type MatchingRegisterRunCandidatesResult = { candidates: Array<MatchingCandidate>, observations: Array<MatchingCandidateObservation>, refusedTargetIds: Array<string>, 
+/**
+ * Host evidence generation after install (bumped when registry changes).
+ */
+evidenceRevision: number, };

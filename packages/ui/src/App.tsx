@@ -191,7 +191,7 @@ import { MappingCreateWizard } from "./components/MappingCreateWizard";
 import { importWriteRefusal } from "./lib/pgImport";
 import { planBatchTupleMapping, planTupleMapping } from "./app/keyMap/tupleMapping";
 import { batchContextFingerprint } from "./lib/joinLensBatch";
-  import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingRunCacheEvict } from "./lib/bridge";
+  import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, matchingRunCacheEvict } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
 import { lookupAdvancedMatching, commitAdvancedMatching as commitAdvancedMatchingSvc, reconcileAdvancedContext, runAdvancedMatching as runAdvancedMatchingSvc } from "./app/matching/advanced";
 import { matchingWriteRefusal } from "./app/matching/executionPolicy";
@@ -3440,17 +3440,46 @@ function App() {
     };
     mapWritesInFlight.current++;
     try {
+      const authorizeDecisions = session.decisions
+        .filter(d => ["confirm_proposed", "choose_alternative"].includes(d.kind))
+        .map(d => ({
+          proposalId: d.proposalId,
+          kind: d.kind as "confirm_proposed" | "choose_alternative",
+          candidateId: d.candidateId ?? undefined,
+          confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
+        }));
+      const authorized = await matchingAuthorizeBasicSave({
+        projectUid: before.project_uid,
+        projectFile: projectPath ?? undefined,
+        sessionId: session.id,
+        runId: run.id,
+        evidenceRevision: run.evidenceRevision,
+        plan: session.plan,
+        scoreCutoff: run.scoreCutoff,
+        decisions: authorizeDecisions,
+        mapBaseline: session.mapBaseline,
+        mapLive: session.mapLive,
+        explicitReplaceKeys: session.explicitReplaceKeys.map((token) => {
+          try { return JSON.parse(token) as string[]; } catch { return [token]; }
+        }),
+      });
+      if (!authorized.ok) {
+        return refused(authorized.blockedReason
+          ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
+          : "Host Basic authorize blocked Save. Draft retained.");
+      }
+      if (!authorized.materialized.length) return refused("Host authorize returned no saveable tuples. Draft retained.");
       const verified = await matchingVerifyJoinTuples({ workspace: before.workspace, hostQueryId: b.hostQueryId,
         joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before, projectPath),
         verification: { sessionId: session.id, runId: run.id, semanticRevision: session.plan.semanticRevision,
           expectedSemanticRevision: session.plan.semanticRevision, evidenceRevision: run.evidenceRevision,
-          decisions: session.decisions.filter(d => ["confirm_proposed", "choose_alternative"].includes(d.kind)).map(d => ({
-            candidateId: d.candidateId!, sourceParts: d.mapKey,
-            outputValues: session.candidates.find(c => c.candidateId === d.candidateId)!.outputValues,
-            runId: d.expectedRunId!, evidenceRevision: d.expectedEvidenceRevision!,
+          decisions: authorized.materialized.map(d => ({
+            candidateId: d.candidateId, sourceParts: d.sourceParts,
+            outputValues: d.outputValues,
+            runId: run.id, evidenceRevision: run.evidenceRevision,
           })) } });
       if (mapWritesInFlight.current !== 1 || before !== projectRef.current || !latestCurrent() || verified.sessionId !== session.id || verified.runId !== run.id
-        || verified.evidenceRevision !== run.evidenceRevision || verified.materialized.length !== selections.length) return refused("Context changed during live verification. Draft retained.");
+        || verified.evidenceRevision !== run.evidenceRevision || verified.materialized.length !== authorized.materialized.length) return refused("Context changed during live verification. Draft retained.");
       const step = before.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
       if (step?.type !== "Join") return refused("Original JOIN is no longer available.");
       const materialized = verified.materialized.map(v => ({ leftOn: [...b.leftOn], rightOn: [...b.rightOn],
@@ -5579,6 +5608,8 @@ function App() {
                   <MatchingWorkspace
                     session={tab}
                     baseline={matchingBaselines.get(tab.id)}
+                    projectUid={project.project_uid}
+                    projectFile={projectPath}
                     onInspectJoin={tab.joinBinding ? async outputs => {
                       const latest = matchingTabsLiveRef.current.find(s => s.id === tab.id);
                       if (!latest || !basicContextCurrent(latest) || latest.commitLifecycle || matchingWriteRefusal(latest)) throw new Error("Original JOIN context unavailable or stale.");

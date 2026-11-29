@@ -351,7 +351,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
     isContextCurrent: (_: MatchingTabSession) => true,
     authorize: async () => {
       authorizeCalls++;
-      return { sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1, materialized: hostMaterialized };
+      return { ok: true, sessionId: "adv-test", runId: "adv-test:1", evidenceRevision: 1, materialized: hostMaterialized };
     },
     verify: async (args: VerifyArgs) => {
       verifyCalls++;
@@ -477,7 +477,7 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   let writes = 0;
   const ctx = {
     execution: {} as never, isContextCurrent: () => true,
-    authorize: async () => verified,
+    authorize: async () => ({ ok: true, ...verified }),
     verify: async () => verified,
     write: async () => { writes++; return { result: "error" as const, message: "not reached" }; },
     identity: () => "project:0", fingerprint: () => "next", navigationTarget: () => null, latest: () => pending,

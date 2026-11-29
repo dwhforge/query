@@ -60,6 +60,8 @@ import type { ExplainJoinKeyResult } from "../lib/bridge";
 type Props = {
   session: MatchingTabSession;
   baseline?: MappingProjection;
+  projectUid?: string;
+  projectFile?: string | null;
   onInspectJoin?: (outputs: (string | null)[]) => Promise<ExplainJoinKeyResult>;
   onLookupAdvanced?: (proposalId: string, page: MatchingLookupPage) => Promise<MatchingJoinLookupResult>;
   onRunBasic?: (session: MatchingTabSession) => Promise<MatchingTabSession>;
@@ -258,6 +260,8 @@ function planBlockers(plan: MatchingPlanDraft): string[] {
 export function MatchingWorkspace({
   session,
   baseline,
+  projectUid,
+  projectFile,
   onInspectJoin,
   onRunBasic,
   onLookupAdvanced,
@@ -614,12 +618,19 @@ export function MatchingWorkspace({
       let registeredViews: import("../app/matching/types").MatchingCandidateView[] = [];
       if (run && session.plan && expandTargetIds.length) {
         try {
+          const bindings = Object.entries(expanded.allowlistByProposal).map(([proposalId, targetIds]) => ({
+            proposalId,
+            targetIds: [...new Set(targetIds)],
+          }));
           const registered = await matchingRegisterRunCandidates({
+            projectUid,
+            projectFile: projectFile ?? undefined,
             sessionId: session.id,
             runId: run.id,
             evidenceRevision: run.evidenceRevision,
             plan: session.plan,
             targetIds: expandTargetIds,
+            bindings,
           });
           registeredViews = registered.candidates.map((c, i) => {
             const obs = registered.observations[i];
@@ -632,10 +643,32 @@ export function MatchingWorkspace({
               ),
               identityParts: obs?.identityParts,
               occurrences: obs?.occurrences ?? undefined,
-              evidenceRevision: c.evidenceRevision,
+              evidenceRevision: registered.evidenceRevision,
               runId: run.id,
             };
           });
+          // Host may bump evidence_revision when installing into the authoritative registry.
+          if (session.advancedRun && registered.evidenceRevision !== session.advancedRun.evidenceRevision) {
+            session = {
+              ...session,
+              advancedRun: {
+                ...session.advancedRun,
+                evidenceRevision: registered.evidenceRevision,
+                snapshot: {
+                  ...session.advancedRun.snapshot,
+                  evidenceRevision: registered.evidenceRevision,
+                },
+              },
+              candidates: session.candidates.map((c) => ({
+                ...c,
+                evidenceRevision: registered.evidenceRevision,
+              })),
+              proposals: session.proposals.map((p) => ({
+                ...p,
+                evidenceRevision: registered.evidenceRevision,
+              })),
+            };
+          }
         } catch {
           // run_missing / Basic-without-cache: keep known candidates only; never fabricate.
         }

@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use dwh_host::commands::keymap::KeyMapWhArgs;
 use dwh_host::commands::matching::{
-    MatchingAcquireJoinArgs, MatchingAuthorizeDecision, MatchingAuthorizeJoinSaveArgs,
-    MatchingAuthorizeJoinSaveResult, MatchingAutoEligibleArgs, MatchingAutoEligibleResult,
+    MatchingAcquireJoinArgs, MatchingAuthorizeBasicSaveArgs, MatchingAuthorizeDecision,
+    MatchingAuthorizeJoinSaveArgs, MatchingAuthorizeJoinSaveResult, MatchingAutoEligibleArgs,
+    MatchingAutoEligibleResult, MatchingRegisterBinding,
     MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs, MatchingRunCacheEvictArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
@@ -149,7 +150,9 @@ fn main() {
     MatchingAuthorizeJoinSaveArgs::export_all_to(&out).expect("export MatchingAuthorizeJoinSaveArgs");
     MatchingAuthorizeJoinSaveResult::export_all_to(&out)
         .expect("export MatchingAuthorizeJoinSaveResult");
+    MatchingAuthorizeBasicSaveArgs::export_all_to(&out).expect("export MatchingAuthorizeBasicSaveArgs");
     MatchingAuthorizeDecision::export_all_to(&out).expect("export MatchingAuthorizeDecision");
+    MatchingRegisterBinding::export_all_to(&out).expect("export MatchingRegisterBinding");
     MatchingAutoEligibleArgs::export_all_to(&out).expect("export MatchingAutoEligibleArgs");
     MatchingAutoEligibleResult::export_all_to(&out).expect("export MatchingAutoEligibleResult");
     dwh_engine::MatchingFinalDiffRow::export_all_to(&out).expect("export MatchingFinalDiffRow");

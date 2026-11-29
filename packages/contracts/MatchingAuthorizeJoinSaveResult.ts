@@ -2,5 +2,10 @@
 import type { MatchingFinalDiffRow } from "./MatchingFinalDiffRow";
 import type { MatchingFinalDiffSummary } from "./MatchingFinalDiffSummary";
 import type { MatchingJoinMaterialized } from "./MatchingJoinMaterialized";
+import type { MatchingMergeItem } from "./MatchingMergeItem";
 
-export type MatchingAuthorizeJoinSaveResult = { sessionId: string, runId: string, evidenceRevision: number, materialized: Array<MatchingJoinMaterialized>, finalDiff: Array<MatchingFinalDiffRow>, finalDiffSummary: MatchingFinalDiffSummary, };
+export type MatchingAuthorizeJoinSaveResult = { ok: boolean, blockedReason?: string, sessionId: string, runId: string, evidenceRevision: number, 
+/**
+ * Saveable materialized tuples when `ok` (Add / Replace / AlreadyMatches filtered to Apply set).
+ */
+materialized: Array<MatchingJoinMaterialized>, mergeItems: Array<MatchingMergeItem>, finalDiff: Array<MatchingFinalDiffRow>, finalDiffSummary: MatchingFinalDiffSummary, };

@@ -1,6 +1,6 @@
 # Phase 1a verification — KeyMap authority + ProjectContext
 
-**Tested HEAD:** _(filled after commit)_  
+**Tested HEAD:** `120905effaf06c3bf03e0221e1be9d7065764e9e`  
 **Prior reviewed HEAD:** `e07ce83ec4f0076ce8f8de417794b907eacbc22c`  
 **Policy:** [ADR-0057](../adr/0057-canonical-domain-no-dual-representation.md), [ADR-0030](../adr/0030-project-format-version.md) — CURRENT format only; no automatic migration.
 
@@ -11,7 +11,7 @@
 | ProjectContext | `1453281` | Accepted |
 | Canonical runtime contracts | `755b873` / `b99d560` | Accepted models |
 | No-legacy + Source bind + SCD | `f5969a9` / `e07ce83` | Refuse ≠6; import≠universal auth; SCD production gate |
-| Row identity + live PG + P2 | _(this tip)_ | `KeyMapRowId`; Host→warehouse integ; seed-name parity |
+| Row identity + live PG + P2 | `120905e` | `KeyMapRowId`; Host→warehouse integ; seed-name parity |
 
 ## format_version
 

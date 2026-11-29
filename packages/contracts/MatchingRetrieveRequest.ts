@@ -12,4 +12,8 @@ llmBudgetRemaining: number,
 /**
  * When true, attempt one expand pass if shortlist empty (still within caps).
  */
-allowExpand: boolean, };
+allowExpand: boolean, 
+/**
+ * Host-minted evidence generation for this run (independent of plan.semantic_revision).
+ */
+evidenceRevision: number, };

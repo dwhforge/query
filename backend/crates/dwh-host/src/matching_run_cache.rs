@@ -8,6 +8,7 @@
 
 use crate::commands::matching::MatchingJoinSnapshot;
 use crate::error::HostError;
+use dwh_engine::JoinTupleReport;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -23,6 +24,8 @@ pub enum MatchingRunCacheError {
     RunSuperseded,
     ProjectMismatch,
     CancelledInstall,
+    /// Serialized snapshot exceeds cache budget (not process RSS).
+    Oversized,
 }
 
 impl MatchingRunCacheError {
@@ -33,6 +36,7 @@ impl MatchingRunCacheError {
             Self::RunSuperseded => "run_superseded",
             Self::ProjectMismatch => "project_mismatch",
             Self::CancelledInstall => "run_install_cancelled",
+            Self::Oversized => "run_oversized",
         }
     }
 
@@ -60,12 +64,37 @@ struct CacheEntry {
 struct SessionGate {
     /// Bumped on cancel / close / semantic invalidate — late installs must match.
     install_generation: u64,
+    /// Host-minted run sequence (independent of wall-clock / client).
+    run_seq: u64,
+    /// Host-minted evidence generation (independent of plan.semantic_revision).
+    evidence_seq: u64,
+}
+
+/// Result of begin_acquire: Host-owned identity + install gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MintedAcquire {
+    pub run_id: String,
+    pub evidence_revision: u64,
+    pub install_generation: u64,
+}
+
+#[derive(Debug, Clone)]
+struct BasicCacheEntry {
+    project_key: String,
+    session_id: String,
+    run_id: String,
+    evidence_revision: u64,
+    report: JoinTupleReport,
+    approx_bytes: usize,
+    superseded: bool,
+    last_used: Instant,
 }
 
 /// Process-local evidence cache. Thread-safe via outer Mutex on HostState.
 #[derive(Debug)]
 pub struct MatchingRunCache {
     entries: HashMap<String, CacheEntry>,
+    basic_entries: HashMap<String, BasicCacheEntry>,
     sessions: HashMap<String, SessionGate>,
     max_runs: usize,
     max_bytes: usize,
@@ -82,6 +111,7 @@ impl MatchingRunCache {
     pub fn new(max_runs: usize, max_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            basic_entries: HashMap::new(),
             sessions: HashMap::new(),
             max_runs: max_runs.max(1),
             max_bytes: max_bytes.max(1),
@@ -107,13 +137,39 @@ impl MatchingRunCache {
         format!("{project_key}\0{session_id}")
     }
 
-    /// Reserve an install generation for an in-flight acquire. Late results must
-    /// present the same token or the snapshot is discarded.
-    pub fn begin_acquire(&mut self, project_key: &str, session_id: &str) -> u64 {
+    /// Reserve an install generation and mint Host-owned run identity.
+    /// Late results must present the same install_generation or are discarded.
+    pub fn begin_acquire(&mut self, project_key: &str, session_id: &str) -> MintedAcquire {
+        let sk = Self::session_key(project_key, session_id);
+        let gate = self.sessions.entry(sk).or_default();
+        gate.install_generation = gate.install_generation.saturating_add(1).max(1);
+        gate.run_seq = gate.run_seq.saturating_add(1).max(1);
+        gate.evidence_seq = gate.evidence_seq.saturating_add(1).max(1);
+        MintedAcquire {
+            run_id: format!("{session_id}:{}", gate.run_seq),
+            evidence_revision: gate.evidence_seq,
+            install_generation: gate.install_generation,
+        }
+    }
+
+    /// Install-generation only (Basic install after fuzzy suggest already minted).
+    pub fn begin_install_only(&mut self, project_key: &str, session_id: &str) -> u64 {
         let sk = Self::session_key(project_key, session_id);
         let gate = self.sessions.entry(sk).or_default();
         gate.install_generation = gate.install_generation.saturating_add(1).max(1);
         gate.install_generation
+    }
+
+    /// Mint identity without starting an Advanced acquire (Basic producer).
+    pub fn mint_identity(&mut self, project_key: &str, session_id: &str) -> (String, u64) {
+        let sk = Self::session_key(project_key, session_id);
+        let gate = self.sessions.entry(sk).or_default();
+        gate.run_seq = gate.run_seq.saturating_add(1).max(1);
+        gate.evidence_seq = gate.evidence_seq.saturating_add(1).max(1);
+        (
+            format!("{session_id}:{}", gate.run_seq),
+            gate.evidence_seq,
+        )
     }
 
     /// Cancel in-flight acquire for a session — bumps generation so late install fails.
@@ -135,6 +191,15 @@ impl MatchingRunCache {
         for k in doomed {
             self.remove_key(&k);
         }
+        let doomed_b: Vec<String> = self
+            .basic_entries
+            .iter()
+            .filter(|(_, e)| e.project_key == project_key && e.session_id == session_id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in doomed_b {
+            self.remove_basic_key(&k);
+        }
     }
 
     /// Project close / replace — drop every run for that project identity.
@@ -148,7 +213,81 @@ impl MatchingRunCache {
         for k in doomed {
             self.remove_key(&k);
         }
+        let doomed_b: Vec<String> = self
+            .basic_entries
+            .iter()
+            .filter(|(_, e)| e.project_key == project_key)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in doomed_b {
+            self.remove_basic_key(&k);
+        }
         self.sessions.retain(|k, _| !k.starts_with(&format!("{project_key}\0")));
+    }
+
+    /// Install Basic JoinTupleReport evidence under Host-minted identity.
+    pub fn try_install_basic(
+        &mut self,
+        project_key: &str,
+        session_id: &str,
+        run_id: &str,
+        evidence_revision: u64,
+        report: JoinTupleReport,
+    ) -> Result<(), MatchingRunCacheError> {
+        let approx_bytes = serde_json::to_vec(&report).map(|v| v.len()).unwrap_or(4096);
+        if approx_bytes > self.max_bytes {
+            return Err(MatchingRunCacheError::Oversized);
+        }
+        let key = Self::entry_key(project_key, session_id, run_id);
+        if let Some(old) = self.basic_entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
+        }
+        for e in self.basic_entries.values_mut() {
+            if e.project_key == project_key && e.session_id == session_id && e.run_id != run_id {
+                e.superseded = true;
+            }
+        }
+        self.basic_entries.insert(
+            key,
+            BasicCacheEntry {
+                project_key: project_key.to_string(),
+                session_id: session_id.to_string(),
+                run_id: run_id.to_string(),
+                evidence_revision,
+                report,
+                approx_bytes,
+                superseded: false,
+                last_used: Instant::now(),
+            },
+        );
+        self.total_bytes = self.total_bytes.saturating_add(approx_bytes);
+        self.enforce_bounds();
+        Ok(())
+    }
+
+    pub fn get_basic(
+        &mut self,
+        project_key: &str,
+        session_id: &str,
+        run_id: &str,
+        evidence_revision: u64,
+    ) -> Result<JoinTupleReport, MatchingRunCacheError> {
+        let key = Self::entry_key(project_key, session_id, run_id);
+        let entry = self
+            .basic_entries
+            .get_mut(&key)
+            .ok_or(MatchingRunCacheError::RunMissing)?;
+        if entry.project_key != project_key {
+            return Err(MatchingRunCacheError::ProjectMismatch);
+        }
+        if entry.superseded {
+            return Err(MatchingRunCacheError::RunSuperseded);
+        }
+        if entry.evidence_revision != evidence_revision {
+            return Err(MatchingRunCacheError::RunStale);
+        }
+        entry.last_used = Instant::now();
+        Ok(entry.report.clone())
     }
 
     /// Mark prior runs for the session superseded when a new run is installed.
@@ -160,7 +299,8 @@ impl MatchingRunCache {
         }
     }
 
-    /// Install after successful acquire. Refuses cancelled / superseded generations.
+    /// Install after successful acquire. Refuses cancelled / superseded generations
+    /// and snapshots that exceed the aggregate serialized-size budget alone.
     pub fn try_install(
         &mut self,
         project_key: &str,
@@ -173,6 +313,9 @@ impl MatchingRunCache {
             return Err(MatchingRunCacheError::CancelledInstall);
         }
         let approx_bytes = serde_json::to_vec(&snapshot).map(|v| v.len()).unwrap_or(4096);
+        if approx_bytes > self.max_bytes {
+            return Err(MatchingRunCacheError::Oversized);
+        }
         let key = Self::entry_key(project_key, &snapshot.session_id, &snapshot.run_id);
         if let Some(old) = self.entries.remove(&key) {
             self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
@@ -194,6 +337,36 @@ impl MatchingRunCache {
         self.entries.insert(key, entry);
         self.enforce_bounds();
         Ok(())
+    }
+
+    /// Borrow cached snapshot without cloning the full body (lookup helpers).
+    pub fn with_snapshot<R>(
+        &mut self,
+        project_key: &str,
+        session_id: &str,
+        run_id: &str,
+        evidence_revision: u64,
+        expected_semantic_revision: Option<u64>,
+        f: impl FnOnce(&MatchingJoinSnapshot) -> R,
+    ) -> Result<R, MatchingRunCacheError> {
+        let key = Self::entry_key(project_key, session_id, run_id);
+        let entry = self.entries.get_mut(&key).ok_or(MatchingRunCacheError::RunMissing)?;
+        if entry.project_key != project_key {
+            return Err(MatchingRunCacheError::ProjectMismatch);
+        }
+        if entry.superseded {
+            return Err(MatchingRunCacheError::RunSuperseded);
+        }
+        if entry.evidence_revision != evidence_revision {
+            return Err(MatchingRunCacheError::RunStale);
+        }
+        if let Some(sem) = expected_semantic_revision {
+            if entry.semantic_revision != sem {
+                return Err(MatchingRunCacheError::RunStale);
+            }
+        }
+        entry.last_used = Instant::now();
+        Ok(f(&entry.snapshot))
     }
 
     pub fn get(
@@ -225,7 +398,7 @@ impl MatchingRunCache {
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.len() + self.basic_entries.len()
     }
 
     pub fn total_bytes(&self) -> usize {
@@ -238,20 +411,29 @@ impl MatchingRunCache {
         }
     }
 
+    fn remove_basic_key(&mut self, key: &str) {
+        if let Some(old) = self.basic_entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.approx_bytes);
+        }
+    }
+
     fn enforce_bounds(&mut self) {
-        while self.entries.len() > self.max_runs || self.total_bytes > self.max_bytes {
-            let victim = self
+        while self.len() > self.max_runs || self.total_bytes > self.max_bytes {
+            let adv = self
                 .entries
                 .iter()
-                .min_by_key(|(_, e)| {
-                    (
-                        !e.superseded, // prefer superseding first (false < true when inverted via !)
-                        e.last_used,
-                    )
-                })
-                .map(|(k, _)| k.clone());
+                .map(|(k, e)| (k.clone(), e.superseded, e.last_used, false));
+            let basic = self
+                .basic_entries
+                .iter()
+                .map(|(k, e)| (k.clone(), e.superseded, e.last_used, true));
+            let victim = adv
+                .chain(basic)
+                .min_by_key(|(_, superseded, last_used, _)| (!superseded, *last_used))
+                .map(|(k, _, _, is_basic)| (k, is_basic));
             match victim {
-                Some(k) => self.remove_key(&k),
+                Some((k, true)) => self.remove_basic_key(&k),
+                Some((k, false)) => self.remove_key(&k),
                 None => break,
             }
         }
@@ -347,16 +529,18 @@ mod tests {
     fn install_get_and_late_cancel() {
         let mut cache = MatchingRunCache::new(4, 1024 * 1024);
         let pk = MatchingRunCache::project_key(Some("p1"), None);
-        let gen = cache.begin_acquire(&pk, "s1");
-        let s = snap("s1", "s1:1", 2, 2);
-        cache.try_install(&pk, gen, s.clone()).unwrap();
-        let got = cache.get(&pk, "s1", "s1:1", 2, Some(2)).unwrap();
+        let minted = cache.begin_acquire(&pk, "s1");
+        assert_eq!(minted.run_id, "s1:1");
+        assert_eq!(minted.evidence_revision, 1);
+        let s = snap("s1", &minted.run_id, minted.evidence_revision, 2);
+        cache.try_install(&pk, minted.install_generation, s.clone()).unwrap();
+        let got = cache.get(&pk, "s1", "s1:1", 1, Some(2)).unwrap();
         assert_eq!(got.run_id, "s1:1");
 
         cache.cancel_acquire(&pk, "s1");
         let late = snap("s1", "s1:late", 2, 2);
         assert_eq!(
-            cache.try_install(&pk, gen, late).unwrap_err(),
+            cache.try_install(&pk, minted.install_generation, late).unwrap_err(),
             MatchingRunCacheError::CancelledInstall
         );
     }
@@ -366,14 +550,14 @@ mod tests {
         let mut cache = MatchingRunCache::new(4, 1024 * 1024);
         let pk = MatchingRunCache::project_key(None, Some("/tmp/a.dwhq"));
         let g1 = cache.begin_acquire(&pk, "s1");
-        cache.try_install(&pk, g1, snap("s1", "s1:1", 1, 1)).unwrap();
+        cache.try_install(&pk, g1.install_generation, snap("s1", &g1.run_id, g1.evidence_revision, 1)).unwrap();
         let g2 = cache.begin_acquire(&pk, "s1");
-        cache.try_install(&pk, g2, snap("s1", "s1:2", 1, 1)).unwrap();
+        cache.try_install(&pk, g2.install_generation, snap("s1", &g2.run_id, g2.evidence_revision, 1)).unwrap();
         assert_eq!(
-            cache.get(&pk, "s1", "s1:1", 1, None).unwrap_err(),
+            cache.get(&pk, "s1", &g1.run_id, g1.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunSuperseded
         );
-        assert!(cache.get(&pk, "s1", "s1:2", 1, None).is_ok());
+        assert!(cache.get(&pk, "s1", &g2.run_id, g2.evidence_revision, None).is_ok());
     }
 
     #[test]
@@ -381,13 +565,13 @@ mod tests {
         let mut cache = MatchingRunCache::default();
         let pk = MatchingRunCache::project_key(Some("p"), None);
         let g = cache.begin_acquire(&pk, "s");
-        cache.try_install(&pk, g, snap("s", "s:1", 3, 3)).unwrap();
+        cache.try_install(&pk, g.install_generation, snap("s", &g.run_id, g.evidence_revision, 3)).unwrap();
         assert_eq!(
-            cache.get(&pk, "s", "s:1", 9, None).unwrap_err(),
+            cache.get(&pk, "s", &g.run_id, 9, None).unwrap_err(),
             MatchingRunCacheError::RunStale
         );
         assert_eq!(
-            cache.get(&pk, "s", "s:missing", 3, None).unwrap_err(),
+            cache.get(&pk, "s", "s:missing", g.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunMissing
         );
     }
@@ -397,18 +581,18 @@ mod tests {
         let mut cache = MatchingRunCache::new(8, 1024 * 1024);
         let pk = MatchingRunCache::project_key(Some("p"), None);
         let g = cache.begin_acquire(&pk, "tab-a");
-        cache.try_install(&pk, g, snap("tab-a", "tab-a:1", 1, 1)).unwrap();
+        cache.try_install(&pk, g.install_generation, snap("tab-a", &g.run_id, g.evidence_revision, 1)).unwrap();
         let g2 = cache.begin_acquire(&pk, "tab-b");
-        cache.try_install(&pk, g2, snap("tab-b", "tab-b:1", 1, 1)).unwrap();
+        cache.try_install(&pk, g2.install_generation, snap("tab-b", &g2.run_id, g2.evidence_revision, 1)).unwrap();
         cache.evict_session(&pk, "tab-a");
         assert_eq!(
-            cache.get(&pk, "tab-a", "tab-a:1", 1, None).unwrap_err(),
+            cache.get(&pk, "tab-a", &g.run_id, g.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunMissing
         );
-        assert!(cache.get(&pk, "tab-b", "tab-b:1", 1, None).is_ok());
+        assert!(cache.get(&pk, "tab-b", &g2.run_id, g2.evidence_revision, None).is_ok());
         cache.evict_project(&pk);
         assert_eq!(
-            cache.get(&pk, "tab-b", "tab-b:1", 1, None).unwrap_err(),
+            cache.get(&pk, "tab-b", &g2.run_id, g2.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunMissing
         );
     }
@@ -417,18 +601,20 @@ mod tests {
     fn enforces_run_count_lru() {
         let mut cache = MatchingRunCache::new(2, 1024 * 1024);
         let pk = MatchingRunCache::project_key(Some("p"), None);
+        let mut first = None;
         for i in 1..=3 {
             let sid = format!("s{i}");
-            let rid = format!("s{i}:{i}");
-            let g = cache.begin_acquire(&pk, &sid);
-            cache.try_install(&pk, g, snap(&sid, &rid, 1, 1)).unwrap();
+            let minted = cache.begin_acquire(&pk, &sid);
+            cache.try_install(&pk, minted.install_generation, snap(&sid, &minted.run_id, minted.evidence_revision, 1)).unwrap();
             if i == 1 {
-                cache.age_entry(&pk, "s1", "s1:1", 60);
+                cache.age_entry(&pk, "s1", &minted.run_id, 60);
+                first = Some(minted);
             }
         }
         assert!(cache.len() <= 2);
+        let first = first.unwrap();
         assert_eq!(
-            cache.get(&pk, "s1", "s1:1", 1, None).unwrap_err(),
+            cache.get(&pk, "s1", &first.run_id, first.evidence_revision, None).unwrap_err(),
             MatchingRunCacheError::RunMissing
         );
     }
@@ -439,9 +625,33 @@ mod tests {
         let pk = MatchingRunCache::project_key(Some("p"), None);
         let ga = cache.begin_acquire(&pk, "a");
         let gb = cache.begin_acquire(&pk, "b");
-        cache.try_install(&pk, ga, snap("a", "a:1", 1, 1)).unwrap();
-        cache.try_install(&pk, gb, snap("b", "b:1", 1, 1)).unwrap();
+        cache.try_install(&pk, ga.install_generation, snap("a", &ga.run_id, ga.evidence_revision, 1)).unwrap();
+        cache.try_install(&pk, gb.install_generation, snap("b", &gb.run_id, gb.evidence_revision, 1)).unwrap();
         cache.evict_session(&pk, "a");
-        assert!(cache.get(&pk, "b", "b:1", 1, None).is_ok());
+        assert!(cache.get(&pk, "b", &gb.run_id, gb.evidence_revision, None).is_ok());
+    }
+
+    #[test]
+    fn refuses_oversized_single_snapshot() {
+        let mut cache = MatchingRunCache::new(4, 64);
+        let pk = MatchingRunCache::project_key(Some("p"), None);
+        let minted = cache.begin_acquire(&pk, "s");
+        let err = cache
+            .try_install(&pk, minted.install_generation, snap("s", &minted.run_id, minted.evidence_revision, 1))
+            .unwrap_err();
+        assert_eq!(err, MatchingRunCacheError::Oversized);
+        assert_eq!(cache.len(), 0);
+    }
+
+    #[test]
+    fn host_mint_independent_of_semantic() {
+        let mut cache = MatchingRunCache::default();
+        let pk = MatchingRunCache::project_key(Some("p"), None);
+        let a = cache.begin_acquire(&pk, "s");
+        let b = cache.begin_acquire(&pk, "s");
+        assert_ne!(a.run_id, b.run_id);
+        assert_ne!(a.evidence_revision, b.evidence_revision);
+        assert_eq!(a.evidence_revision, 1);
+        assert_eq!(b.evidence_revision, 2);
     }
 }

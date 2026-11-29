@@ -545,6 +545,12 @@ export function joinKeyNearMiss(
   });
 }
 
+export type JoinKeyFuzzySuggestWithIdentity = JoinKeyFuzzySuggest & {
+  matchingSessionId?: string;
+  runId?: string;
+  evidenceRevision?: number;
+};
+
 export function joinKeyFuzzySuggest(
   workspace: Workspace,
   hostQueryId: string,
@@ -557,8 +563,9 @@ export function joinKeyFuzzySuggest(
   composite?: { indices: number[]; fuzzySlot: number } | null,
   projectRef?: ProjectRefContext,
   tuple?: JoinTupleRequest,
-): Promise<JoinKeyFuzzySuggest> {
-  return invoke<JoinKeyFuzzySuggest>("join_key_fuzzy_suggest", {
+  matchingSessionId?: string,
+): Promise<JoinKeyFuzzySuggestWithIdentity> {
+  return invoke<JoinKeyFuzzySuggestWithIdentity>("join_key_fuzzy_suggest", {
     workspace,
     hostQueryId,
     joinStepIndex,
@@ -572,6 +579,7 @@ export function joinKeyFuzzySuggest(
           compositeFuzzySlot: composite.fuzzySlot,
         }
       : {}),
+    ...(matchingSessionId ? { matchingSessionId } : {}),
     ...refArgs(projectRef),
   });
 }
@@ -582,7 +590,7 @@ export function matchingVerifyJoinTuples(args: {
   connections: ConnectionDef[]; sources: SourceDef[]; projectRef?: ProjectRefContext;
   verification: {
     sessionId: string; runId: string; semanticRevision: number; expectedSemanticRevision: number;
-    evidenceRevision: number; expectedReport: JoinTupleReport;
+    evidenceRevision: number;
     decisions: { candidateId: string; sourceParts: (string | null)[]; outputValues: (string | null)[];
       runId: string; evidenceRevision: number }[];
   };
@@ -590,6 +598,18 @@ export function matchingVerifyJoinTuples(args: {
   materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[] }> {
   const { projectRef, ...rest } = args;
   return invoke("matching_verify_join_tuples", { ...rest, tuple: {}, ...refArgs(projectRef) });
+}
+
+export function matchingAuthorizeJoinSave(
+  args: import("@dwhforge/contracts").MatchingAuthorizeJoinSaveArgs,
+): Promise<import("@dwhforge/contracts").MatchingAuthorizeJoinSaveResult> {
+  return invoke("matching_authorize_join_save", args);
+}
+
+export function matchingAutoEligible(
+  args: import("@dwhforge/contracts").MatchingAutoEligibleArgs,
+): Promise<import("@dwhforge/contracts").MatchingAutoEligibleResult> {
+  return invoke("matching_auto_eligible", args);
 }
 
 export type LlmConfig = {
@@ -1217,7 +1237,7 @@ export type {
   MatchingJoinLookupResult,
 };
 export function matchingLookupJoinCandidates(args: MatchingAcquireJoinArgs & { lookup: {
-  expectedSnapshot?: MatchingJoinSnapshot; sourceParts: string[]; page: MatchingLookupPage;
+  runId: string; evidenceRevision: number; sourceParts: string[]; page: MatchingLookupPage;
 } }): Promise<MatchingJoinLookupResult> { return invoke("matching_lookup_join_candidates", args); }
 
 export function matchingAcquireJoin(args: MatchingAcquireJoinArgs): Promise<MatchingJoinSnapshot> {
@@ -1226,7 +1246,8 @@ export function matchingAcquireJoin(args: MatchingAcquireJoinArgs): Promise<Matc
 export function matchingVerifyJoinCandidates(args: MatchingAcquireJoinArgs & {
   verification: {
     expectedSemanticRevision: number;
-    expectedSnapshot?: MatchingJoinSnapshot;
+    runId: string;
+    evidenceRevision: number;
     decisions: MatchingJoinVerifyDecision[];
   };
 }): Promise<MatchingJoinVerified> {

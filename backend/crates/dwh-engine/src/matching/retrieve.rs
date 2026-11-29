@@ -59,6 +59,14 @@ pub struct MatchingRetrieveRequest {
     /// When true, attempt one expand pass if shortlist empty (still within caps).
     #[serde(default)]
     pub allow_expand: bool,
+    /// Host-minted evidence generation for this run (independent of plan.semantic_revision).
+    #[serde(default = "default_evidence_revision")]
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+}
+
+fn default_evidence_revision() -> u64 {
+    1
 }
 
 fn default_llm_budget() -> u32 {
@@ -331,7 +339,7 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
             session_id: req.session_id.clone(),
             target_id: t.target_id.clone(),
             output_values: t.output_values.clone(),
-            evidence_revision: req.plan.semantic_revision,
+            evidence_revision: req.evidence_revision,
         });
     }
 
@@ -463,7 +471,7 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
             state,
             provenance: MatchingProvenance::Fuzzy,
             semantic_plan_revision: req.plan.semantic_revision,
-            evidence_revision: req.plan.semantic_revision,
+            evidence_revision: req.evidence_revision,
             search_incomplete: incomplete,
         });
     }
@@ -546,6 +554,7 @@ mod retrieve_tests {
             target_rows: targets,
             llm_budget_remaining: 220,
             allow_expand: false,
+        evidence_revision: 1,
         })
         .unwrap_err();
         assert!(err.contains("local cap"), "{err}");
@@ -583,6 +592,7 @@ mod retrieve_tests {
             target_rows: targets,
             llm_budget_remaining: 220,
             allow_expand: false,
+        evidence_revision: 1,
         })
         .unwrap();
         assert_eq!(out.metrics.keys_processed, TRIAL_UNIQUE_KEYS as u32);
@@ -631,6 +641,7 @@ mod retrieve_tests {
             target_rows: targets,
             llm_budget_remaining: 220,
             allow_expand: true,
+            evidence_revision: 1,
         })
         .unwrap();
         assert_eq!(out.proposals.len(), 1);
@@ -679,9 +690,12 @@ mod retrieve_tests {
             target_rows: targets,
             llm_budget_remaining: 220,
             allow_expand: true,
+            evidence_revision: 7,
         })
         .unwrap();
         let p = &out.proposals[0];
+        assert_eq!(p.evidence_revision, 7);
+        assert_ne!(p.evidence_revision, p.semantic_plan_revision);
         assert_eq!(p.state, MatchingProposalState::NoCandidates);
         assert!(p.proposed_candidate_id.is_none());
         assert!(p.alternative_candidate_ids.is_empty());
@@ -729,6 +743,7 @@ mod retrieve_tests {
             }],
             llm_budget_remaining: 0,
             allow_expand: false,
+            evidence_revision: 1,
         }
     }
 

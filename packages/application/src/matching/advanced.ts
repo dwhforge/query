@@ -209,21 +209,10 @@ function advancedPlanForAcquire(plan: MatchingPlanDraft, targetRef: string): Mat
   return { ...plan, targetRef };
 }
 
-/** Build the immutable JOIN acquisition identity (runId / evidence revision).
- * Host requires runId = "<sessionId>:<non-empty>". */
-export function advancedRunIdentity(session: MatchingTabSession): { runId: string; evidenceRevision: number } {
-  // Must match Host retrieve stamps (proposal/candidate evidence_revision ← plan.semantic_revision).
-  // A hard-coded 1 made advancedHighConfidenceIds empty for every real Advanced plan.
-  const evidenceRevision = Math.max(1, session.plan?.semanticRevision ?? 1);
-  return {
-    runId: `${session.id}:${session.generation + 1}:${Date.now()}`,
-    evidenceRevision,
-  };
-}
-
 /** ADR-0051: explicit Advanced live run. Immutable JOIN binding acquisition
  * with the current execution context; the Host already runs matching_retrieve
- * inside acquisition — no second engine, no fixture fallback. */
+ * inside acquisition — no second engine, no fixture fallback.
+ * Host mints runId + evidenceRevision (independent of plan.semanticRevision). */
 export async function runAdvancedMatching(
   session: MatchingTabSession,
   ctx: {
@@ -245,14 +234,12 @@ export async function runAdvancedMatching(
     throw new Error("Advanced selected/cohort scope is unsupported: no exact selected tuple or cohort is bound to this session. No rows were acquired; full scope was not substituted.");
   }
   const revision = advancedReviewRevision(session);
-  const { runId, evidenceRevision } = advancedRunIdentity(session);
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
     projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
     references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
     executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b!.hostQueryId, joinIndex: b!.joinStepIndex, sessionId: session.id,
-    runId, evidenceRevision,
     plan: advancedPlanForAcquire(plan, ctx.targetRef),
     mode: "trial", scope: "all", allowExpand: true, llmBudgetRemaining: MATCHING_CAPS.maxLlmCallsPerRun,
   };
@@ -263,7 +250,9 @@ export async function runAdvancedMatching(
     || latest.hasUnsavedDecisions || !ctx.isContextCurrent(latest)) {
     throw new Error("Matching context changed while retrieving. No evidence was installed.");
   }
-  if (snapshot.sessionId !== session.id || snapshot.runId !== runId || snapshot.evidenceRevision !== evidenceRevision
+  if (snapshot.sessionId !== session.id
+    || !snapshot.runId.startsWith(`${session.id}:`)
+    || !Number.isFinite(snapshot.evidenceRevision) || snapshot.evidenceRevision < 1
     || snapshot.plan.semanticRevision !== plan.semanticRevision || snapshot.plan.scope !== plan.scope
     || snapshot.acquisition.queryId !== b!.hostQueryId || snapshot.acquisition.joinIndex !== b!.joinStepIndex
     || snapshot.acquisition.scope !== request.scope) {
@@ -280,7 +269,7 @@ export async function runAdvancedMatching(
 export async function lookupAdvancedMatching(session: MatchingTabSession, proposalId: string, page: MatchingLookupPage,
   ctx: { execution: AdvancedExecutionContext; latest: () => MatchingTabSession | undefined;
     isContextCurrent: (s: MatchingTabSession) => boolean;
-    lookup: (args: MatchingAcquireJoinArgs & { lookup: { expectedSnapshot: MatchingJoinSnapshot; sourceParts: string[]; page: MatchingLookupPage } }) => Promise<MatchingJoinLookupResult>;
+    lookup: (args: MatchingAcquireJoinArgs & { lookup: { runId: string; evidenceRevision: number; sourceParts: string[]; page: MatchingLookupPage } }) => Promise<MatchingJoinLookupResult>;
   }): Promise<MatchingJoinLookupResult> {
   const run = session.advancedRun, b = session.joinBinding;
   const proposal = session.proposals.find(p => p.proposalId === proposalId);
@@ -293,10 +282,10 @@ export async function lookupAdvancedMatching(session: MatchingTabSession, propos
     references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
     executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b.hostQueryId, joinIndex: b.joinStepIndex,
-    sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision, plan: snapshot.plan,
+    sessionId: session.id, plan: snapshot.plan,
     mode: snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial", scope: snapshot.acquisition.scope,
     allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
-    lookup: { expectedSnapshot: snapshot, sourceParts: requireStringTuple(proposal.mapKey), page } });
+    lookup: { runId: run.id, evidenceRevision: run.evidenceRevision, sourceParts: requireStringTuple(proposal.mapKey), page } });
   const latest = ctx.latest();
   if (!latest || latest.commitLifecycle || advancedReviewRevision(latest) !== revision || !ctx.isContextCurrent(latest)
     || result.sessionId !== session.id || result.runId !== run.id || result.evidenceRevision !== run.evidenceRevision
@@ -410,10 +399,24 @@ export async function commitAdvancedMatching(
   ctx: {
     execution: AdvancedExecutionContext;
     isContextCurrent: (session: MatchingTabSession) => boolean;
+    /** Host authorize against cached evidence (accept_draft + FinalDiff). */
+    authorize: (args: {
+      projectUid?: string; projectFile?: string; sessionId: string; runId: string; evidenceRevision: number;
+      decisions: {
+        proposalId: string; kind: "confirm_proposed" | "choose_alternative";
+        candidateId?: string; confirmMode: "manual" | "automatic";
+        manualLookup?: MatchingLookupPage;
+      }[];
+      mapLive: { fromParts: string[]; outputValues: string[] }[];
+    }) => Promise<{
+      sessionId: string; runId: string; evidenceRevision: number;
+      materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[];
+    }>;
     verify: (args: MatchingAcquireJoinArgs & {
       verification: {
         expectedSemanticRevision: number;
-        expectedSnapshot: MatchingJoinSnapshot;
+        runId: string;
+        evidenceRevision: number;
         decisions: MatchingJoinVerifyDecision[];
       };
     }) => Promise<MatchingJoinVerified>;
@@ -440,24 +443,66 @@ export async function commitAdvancedMatching(
   const revision = advancedReviewRevision(session);
   // Mark pending so the shared UI freezes this session during the write.
   // The App applies this via onChange before awaiting (see App wiring).
-  // Verification reacquires with the FROZEN acquisition input (the snapshot's
-  // plan/mode/scope), not the current UI plan — a UI-only revision may differ.
+  // 1) Host authorize: accept_draft + FinalDiff against cached evidence (no client outputs as SoT).
+  // 2) Freshness verify reacquires with frozen acquisition input.
+  // 3) TS Apply / Mapping persist.
   const snapshot = run.snapshot;
   const snapshotMode: "trial" | "mass" = snapshot.retrieval.metrics.mode === "mass" ? "mass" : "trial";
+  const authorizeDecisions = session.decisions
+    .filter((d) => d.kind === "confirm_proposed" || d.kind === "choose_alternative")
+    .map((d) => {
+      const p = session.proposals.find((x) => x.proposalId === d.proposalId);
+      const manualLookup = d.candidateId ? p?.manualLookups?.[d.candidateId] : undefined;
+      return {
+        proposalId: d.proposalId,
+        kind: d.kind as "confirm_proposed" | "choose_alternative",
+        candidateId: d.candidateId ?? undefined,
+        confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
+        ...(manualLookup ? { manualLookup } : {}),
+      };
+    });
+  const authorized = await ctx.authorize({
+    projectUid: ctx.execution.projectUid,
+    projectFile: ctx.execution.projectFile ?? undefined,
+    sessionId: session.id,
+    runId: run.id,
+    evidenceRevision: run.evidenceRevision,
+    decisions: authorizeDecisions,
+    mapLive: session.mapLive,
+  });
+  if (authorized.sessionId !== session.id || authorized.runId !== run.id
+    || authorized.evidenceRevision !== run.evidenceRevision
+    || authorized.materialized.length !== selections.length) {
+    return refused("Host authorize refused or returned mismatched evidence. Draft retained.");
+  }
   const request: MatchingAcquireJoinArgs = {
     workspace: ctx.execution.workspace, connections: ctx.execution.connections, sources: ctx.execution.sources,
     projectFile: ctx.execution.projectFile ?? undefined, projectUid: ctx.execution.projectUid ?? undefined,
     references: ctx.execution.references ?? [], connectionBindings: ctx.execution.connectionBindings ?? [],
     executionEngine: ctx.execution.executionEngine ?? undefined,
     queryId: b.hostQueryId, joinIndex: b.joinStepIndex, sessionId: session.id,
-    runId: snapshot.runId, evidenceRevision: snapshot.evidenceRevision,
     plan: snapshot.plan,
     mode: snapshotMode, scope: snapshot.acquisition.scope,
     allowExpand: run.request.allowExpand, llmBudgetRemaining: run.request.llmBudgetRemaining,
   };
   const verified = await ctx.verify({ ...request,
-    verification: { expectedSemanticRevision: snapshot.plan.semanticRevision, expectedSnapshot: snapshot,
-      decisions: selections.map((d) => ({ candidateId: d.candidateId, manualLookup: d.manualLookup, sourceParts: d.sourceParts, outputValues: d.outputValues, runId: run.id, evidenceRevision: run.evidenceRevision })) } });
+    verification: {
+      expectedSemanticRevision: snapshot.plan.semanticRevision,
+      runId: run.id,
+      evidenceRevision: run.evidenceRevision,
+      decisions: authorized.materialized.map((d) => {
+        const sel = selections.find((s) => s.candidateId === d.candidateId
+          && mapKeyToken(s.sourceParts) === mapKeyToken(d.sourceParts));
+        return {
+          candidateId: d.candidateId,
+          manualLookup: sel?.manualLookup,
+          sourceParts: d.sourceParts,
+          outputValues: d.outputValues,
+          runId: run.id,
+          evidenceRevision: run.evidenceRevision,
+        };
+      }),
+    } });
   const latest = ctx.latest();
   if (!latest || advancedReviewRevision(latest) !== revision || latest.commitLifecycle?.status !== "pending"
     || latest.commitLifecycle.runId !== run.id || !ctx.isContextCurrent(latest) || verified.sessionId !== session.id || verified.runId !== run.id
@@ -535,9 +580,9 @@ export function advancedRankAllowlist(
   return out;
 }
 
-/** Advanced confidence-bulk eligibility: reuse the Basic 0.88 cutoff / 0.03 gap
- * policy ONLY with complete scored competitors. Unknown, truncated or shortlist-
- * omitted competitors exclude the record (block, never infer). */
+/** Preview-only Advanced confidence-bulk eligibility (UI draft tokens).
+ * Host `matching_auto_eligible` / Save authorize with confirmMode=automatic is SoT.
+ * Policy mirrors Rust MATCHING_HIGH_CONFIDENCE_SCORE / MATCHING_AMBIGUITY_GAP. */
 export function advancedHighConfidenceIds(
   session: MatchingTabSession,
   scoreCutoff: number,

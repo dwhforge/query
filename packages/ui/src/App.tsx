@@ -191,7 +191,7 @@ import { MappingCreateWizard } from "./components/MappingCreateWizard";
 import { importWriteRefusal } from "./lib/pgImport";
 import { planBatchTupleMapping, planTupleMapping } from "./app/keyMap/tupleMapping";
 import { batchContextFingerprint } from "./lib/joinLensBatch";
-import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingRunCacheEvict } from "./lib/bridge";
+  import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingRunCacheEvict } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
 import { lookupAdvancedMatching, commitAdvancedMatching as commitAdvancedMatchingSvc, reconcileAdvancedContext, runAdvancedMatching as runAdvancedMatchingSvc } from "./app/matching/advanced";
 import { matchingWriteRefusal } from "./app/matching/executionPolicy";
@@ -3413,13 +3413,16 @@ function App() {
     if (session.hasUnsavedDecisions) throw new Error("Review decisions are still dirty. Undo or finish this review before retrieving again.");
     const before = projectRef.current, generation = session.generation, b = session.joinBinding;
     const result = await joinKeyFuzzySuggest(before.workspace, b.hostQueryId, b.joinStepIndex,
-      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before, projectPath), {});
+      before.connections ?? [], before.sources ?? [], null, null, projectRefContext(before, projectPath), {}, session.id);
     const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
     if (!latest || latest.generation !== generation || latest.hasUnsavedDecisions || before !== projectRef.current || !basicContextCurrent(latest)) {
       throw new Error("Matching context changed while retrieving. No evidence was installed.");
     }
     if (!result.tuple_report) throw new Error("The Host did not return complete tuple evidence.");
-    return adaptBasicReport(latest, result.tuple_report, `${session.id}:${generation + 1}:${Date.now()}`, result.score_cutoff);
+    if (!result.runId?.startsWith(`${session.id}:`) || !result.evidenceRevision || result.evidenceRevision < 1) {
+      throw new Error("Host did not mint Basic run identity. No evidence was installed.");
+    }
+    return adaptBasicReport(latest, result.tuple_report, result.runId, result.score_cutoff, result.evidenceRevision);
   }
 
   async function commitBasicMatching(session: MatchingTabSession): Promise<MatchingSaveResult> {
@@ -3440,7 +3443,7 @@ function App() {
       const verified = await matchingVerifyJoinTuples({ workspace: before.workspace, hostQueryId: b.hostQueryId,
         joinStepIndex: b.joinStepIndex, connections: before.connections ?? [], sources: before.sources ?? [], projectRef: projectRefContext(before, projectPath),
         verification: { sessionId: session.id, runId: run.id, semanticRevision: session.plan.semanticRevision,
-          expectedSemanticRevision: session.plan.semanticRevision, evidenceRevision: run.evidenceRevision, expectedReport: run.report,
+          expectedSemanticRevision: session.plan.semanticRevision, evidenceRevision: run.evidenceRevision,
           decisions: session.decisions.filter(d => ["confirm_proposed", "choose_alternative"].includes(d.kind)).map(d => ({
             candidateId: d.candidateId!, sourceParts: d.mapKey,
             outputValues: session.candidates.find(c => c.candidateId === d.candidateId)!.outputValues,
@@ -3510,6 +3513,7 @@ function App() {
           const latest = matchingTabsLiveRef.current.find(x => x.id === s.id);
           return mapWritesInFlight.current === 1 && !!latest && matchingSaveRevision(latest) === revision && basicContextCurrent(latest);
         },
+        authorize: matchingAuthorizeJoinSave,
         verify: matchingVerifyJoinCandidates,
         write: async (s, materialized) => {
           const step = projectRef.current.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];

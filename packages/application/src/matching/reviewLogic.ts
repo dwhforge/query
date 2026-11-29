@@ -420,9 +420,14 @@ export function confirmReviewedSelection(session: MatchingTabSession, ids: strin
   return deriveMatchingReview(next);
 }
 
+/**
+ * UI preview FinalDiff. Host `matching_authorize_join_save.finalDiff` is SoT on Save.
+ * Prefer Host rows when present on the session (set after authorize); otherwise compute locally for display.
+ */
 export function buildFinalDiff(
   session: MatchingTabSession,
 ): MatchingFinalDiffRow[] {
+  if (session.hostFinalDiff?.length) return session.hostFinalDiff;
   const live = new Map(
     session.mapLive.map((r) => [mapKeyToken(r.fromParts), r.outputValues]),
   );

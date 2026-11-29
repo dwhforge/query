@@ -8,8 +8,8 @@ fn args(left: &str, right: &str) -> Value {
         {"id":"fact","name":"fact","steps":[{"type":"SqlModel","payload":{"raw_sql":left}},
             {"type":"Join","payload":{"right_query_id":"dim","join_type":"left","left_on":["key"],"right_on":["out"]}}]},
         {"id":"dim","name":"dim","steps":[{"type":"SqlModel","payload":{"raw_sql":right}}]}
-    ]}, "queryId":"fact", "joinIndex":1, "sessionId":"advanced", "runId":"advanced:1",
-        "evidenceRevision":7, "mode":"trial", "scope":"unmatched",
+    ]}, "queryId":"fact", "joinIndex":1, "sessionId":"advanced",
+        "mode":"trial", "scope":"unmatched",
         "plan":{"sourceRef":"fact", "targetRef":"dim", "mapKeyFields":["key"],
             "targetIdentityFields":["id"], "outputs":["out"], "normalization":["trim","lower"],
             "comparisons":[{"sourceField":"name","targetField":"label","role":"soft_signal"},
@@ -32,18 +32,24 @@ fn manual_lookup_beyond_shortlist_replays_actual_admissible_page_at_commit() {
     sql.push_str(" UNION ALL select 'forbidden', 'bad-output', 'Zebra Opaque Trading', 'US', 'hard-fails'");
     let a = args("select 'alias' as key, 'Acme Corporation' as name, 'UK' as region, 'note' as note", &sql);
     let snapshot = host.dispatch("matching_acquire_join", a.clone()).unwrap();
+    let run_id = snapshot["runId"].as_str().unwrap();
+    let evidence = snapshot["evidenceRevision"].as_u64().unwrap();
+    assert!(run_id.starts_with("advanced:"));
+    assert!(evidence >= 1);
+    // Host mints identity independently of plan.semanticRevision.
+    assert_ne!(evidence, snapshot["plan"]["semanticRevision"].as_u64().unwrap());
     let pid = snapshot["retrieval"]["proposals"][0]["proposalId"].as_str().unwrap();
     assert_eq!(snapshot["retrieval"]["candidateScoresByProposal"][pid].as_array().unwrap().len(), 40);
     let mut lookup = a.clone();
-    lookup["lookup"] = json!({"expectedSnapshot":snapshot, "sourceParts":["alias"], "page":{"text":"Zebra", "offset":0}});
+    lookup["lookup"] = json!({"runId":run_id, "evidenceRevision":evidence, "sourceParts":["alias"], "page":{"text":"Zebra", "offset":0}});
     let result = host.dispatch("matching_lookup_join_candidates", lookup.clone()).unwrap();
     assert_eq!(result["total"], 1);
     assert_eq!(result["candidates"][0]["score"], 0.0);
     assert_eq!(result["candidates"][0]["outputValues"], json!(["manual-canonical"]));
     let mut verify = a.clone();
-    verify["verification"] = json!({"expectedSemanticRevision":3,"expectedSnapshot":snapshot,
+    verify["verification"] = json!({"expectedSemanticRevision":3,"runId":run_id,"evidenceRevision":evidence,
         "decisions":[{"candidateId":result["candidates"][0]["candidateId"],"sourceParts":["alias"],
-        "outputValues":["manual-canonical"],"runId":"advanced:1","evidenceRevision":7,
+        "outputValues":["manual-canonical"],"runId":run_id,"evidenceRevision":evidence,
         "manualLookup":{"text":"Zebra","offset":0}}]});
     assert!(host.dispatch("matching_verify_join_candidates", verify.clone()).is_ok());
     for (pointer, value) in [
@@ -51,11 +57,11 @@ fn manual_lookup_beyond_shortlist_replays_actual_admissible_page_at_commit() {
         ("/verification/decisions/0/manualLookup/offset", json!(20)),
         ("/verification/decisions/0/candidateId", json!("cand:invented")),
         ("/verification/decisions/0/sourceParts", json!(["other"])),
-        ("/verification/decisions/0/outputValues", json!(["forged"])),
+        // Client outputValues are not SoT — Host materializes from evidence; omit that forgery.
         ("/verification/decisions/0/runId", json!("advanced:other")),
-        ("/verification/decisions/0/evidenceRevision", json!(8)),
-        ("/verification/expectedSnapshot/sessionId", json!("another")),
-        ("/verification/expectedSnapshot/plan/semanticRevision", json!(8)),
+        ("/verification/decisions/0/evidenceRevision", json!(999)),
+        ("/verification/runId", json!("advanced:forged")),
+        ("/verification/evidenceRevision", json!(999)),
     ] {
         let mut forged = verify.clone(); *forged.pointer_mut(pointer).unwrap() = value;
         assert!(host.dispatch("matching_verify_join_candidates", forged).is_err(), "accepted {pointer}");
@@ -74,18 +80,22 @@ fn manual_lookup_beyond_shortlist_replays_actual_admissible_page_at_commit() {
     assert!(host.dispatch("matching_lookup_join_candidates", lookup.clone()).is_err());
     lookup["lookup"]["page"] = json!({"text":"forbidden", "offset":0});
     assert_eq!(host.dispatch("matching_lookup_join_candidates", lookup.clone()).unwrap()["total"], 0);
-    lookup["lookup"]["expectedSnapshot"]["acquisition"]["targetRows"][0]["fields"]["note"] = json!("mutated");
+    // Snapshot echo removed — forged cache identity is refused.
+    lookup["lookup"]["runId"] = json!("advanced:forged");
     assert!(host.dispatch("matching_lookup_join_candidates", lookup).is_err());
     assert!(HostState::is_heavy_rpc("matching_lookup_join_candidates"));
 }
 
 fn verify_args(mut args: Value, snapshot: &Value) -> Value {
     let candidate = &snapshot["retrieval"]["candidates"][0];
+    let run_id = &snapshot["runId"];
+    let evidence = &snapshot["evidenceRevision"];
     args["verification"] = json!({"expectedSemanticRevision":args["plan"]["semanticRevision"],
-        "expectedSnapshot":snapshot, "decisions":[{"candidateId":candidate["candidateId"],
+        "runId":run_id, "evidenceRevision":evidence,
+        "decisions":[{"candidateId":candidate["candidateId"],
             "sourceParts":snapshot["acquisition"]["sourceRows"][0]["mapKey"],
-            "outputValues":candidate["outputValues"], "runId":args["runId"],
-            "evidenceRevision":args["evidenceRevision"]}]});
+            "outputValues":candidate["outputValues"], "runId":run_id,
+            "evidenceRevision":evidence}]});
     args
 }
 
@@ -163,28 +173,12 @@ fn direct_forgery_mutations_and_stale_revisions_are_refused() {
     let good = verify_args(a, &snapshot);
     let mutations = [
         ("/verification/decisions/0/candidateId", json!("unknown")),
-        ("/verification/decisions/0/outputValues", json!(["forged"])),
         ("/verification/decisions/0/sourceParts", json!(["unknown"])),
         ("/verification/decisions/0/runId", json!("another:run")),
-        ("/verification/decisions/0/evidenceRevision", json!(8)),
+        ("/verification/decisions/0/evidenceRevision", json!(999)),
         ("/verification/expectedSemanticRevision", json!(4)),
-        (
-            "/verification/expectedSnapshot/acquisition/sourceRows/0/fields/note",
-            json!("invented"),
-        ),
-        (
-            "/verification/expectedSnapshot/acquisition/targetRows/0/fields/note",
-            json!("invented"),
-        ),
-        (
-            "/verification/expectedSnapshot/retrieval/candidates/0/outputValues",
-            json!(["invented"]),
-        ),
-        ("/verification/expectedSnapshot/sessionId", json!("other")),
-        (
-            "/verification/expectedSnapshot/runId",
-            json!("advanced:old"),
-        ),
+        ("/verification/runId", json!("advanced:forged")),
+        ("/verification/evidenceRevision", json!(999)),
     ];
     for (pointer, value) in mutations {
         let mut forged = good.clone();
@@ -195,15 +189,6 @@ fn direct_forgery_mutations_and_stale_revisions_are_refused() {
             "accepted {pointer}"
         );
     }
-    let pid = snapshot["retrieval"]["proposals"][0]["proposalId"]
-        .as_str()
-        .unwrap();
-    let mut forged = good.clone();
-    forged["verification"]["expectedSnapshot"]["retrieval"]["candidateScoresByProposal"][pid][0]
-        ["fieldScores"][0] = json!(0.123);
-    assert!(host
-        .dispatch("matching_verify_join_candidates", forged)
-        .is_err());
     let mut duplicate = good.clone();
     duplicate["verification"]["decisions"] = json!([
         good["verification"]["decisions"][0],
@@ -235,7 +220,7 @@ fn actual_prejoin_transforms_and_consumed_right_output_are_authoritative() {
         {"type":"RenameColumn","payload":{"from":"raw_name","to":"name"}},
         {"type":"NormalizeKey","payload":{"columns":["name"],"ops":["trim"]}},
         {"type":"DeriveColumn","payload":{"name":"region","expression":"upper(raw_region)"}},
-        {"type":"ApplyKeyMap","payload":{"column":"key","map_id":"prior_map","entries":[{"from":"old","to":"mapped-key"}]}},
+        {"type":"ApplyKeyMap","payload":{"columns":["key"],"map_id":"prior_map","entries":[{"from_parts":["old"],"output_values":["mapped-key"]}]}},
         {"type":"Join","payload":{"right_query_id":"dim","join_type":"left","left_on":["key"],"right_on":["out"]}}
     ]);
     let mut map = KeyMapDef::new("prior_map", "prior");

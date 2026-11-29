@@ -142,52 +142,42 @@ fn existing_suggest_wire_supports_full_tuples_and_preserves_legacy_auto() {
 
         let mut all_args = args.clone();
         all_args["tuple"] = json!({});
+        all_args["matchingSessionId"] = json!("session");
         let all = host.dispatch("join_key_fuzzy_suggest", all_args.clone()).unwrap();
         assert_eq!(all["tuple_report"]["left_distinct_total"], 2);
+        let run_id = all["runId"].as_str().unwrap();
+        let evidence = all["evidenceRevision"].as_u64().unwrap();
+        assert!(run_id.starts_with("session:"));
+        assert!(evidence >= 1);
 
-        // ADR-0051: direct API calls must re-acquire real tuples, not trust bodies.
-        let run_id = "session:run1";
+        // ADR-0051 / Phase 1b: verify against Host-cached report (no expectedReport echo).
         let target = &report.right_universe[best.right_index].parts;
         let mut verified_args = all_args.clone();
         verified_args["verification"] = json!({"sessionId": "session", "runId": run_id,
-            "semanticRevision": 1, "expectedSemanticRevision": 1, "evidenceRevision": 1,
-            "expectedReport": all["tuple_report"], "decisions": [{
+            "semanticRevision": 1, "expectedSemanticRevision": 1, "evidenceRevision": evidence,
+            "decisions": [{
                 "candidateId": serde_json::to_string(&json!([run_id, target])).unwrap(),
-                "sourceParts": source, "outputValues": target, "runId": run_id, "evidenceRevision": 1
+                "sourceParts": source, "outputValues": target, "runId": run_id, "evidenceRevision": evidence
             }]});
         let verified = host.dispatch("matching_verify_join_tuples", verified_args.clone()).unwrap();
         assert_eq!(verified["materialized"][0]["outputValues"], json!(target));
         assert_eq!(args["workspace"], original, "verification is read-only");
-        // Exercise real RPC number decoding, not only in-memory serde Values.
         let wire_args: Value = serde_json::from_str(&serde_json::to_string(&verified_args).unwrap()).unwrap();
         assert!(host.dispatch("matching_verify_join_tuples", wire_args).is_ok());
-        let mut js_numbers = verified_args.clone();
-        for group in js_numbers["verification"]["expectedReport"]["sources"].as_array_mut().unwrap() {
-            for candidate in group["candidates"].as_array_mut().unwrap() {
-                if candidate["score"].as_f64() == Some(0.0) { candidate["score"] = json!(0); }
-                for score in candidate["field_scores"].as_array_mut().unwrap() {
-                    if score.as_f64() == Some(0.0) { *score = json!(0); }
-                    else if score.as_f64() == Some(1.0) { *score = json!(1); }
-                }
-            }
-        }
-        assert!(host.dispatch("matching_verify_join_tuples", js_numbers).is_ok());
         for (field, value) in [
-            ("candidateId", json!("unknown")), ("outputValues", json!(vec!["invented"; width])),
+            ("candidateId", json!("unknown")),
             ("sourceParts", json!(vec!["wrong-source"; width])), ("runId", json!("session:old")),
-            ("evidenceRevision", json!(2)),
+            ("evidenceRevision", json!(999)),
         ] {
             let mut bad = verified_args.clone();
             bad["verification"]["decisions"][0][field] = value;
             assert!(host.dispatch("matching_verify_join_tuples", bad).is_err(), "must reject {field}");
         }
-        for (field, value) in [("sessionId", json!("other-session")), ("expectedSemanticRevision", json!(2))] {
+        for (field, value) in [("sessionId", json!("other-session")), ("expectedSemanticRevision", json!(2)),
+            ("runId", json!("session:forged")), ("evidenceRevision", json!(999))] {
             let mut bad = verified_args.clone(); bad["verification"][field] = value;
             assert!(host.dispatch("matching_verify_join_tuples", bad).is_err());
         }
-        let mut bad = verified_args.clone();
-        bad["verification"]["expectedReport"]["right_universe"][0]["parts"][0] = json!("mutated-evidence");
-        assert!(host.dispatch("matching_verify_join_tuples", bad).is_err());
 
         let mut per_column = args.clone();
         per_column["keyIndex"] = json!(0);

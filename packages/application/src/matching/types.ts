@@ -50,8 +50,10 @@ export type {
 export type MatchingPlanDraft = MatchingPlan;
 
 /**
- * Session/review candidate — nullable tuples + display fields.
- * Not interchangeable with wire `MatchingCandidate` (string-only outputs, sessionId).
+ * Session/review candidate — UI composition over generated contracts:
+ * materializable fields from `MatchingCandidate`, observational from
+ * `MatchingCandidateObservation` / score edges; plus nullable display tuples.
+ * Do not maintain parallel domain IR — prefer contracts for wire-equivalent fields.
  */
 export type MatchingCandidateView = {
   candidateId: string;
@@ -208,6 +210,8 @@ export type MatchingTabSession = {
   /** Map baseline at prepare (From token → outputs) — wire MatchingMapRowSnapshot shape. */
   mapBaseline: { fromParts: string[]; outputValues: string[] }[];
   mapLive: { fromParts: string[]; outputValues: string[] }[];
+  /** Host authorize FinalDiff (Save SoT); UI preview falls back to local buildFinalDiff. */
+  hostFinalDiff?: MatchingFinalDiffRow[];
   runMetrics: MatchingRunMetrics | null;
   reviewFilter: MatchingReviewFilter;
   selectedProposalId: string | null;

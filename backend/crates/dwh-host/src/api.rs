@@ -849,6 +849,9 @@ struct JoinDiagArgs {
     /// ADR-0051: bounded re-acquisition, not a caller-owned candidate registry.
     #[serde(default)]
     verification: Option<JoinTupleVerification>,
+    /// Matching tab session — required for Host-minted Basic run identity.
+    #[serde(default)]
+    matching_session_id: Option<String>,
     #[serde(default)]
     project_file: Option<String>,
     #[serde(default)]
@@ -869,7 +872,6 @@ struct JoinTupleVerification {
     semantic_revision: u64,
     expected_semantic_revision: u64,
     evidence_revision: u64,
-    expected_report: dwh_engine::JoinTupleReport,
     decisions: Vec<JoinTupleVerifyDecision>,
 }
 
@@ -883,12 +885,16 @@ struct JoinTupleVerifyDecision {
     evidence_revision: u64,
 }
 
-fn verify_join_tuple_evidence(out: &JoinKeyFuzzySuggest, v: JoinTupleVerification) -> Result<Value, RpcError> {
+fn verify_join_tuple_evidence(
+    out: &JoinKeyFuzzySuggest,
+    expected: &dwh_engine::JoinTupleReport,
+    v: JoinTupleVerification,
+) -> Result<Value, RpcError> {
     let report = out.tuple_report.as_ref().ok_or_else(|| RpcError::from("Missing live tuple report".to_string()))?;
     if v.session_id.is_empty() || !v.run_id.starts_with(&format!("{}:", v.session_id))
         || v.semantic_revision == 0 || v.semantic_revision != v.expected_semantic_revision
         || v.evidence_revision == 0 || v.decisions.is_empty()
-        || report != &v.expected_report {
+        || report != expected {
         return Err(RpcError::from("Stale or changed live tuple evidence; refresh and review again".to_string()));
     }
     let mut seen = std::collections::HashSet::new();
@@ -1935,6 +1941,24 @@ impl HostState {
                     serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
                 commands::matching::matching_plan_commit(a)
             }
+            "matching_authorize_join_save" => {
+                let a: commands::matching::MatchingAuthorizeJoinSaveArgs =
+                    serde_json::from_value(args)
+                        .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+                let mut cache = self.matching_run_cache.lock()
+                    .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                let out = commands::matching::matching_authorize_join_save(&mut cache, a)?;
+                serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+            }
+            "matching_auto_eligible" => {
+                let a: commands::matching::MatchingAutoEligibleArgs =
+                    serde_json::from_value(args)
+                        .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+                let mut cache = self.matching_run_cache.lock()
+                    .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                let out = commands::matching::matching_auto_eligible(&mut cache, a)?;
+                serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+            }
             _ => self.dispatch_locked(cmd, args),
         }
     }
@@ -2287,57 +2311,65 @@ impl HostState {
                 let project_key = crate::matching_run_cache::MatchingRunCache::project_key(
                     a.project_uid.as_deref(), a.project_file.as_deref(),
                 );
-                let install_gen = if cmd == "matching_acquire_join" {
+                let minted = if cmd == "matching_acquire_join" {
                     Some(self.matching_run_cache.lock()
                         .map_err(|_| HostError::internal("matching run cache lock", "cache"))?
                         .begin_acquire(&project_key, &a.session_id))
                 } else {
                     None
                 };
+                let (run_id, evidence_revision) = if let Some(ref m) = minted {
+                    (m.run_id.clone(), m.evidence_revision)
+                } else if let Some(ref v) = verification {
+                    (v.run_id.clone(), v.evidence_revision)
+                } else if let Some(ref l) = lookup {
+                    (l.run_id.clone(), l.evidence_revision)
+                } else {
+                    return Err(HostError::validation("Host-minted run identity required").into());
+                };
+                // Stamp args so reacquire uses the same Host identity for freshness compare.
+                a.run_id = Some(run_id.clone());
+                a.evidence_revision = Some(evidence_revision);
                 let (ws, sources) = lower_focused(&a.workspace, &a.query_id, &a.sources, &a.connections,
                     a.project_file.as_deref(), a.project_uid.as_deref(), &a.references,
                     &a.connection_bindings, a.execution_engine)?;
-                let fresh = commands::matching::matching_acquire_join(&db, &a, &ws, &sources)?;
-                if let Some(gen) = install_gen {
+                let fresh = commands::matching::matching_acquire_join(
+                    &db, &a, &ws, &sources, &run_id, evidence_revision,
+                )?;
+                if let Some(m) = minted {
                     let mut cache = self.matching_run_cache.lock()
                         .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
-                    // Late/cancelled acquires must not install evidence.
-                    let _ = cache.try_install(&project_key, gen, fresh.clone());
+                    // Late/cancelled/oversized acquires must surface failure (no silent drop).
+                    cache.try_install(&project_key, m.install_generation, fresh.clone())
+                        .map_err(|e| RpcError::from(e.into_host_error()))?;
                 }
-                let resolve_expected = |provided: Option<commands::matching::MatchingJoinSnapshot>,
-                    session_id: &str,
-                    run_id: &str,
-                    evidence_revision: u64,
-                    semantic: Option<u64>|
+                let resolve_cached = |session_id: &str, run_id: &str, evidence_revision: u64, semantic: Option<u64>|
                  -> Result<commands::matching::MatchingJoinSnapshot, RpcError> {
-                    if let Some(snap) = provided {
-                        return Ok(snap);
-                    }
                     let mut cache = self.matching_run_cache.lock()
                         .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
                     cache.get(&project_key, session_id, run_id, evidence_revision, semantic)
                         .map_err(|e| RpcError::from(e.into_host_error()))
                 };
                 let typed = if let Some(l) = lookup {
-                    let expected = resolve_expected(
-                        l.expected_snapshot.clone(),
-                        &a.session_id,
-                        &a.run_id,
-                        a.evidence_revision,
-                        Some(a.plan.semantic_revision),
+                    let expected = resolve_cached(
+                        &a.session_id, &l.run_id, l.evidence_revision, Some(a.plan.semantic_revision),
                     )?;
+                    // Freshness reacquire must share Host identity with cached evidence.
+                    let fresh = commands::matching::MatchingJoinSnapshot {
+                        run_id: expected.run_id.clone(),
+                        evidence_revision: expected.evidence_revision,
+                        ..fresh
+                    };
                     serde_json::to_value(commands::matching::matching_lookup_join_candidates(fresh, &expected, l)?)
                 } else if let Some(v) = verification {
-                    let (rid, evid) = v.decisions.first()
-                        .map(|d| (d.run_id.as_str(), d.evidence_revision))
-                        .unwrap_or((a.run_id.as_str(), a.evidence_revision));
-                    let expected = resolve_expected(
-                        v.expected_snapshot.clone(),
-                        &a.session_id,
-                        rid,
-                        evid,
-                        Some(v.expected_semantic_revision),
+                    let expected = resolve_cached(
+                        &a.session_id, &v.run_id, v.evidence_revision, Some(v.expected_semantic_revision),
                     )?;
+                    let fresh = commands::matching::MatchingJoinSnapshot {
+                        run_id: expected.run_id.clone(),
+                        evidence_revision: expected.evidence_revision,
+                        ..fresh
+                    };
                     serde_json::to_value(commands::matching::matching_verify_join_candidates(fresh, &expected, v)?)
                 } else {
                     serde_json::to_value(fresh)
@@ -2378,8 +2410,33 @@ impl HostState {
                     a.composite_fuzzy_slot,
                     a.tuple,
                 )?;
-                if let Some(v) = verification { return verify_join_tuple_evidence(&out, v); }
-                serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+                let project_key = crate::matching_run_cache::MatchingRunCache::project_key(
+                    a.project_uid.as_deref(), a.project_file.as_deref(),
+                );
+                if let Some(v) = verification {
+                    let mut cache = self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                    let expected = cache
+                        .get_basic(&project_key, &v.session_id, &v.run_id, v.evidence_revision)
+                        .map_err(|e| RpcError::from(e.into_host_error()))?;
+                    return verify_join_tuple_evidence(&out, &expected, v);
+                }
+                // Host-mint Basic run identity and cache the authoritative report.
+                let session_id = a.matching_session_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                let mut value = serde_json::to_value(&out).map_err(|e| RpcError::from(e.to_string()))?;
+                if let (Some(sid), Some(report)) = (session_id, out.tuple_report.clone()) {
+                    let mut cache = self.matching_run_cache.lock()
+                        .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                    let (run_id, evidence_revision) = cache.mint_identity(&project_key, sid);
+                    cache.try_install_basic(&project_key, sid, &run_id, evidence_revision, report)
+                        .map_err(|e| RpcError::from(e.into_host_error()))?;
+                    if let Some(obj) = value.as_object_mut() {
+                        obj.insert("matchingSessionId".into(), serde_json::json!(sid));
+                        obj.insert("runId".into(), serde_json::json!(run_id));
+                        obj.insert("evidenceRevision".into(), serde_json::json!(evidence_revision));
+                    }
+                }
+                Ok(value)
             }
             "key_map_fuzzy_suggest" => {
                 let a: KeyMapFuzzyArgs = serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;

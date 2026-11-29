@@ -6,7 +6,7 @@ use dwh_engine::{
     matching_persist_plan_fingerprint, merge_items_to_dirty_delta, MatchingConfirmMode,
     plan_bulk_confirm, validate_llm_intake, DatasetMatchingRun, KeyMapDirtyDelta, LlmIntakeRequest,
     MatchingCandidate, MatchingCandidateObservation, MatchingCheckpointPlan, MatchingDecision,
-    MatchingMapRowSnapshot, MatchingMergeItem, MatchingPlan, MatchingProposal,
+    MatchingDecisionKind, MatchingMapRowSnapshot, MatchingMergeItem, MatchingPlan, MatchingProposal,
     MatchingRetrieveRequest, MatchingValidateError, MaterializedDecision,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS, RETRIEVAL_SHORTLIST_PER_KEY,
@@ -44,9 +44,14 @@ pub struct MatchingAcquireJoinArgs {
     #[ts(type = "number")]
     pub join_index: usize,
     pub session_id: String,
-    pub run_id: String,
-    #[ts(type = "number")]
-    pub evidence_revision: u64,
+    /// Client may echo a prior Host-minted run for verify/lookup; ignored on acquire.
+    #[serde(default)]
+    #[ts(optional)]
+    pub run_id: Option<String>,
+    /// Echo of Host-minted evidence revision for verify/lookup; ignored on acquire.
+    #[serde(default)]
+    #[ts(optional, type = "number")]
+    pub evidence_revision: Option<u64>,
     pub plan: MatchingPlan,
     pub mode: dwh_engine::MatchingRunMode,
     pub scope: dwh_engine::MatchingJoinScope,
@@ -84,10 +89,10 @@ pub struct MatchingJoinSnapshot {
 pub struct MatchingJoinVerification {
     #[ts(type = "number")]
     pub expected_semantic_revision: u64,
-    /// When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
-    #[serde(default)]
-    #[ts(optional)]
-    pub expected_snapshot: Option<MatchingJoinSnapshot>,
+    /// Host-minted run identity (required). Evidence is resolved from the process-local cache.
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
     pub decisions: Vec<MatchingJoinVerifyDecision>,
 }
 
@@ -108,9 +113,13 @@ pub struct MatchingJoinVerifyDecision {
 pub fn matching_acquire_join(
     db: &dwh_engine::DbSession, args: &MatchingAcquireJoinArgs,
     workspace: &dwh_pipeline::Workspace, sources: &[dwh_pipeline::SourceDef],
+    run_id: &str, evidence_revision: u64,
 ) -> Result<MatchingJoinSnapshot, RpcError> {
-    if args.session_id.trim().is_empty() || !args.run_id.starts_with(&format!("{}:", args.session_id))
-        || args.run_id.len() <= args.session_id.len() + 1 || args.evidence_revision == 0 {
+    if args.session_id.trim().is_empty()
+        || !run_id.starts_with(&format!("{}:", args.session_id))
+        || run_id.len() <= args.session_id.len() + 1
+        || evidence_revision == 0
+    {
         return Err(HostError::validation("Invalid live session/run/evidence identity").into());
     }
     let acquisition = dwh_engine::acquire_matching_join(db, workspace, &args.connections, sources,
@@ -119,9 +128,16 @@ pub fn matching_acquire_join(
         session_id: args.session_id.clone(), plan: args.plan.clone(), mode: args.mode,
         source_rows: acquisition.source_rows.clone(), target_rows: acquisition.retrieval_targets(),
         llm_budget_remaining: args.llm_budget_remaining, allow_expand: args.allow_expand,
+        evidence_revision,
     }).map_err(|e| RpcError::from(HostError::validation(e)))?;
-    Ok(MatchingJoinSnapshot { session_id: args.session_id.clone(), run_id: args.run_id.clone(),
-        evidence_revision: args.evidence_revision, plan: args.plan.clone(), acquisition, retrieval })
+    Ok(MatchingJoinSnapshot {
+        session_id: args.session_id.clone(),
+        run_id: run_id.to_string(),
+        evidence_revision,
+        plan: args.plan.clone(),
+        acquisition,
+        retrieval,
+    })
 }
 
 /// Freshness check against an expected snapshot (client-sent or cache-resolved).
@@ -148,7 +164,8 @@ pub fn matching_verify_join_candidates(
             fresh.retrieval.candidate_scores_by_proposal.get(&proposal.proposal_id)
                 .map_or(false, |scores| scores.iter().any(|s| s.candidate_id == candidate.candidate_id))
         };
-        if !scored || decision.output_values != target.output_values
+        // Host evidence owns materializable outputs — client-claimed output_values are not SoT.
+        if !scored
             || decision.run_id != fresh.run_id || decision.evidence_revision != fresh.evidence_revision
             || !seen.insert(source.map_key.clone())
             || source.map_key.iter().chain(target.output_values.iter()).any(|s| s.trim().is_empty()) {
@@ -179,10 +196,10 @@ pub struct MatchingLookupPage {
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingJoinLookup {
-    /// When omitted, Host resolves evidence from the process-local run cache (Phase 1b).
-    #[serde(default)]
-    #[ts(optional)]
-    pub expected_snapshot: Option<MatchingJoinSnapshot>,
+    /// Host-minted run identity (required). Evidence is resolved from the process-local cache.
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
     pub source_parts: Vec<String>,
     pub page: MatchingLookupPage,
 }
@@ -679,9 +696,207 @@ pub struct MatchingPublishSourceArgs {
     pub max_batches: Option<u64>,
 }
 
+/// Draft decision identity for Host authorize (no client-materialized outputs).
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingAuthorizeDecision {
+    pub proposal_id: String,
+    pub kind: MatchingDecisionKind,
+    #[serde(default)]
+    #[ts(optional)]
+    pub candidate_id: Option<String>,
+    pub confirm_mode: MatchingConfirmMode,
+    #[serde(default)]
+    #[ts(optional)]
+    pub manual_lookup: Option<MatchingLookupPage>,
+}
+
+/// Authorize JOIN Save against Host-cached run evidence; returns Host-materialized tuples + FinalDiff.
+/// Does not persist Mapping — TS orchestrates Apply / KeyMap write afterwards.
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingAuthorizeJoinSaveArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub decisions: Vec<MatchingAuthorizeDecision>,
+    /// Live map rows for FinalDiff planning only (not warehouse SoT / not evidence).
+    #[serde(default)]
+    pub map_live: Vec<MatchingMapRowSnapshot>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingAuthorizeJoinSaveResult {
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub materialized: Vec<MatchingJoinMaterialized>,
+    pub final_diff: Vec<dwh_engine::MatchingFinalDiffRow>,
+    pub final_diff_summary: dwh_engine::MatchingFinalDiffSummary,
+}
+
+/// Auto-eligible proposal ids for the Host-cached Advanced run.
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingAutoEligibleArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    #[serde(default)]
+    pub user_touched_proposal_ids: Vec<String>,
+    #[serde(default = "default_score_cutoff")]
+    pub score_cutoff: f64,
+    #[serde(default = "default_ambiguity_gap")]
+    pub gap_threshold: f64,
+}
+
+fn default_score_cutoff() -> f64 {
+    dwh_engine::MATCHING_HIGH_CONFIDENCE_SCORE
+}
+fn default_ambiguity_gap() -> f64 {
+    dwh_engine::MATCHING_AMBIGUITY_GAP
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingAutoEligibleResult {
+    pub proposal_ids: Vec<String>,
+}
+
+pub fn matching_auto_eligible(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingAutoEligibleArgs,
+) -> Result<MatchingAutoEligibleResult, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    let snap = cache
+        .get(&pk, &args.session_id, &args.run_id, args.evidence_revision, None)
+        .map_err(|e| RpcError::from(e.into_host_error()))?;
+    let touched: HashSet<_> = args.user_touched_proposal_ids.into_iter().collect();
+    let ids = dwh_engine::advanced_auto_eligible_proposal_ids(
+        &snap.retrieval,
+        args.score_cutoff,
+        args.gap_threshold,
+        &touched,
+    );
+    Ok(MatchingAutoEligibleResult { proposal_ids: ids })
+}
+
+pub fn matching_authorize_join_save(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingAuthorizeJoinSaveArgs,
+) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    use dwh_engine::{
+        authorize_decisions_against_evidence, build_final_diff, map_key_token, summarize_final_diff,
+        unresolved_from_proposals, MatchingDecision,
+    };
+    if args.decisions.is_empty() {
+        return Err(HostError::validation("Authorize requires at least one decision").into());
+    }
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    let snap = cache
+        .get(&pk, &args.session_id, &args.run_id, args.evidence_revision, None)
+        .map_err(|e| RpcError::from(e.into_host_error()))?;
+    let proposals: HashMap<_, _> = snap
+        .retrieval
+        .proposals
+        .iter()
+        .cloned()
+        .map(|p| (p.proposal_id.clone(), p))
+        .collect();
+    let registry: HashMap<_, _> = snap
+        .retrieval
+        .candidates
+        .iter()
+        .cloned()
+        .map(|c| (c.candidate_id.clone(), c))
+        .collect();
+    let mut drafts = Vec::new();
+    let mut manual_lookups: HashMap<String, MatchingLookupPage> = HashMap::new();
+    for d in &args.decisions {
+        let proposal = proposals
+            .get(&d.proposal_id)
+            .ok_or_else(|| HostError::validation("unknown_proposal: authorize"))?;
+        if let Some(page) = &d.manual_lookup {
+            // Ensure lookup candidate is admissible against Host evidence before accept.
+            let page_result = matching_lookup_page(&snap, &proposal.map_key, page)?;
+            let cid = d.candidate_id.as_deref().ok_or_else(|| {
+                HostError::validation("manual_lookup requires candidateId")
+            })?;
+            if !page_result.candidates.iter().any(|c| c.candidate_id == cid) {
+                return Err(HostError::validation(
+                    "manual_lookup candidate not in Host page",
+                )
+                .into());
+            }
+            manual_lookups.insert(d.proposal_id.clone(), page.clone());
+        }
+        drafts.push((
+            MatchingDecision {
+                map_key: proposal.map_key.clone(),
+                kind: d.kind.clone(),
+                candidate_id: d.candidate_id.clone(),
+                proposal_id: d.proposal_id.clone(),
+                expected_semantic_revision: snap.plan.semantic_revision,
+            },
+            d.confirm_mode,
+        ));
+    }
+    let authorized = authorize_decisions_against_evidence(
+        &snap.plan,
+        &args.session_id,
+        &proposals,
+        &registry,
+        &drafts,
+    )
+    .map_err(map_err)?;
+    if authorized.is_empty() {
+        return Err(HostError::validation("No confirmable decisions after Host authorize").into());
+    }
+    let decided: HashSet<_> = authorized.iter().map(|m| map_key_token(&m.map_key)).collect();
+    let unresolved = unresolved_from_proposals(&snap.retrieval.proposals, &decided);
+    let final_diff = build_final_diff(&authorized, &unresolved, &args.map_live);
+    let final_diff_summary = summarize_final_diff(&final_diff);
+    let materialized = authorized
+        .into_iter()
+        .map(|m| MatchingJoinMaterialized {
+            source_parts: m.map_key,
+            output_values: m.output_values,
+            candidate_id: m.candidate_id,
+        })
+        .collect();
+    let _ = manual_lookups;
+    Ok(MatchingAuthorizeJoinSaveResult {
+        session_id: args.session_id,
+        run_id: args.run_id,
+        evidence_revision: args.evidence_revision,
+        materialized,
+        final_diff,
+        final_diff_summary,
+    })
+}
+
 /// Plan a Matching commit: merge classify + write-policy gate + Phase 1a dirty delta.
 /// On conflict/stale/needs-replace in the set → ok=false, no implied partial Save.
 /// Persistence receipt binds the exact decision set and delta; Saved only after KeyMap write.
+/// JOIN Apply paths use matching_authorize_join_save instead of dirty-delta.
 pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcError> {
     gate_commit_write_policy(args.write_allowed, args.write_refusal_reason.as_deref())
         .map_err(map_err)?;

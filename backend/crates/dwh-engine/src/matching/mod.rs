@@ -4,6 +4,7 @@
 //! No DuckDB / no LLM HTTP here.
 
 mod caps;
+mod finalize;
 mod merge;
 mod observe;
 mod retrieve;
@@ -34,4 +35,9 @@ pub use observe::{MatchingCandidateObservation, MatchingScoreEdge};
 pub use validate::{
     accept_draft_decision, gate_commit_write_policy, validate_llm_intake, LlmIntakeRequest,
     MaterializedDecision, MatchingValidateError,
+};
+pub use finalize::{
+    advanced_auto_eligible_proposal_ids, authorize_decisions_against_evidence, build_final_diff,
+    summarize_final_diff, unresolved_from_proposals, MatchingFinalDiffKind, MatchingFinalDiffRow,
+    MatchingFinalDiffSummary, MATCHING_AMBIGUITY_GAP, MATCHING_HIGH_CONFIDENCE_SCORE,
 };

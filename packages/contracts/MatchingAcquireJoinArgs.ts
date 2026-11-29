@@ -14,4 +14,12 @@ import type { Workspace } from "./Workspace";
 /**
  * Narrow live JOIN RPC. All execution context is typed, like join_fuzzy.
  */
-export type MatchingAcquireJoinArgs = { workspace: Workspace, connections: Array<ConnectionDef>, sources: Array<SourceDef>, projectFile?: string, projectUid?: string, references: Array<ProjectReference>, connectionBindings: Array<ConnectionBinding>, executionEngine?: WarehouseDialect, queryId: string, joinIndex: number, sessionId: string, runId: string, evidenceRevision: number, plan: MatchingPlan, mode: MatchingRunMode, scope: MatchingJoinScope, sourceParts?: Array<string>, allowExpand: boolean, llmBudgetRemaining: number, verification?: MatchingJoinVerification, lookup?: MatchingJoinLookup, };
+export type MatchingAcquireJoinArgs = { workspace: Workspace, connections: Array<ConnectionDef>, sources: Array<SourceDef>, projectFile?: string, projectUid?: string, references: Array<ProjectReference>, connectionBindings: Array<ConnectionBinding>, executionEngine?: WarehouseDialect, queryId: string, joinIndex: number, sessionId: string, 
+/**
+ * Client may echo a prior Host-minted run for verify/lookup; ignored on acquire.
+ */
+runId?: string, 
+/**
+ * Echo of Host-minted evidence revision for verify/lookup; ignored on acquire.
+ */
+evidenceRevision?: number, plan: MatchingPlan, mode: MatchingRunMode, scope: MatchingJoinScope, sourceParts?: Array<string>, allowExpand: boolean, llmBudgetRemaining: number, verification?: MatchingJoinVerification, lookup?: MatchingJoinLookup, };

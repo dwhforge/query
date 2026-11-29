@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use dwh_host::commands::keymap::KeyMapWhArgs;
 use dwh_host::commands::matching::{
-    MatchingAcquireJoinArgs, MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs,
-    MatchingRunCacheEvictArgs,
+    MatchingAcquireJoinArgs, MatchingAuthorizeDecision, MatchingAuthorizeJoinSaveArgs,
+    MatchingAuthorizeJoinSaveResult, MatchingAutoEligibleArgs, MatchingAutoEligibleResult,
+    MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs, MatchingRunCacheEvictArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
     MatchingPersistPlanReceipt, MatchingPlanCommitResult, MatchingProgressArgs,
@@ -145,6 +146,16 @@ fn main() {
     MatchingPlanCommitArgs::export_all_to(&out).expect("export MatchingPlanCommitArgs");
     MatchingPlanCommitResult::export_all_to(&out).expect("export MatchingPlanCommitResult");
     MatchingPersistPlanReceipt::export_all_to(&out).expect("export MatchingPersistPlanReceipt");
+    MatchingAuthorizeJoinSaveArgs::export_all_to(&out).expect("export MatchingAuthorizeJoinSaveArgs");
+    MatchingAuthorizeJoinSaveResult::export_all_to(&out)
+        .expect("export MatchingAuthorizeJoinSaveResult");
+    MatchingAuthorizeDecision::export_all_to(&out).expect("export MatchingAuthorizeDecision");
+    MatchingAutoEligibleArgs::export_all_to(&out).expect("export MatchingAutoEligibleArgs");
+    MatchingAutoEligibleResult::export_all_to(&out).expect("export MatchingAutoEligibleResult");
+    dwh_engine::MatchingFinalDiffRow::export_all_to(&out).expect("export MatchingFinalDiffRow");
+    dwh_engine::MatchingFinalDiffSummary::export_all_to(&out)
+        .expect("export MatchingFinalDiffSummary");
+    dwh_engine::MatchingFinalDiffKind::export_all_to(&out).expect("export MatchingFinalDiffKind");
     MatchingRunCacheEvictArgs::export_all_to(&out).expect("export MatchingRunCacheEvictArgs");
     MatchingRegisterRunCandidatesArgs::export_all_to(&out)
         .expect("export MatchingRegisterRunCandidatesArgs");

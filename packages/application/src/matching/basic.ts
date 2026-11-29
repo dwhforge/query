@@ -21,7 +21,14 @@ export function basicPlanCompatible(session: MatchingTabSession): boolean {
     && p.ambiguity === "leave_for_manual";
 }
 
-export function adaptBasicReport(session: MatchingTabSession, report: JoinTupleReport, runId: string, scoreCutoff = BATCH_HIGH_CONFIDENCE_SCORE): MatchingTabSession {
+export function adaptBasicReport(
+  session: MatchingTabSession,
+  report: JoinTupleReport,
+  runId: string,
+  scoreCutoff = BATCH_HIGH_CONFIDENCE_SCORE,
+  /** Host-minted evidence revision; when omitted, bumps prior local counter (tests only). */
+  hostEvidenceRevision?: number,
+): MatchingTabSession {
   const binding = session.joinBinding;
   if (!binding || !session.plan || !basicPlanCompatible(session) || JSON.stringify(report.left_on) !== JSON.stringify(binding.leftOn)
     || JSON.stringify(report.right_on) !== JSON.stringify(binding.rightOn)
@@ -30,7 +37,9 @@ export function adaptBasicReport(session: MatchingTabSession, report: JoinTupleR
     || report.sources.some(g => g.candidates.some(c => !Number.isInteger(c.right_index) || !report.right_universe[c.right_index]))) {
     throw new Error("Tuple report does not match the original JOIN binding.");
   }
-  const revision = (session.basicRun?.evidenceRevision ?? 0) + 1;
+  const revision = hostEvidenceRevision != null && hostEvidenceRevision >= 1
+    ? hostEvidenceRevision
+    : (session.basicRun?.evidenceRevision ?? 0) + 1;
   const initial = tupleBatchProposals(report, scoreCutoff);
   const candidates = report.right_universe.map(row => ({
     candidateId: basicCandidateId(runId, row.parts), targetId: mapKeyToken(row.parts),

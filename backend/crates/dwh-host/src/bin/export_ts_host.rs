@@ -6,7 +6,7 @@ use dwh_host::commands::keymap::KeyMapWhArgs;
 use dwh_host::commands::matching::{
     MatchingAcquireJoinArgs, MatchingAuthorizeBasicSaveArgs, MatchingAuthorizeDecision,
     MatchingAuthorizeJoinSaveArgs, MatchingAuthorizeJoinSaveResult, MatchingAutoEligibleArgs,
-    MatchingAutoEligibleResult, MatchingRegisterBinding,
+    MatchingAutoEligibleResult, MatchingBasicAutoEligibleArgs, MatchingRegisterBinding,
     MatchingCapsDto, MatchingDatasetPageArgs, MatchingDraftAcceptArgs, MatchingRunCacheEvictArgs,
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
@@ -154,6 +154,7 @@ fn main() {
     MatchingAuthorizeDecision::export_all_to(&out).expect("export MatchingAuthorizeDecision");
     MatchingRegisterBinding::export_all_to(&out).expect("export MatchingRegisterBinding");
     MatchingAutoEligibleArgs::export_all_to(&out).expect("export MatchingAutoEligibleArgs");
+    MatchingBasicAutoEligibleArgs::export_all_to(&out).expect("export MatchingBasicAutoEligibleArgs");
     MatchingAutoEligibleResult::export_all_to(&out).expect("export MatchingAutoEligibleResult");
     dwh_engine::MatchingFinalDiffRow::export_all_to(&out).expect("export MatchingFinalDiffRow");
     dwh_engine::MatchingFinalDiffSummary::export_all_to(&out)

@@ -1,38 +1,29 @@
-# Phase 1b remediation report (review response)
+# Phase 1b remediation report (third review response)
 
-**Reviewed HEAD (accepted items):** `1779b211c6bbf564a273b5d42c9c3afb6bc60b00`  
+**Reviewed HEAD:** `2b72b9cddf3ce3ecd390dce2cbd1b6b9c1fd4d28`  
 **Remediation status:** In working tree on top of that tip — **not yet committed**.  
-**Phase 1c / 1d / 2:** not started. No new crates/services. No full Tuple Mapping migration.
+**Phase 1c / 1d / 2:** not started.
 
 ---
 
-## Verdict
+## Accepted at `2b72b9c`
 
-Second-review P1s for Basic authorization, JOIN merge authority, candidate registration, and manual lookup allowlist install are implemented and covered by Host unit tests. Desktop Save workflow measurements and residual TS FinalDiff preview deletion remain acceptance debt (unchanged from prior remediation).
-
----
-
-## Accepted at `1779b211` (unchanged)
-
-| Item | Status |
-|------|--------|
-| Host-minted run identity | Done |
-| Independent evidence revisions | Done |
-| No production snapshot/report echo | Done |
-| Basic + Advanced evidence cache | Done |
-| Advanced Save authorization cutover | Done |
-| Oversized-run refusal + install failures | Done |
+- Basic production authorization integration
+- JOIN merge classification in Basic and Advanced Save
+- Explicit replacement consent in authorization
+- Cached candidate registry mutation
+- Manual lookup allowlist installation
 
 ---
 
-## Second-review P1 inventory
+## Third-review P1 inventory
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Complete Basic authorization | **Done** | `matching_authorize_basic_save` rebuilds proposals from cached `JoinTupleReport` with producer scores; classifies Proposed/Ambiguous/BelowThreshold/IncompleteSearch using cutoff + `MATCHING_AMBIGUITY_GAP` + completeness (mirrors `adaptBasicReport`); `accept_draft_decision` + confirmMode; merge classify on same path |
-| Complete Matching merge authority | **Done** | JOIN Basic/Advanced authorize call `plan_bulk_confirm` + `commit_blocked_reason`; `ok=false` / empty materialized on needs_explicit_replace / stale / conflict; explicit replace keys unblock; Mapping + Apply preserved (not dirty-delta / not Phase 1d) |
-| Fix candidate registration | **Done** | `matching_register_run_candidates` installs into cached registry, binds proposal allowlists after `matching_pair_evidence`, bumps `evidence_revision`; subsequent authorize requires new revision |
-| Fix manual lookup authorization | **Done** | Authorize mutates cache: page membership → install candidate into registry + proposal allowlist → `accept_draft`; page check alone is insufficient |
+| Supplementary evidence freshness | **Done** | `validate_acquisition_freshness` compares plan + acquisition only. Verify resolves candidates from cached expected registry; re-validates source/target identities, outputs, hard constraints via `matching_pair_evidence`. Automatic still requires deterministic shortlist presence. Workflow test: register → authorize → verify with divergent retrieval. |
+| Merge state ↔ Apply Mapping state | **Done** | Save authorize uses `projectMatchingBaseline(current workspace)` for mapBaseline=mapLive (same rows Apply mutates). Mapping tab dirty/localDraft still refuses Apply (Phase 1a concurrency). |
+| Rust UI FinalDiff + auto-eligible | **Done** | Host `matching_auto_eligible` / `matching_basic_auto_eligible` populate `hostAutoEligibleIds` after Evaluate. Review Changes / Save populate `hostFinalDiff` from Host authorize. TS `buildFinalDiff` / high-confidence algorithms removed (Host-only). |
+| Generated domain cutover | **Partial** | `MatchingFinalDiffRow` is contracts-only. Candidate/Proposal Views remain UI compositions over contracts (nullable display). Further View field deletion continues next pass. |
 
 ---
 
@@ -40,23 +31,14 @@ Second-review P1s for Basic authorization, JOIN merge authority, candidate regis
 
 | Check | Result |
 |-------|--------|
-| `forged_host_tests` (incl. basic authorize, register, lookup install, merge replace) | Pass (11/11) |
-| Application `advanced.test` | Pass |
-| `npm run types:generate` | Pass |
-| Desktop Basic/Advanced Save e2e + RPC/bytes/latency/RSS 10/100/1000 | **Not executed** |
-| CLI/Desktop full regression matrix | **Not executed** |
-
----
-
-## Residual (not blocking these P1s)
-
-1. No Desktop workflow measurement package.
-2. TS `buildFinalDiff` / `advancedHighConfidenceIds` remain preview-only; Save SoT is Host authorize.
-3. Remediation not committed — no single tip SHA until commit.
+| Host `forged_host_tests` (incl. authorize→register→verify workflow) | Pass |
+| Application matching unit (basic/advanced/reviewLogic) | Pass after Host-SoT test cutover |
+| Desktop/CLI e2e matrix + RPC/bytes/latency/RSS 10/100/1000 | **Not executed** this pass |
+| Exact tip SHA | Uncommitted working tree on `2b72b9c` |
 
 ## Next for acceptance
 
 1. Commit remediation; pin tip SHA.
-2. Run Desktop Basic + Advanced Find Matches → Save; capture RPC/bytes/latency/RSS at 10/100/1000.
-3. Optionally thin-wrap remaining TS FinalDiff preview once UI consumes Host FinalDiff for display.
-4. Re-run agreed CLI/Desktop regressions.
+2. Run Desktop Basic + Advanced workflows listed in the review (manual/auto/lookup/expand/replace/stale/conflict/multi-tab).
+3. Run Desktop + CLI regression suites; capture measurements.
+4. Finish residual View field cutover where display still redeclares wire-equivalent domain fields.

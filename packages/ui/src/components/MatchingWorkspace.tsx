@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MatchingSetView } from "./matching/MatchingSetView";
 import type { SetEvaluation } from "../app/matching/setEvaluation";
-import { llmChat, matchingValidateLlmIntake, matchingRegisterRunCandidates, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
+import { llmChat, matchingValidateLlmIntake, matchingRegisterRunCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, type MatchingJoinLookupResult, type MatchingLookupPage } from "../lib/bridge";
 import { tupleCell } from "../lib/joinLensTuple";
 import { basicPrompt, basicHighConfidenceIds, basicPlanCompatible } from "../app/matching/basic";
 import {
@@ -15,7 +15,7 @@ import {
   invalidateRunOnPlanChange,
 } from "../app/matching/advanced";
 import type { TupleBatchPrompt } from "../lib/joinLensBatch";
-import { BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP, parseSuggestedBatchTuplePairs } from "../lib/joinLensBatch";
+import { parseSuggestedBatchTuplePairs } from "../lib/joinLensBatch";
 import { undoMatchingBulk, confirmReviewedSelection, deriveMatchingReview, previewReviewedConfirm } from "../app/matching/reviewLogic";
 import { FIXTURE_PLAN } from "../app/matching/fixtures";
 import { buildLensMatchingPlan } from "../app/matching/planDefaults";
@@ -29,6 +29,7 @@ import {
   summarizeFinalDiff,
   type BulkConfirmScope,
 } from "../app/matching/reviewLogic";
+import { requireStringTuple } from "../app/matching/types";
 import {
   cascadeCounts,
   cascadeTierCounts,
@@ -411,12 +412,84 @@ export function MatchingWorkspace({
     onChange(next);
   }
   useEffect(() => { setRightFocus(null); setSelectedRight(null); setFocusEpoch(e => e + 1); }, [session.basicRun?.id, session.advancedRun?.id, session.commitLifecycle]);
+  // Host FinalDiff preview when Review Changes is open (local drafts stay editable meanwhile).
+  useEffect(() => {
+    if (!showFinal || session.commitLifecycle || !session.plan) return;
+    const run = session.advancedRun ?? session.basicRun;
+    if (!run) return;
+    const decisions = session.decisions
+      .filter((d) => d.kind === "confirm_proposed" || d.kind === "choose_alternative")
+      .map((d) => {
+        const p = session.proposals.find((x) => x.proposalId === d.proposalId);
+        const manualLookup = d.candidateId ? p?.manualLookups?.[d.candidateId] : undefined;
+        return {
+          proposalId: d.proposalId,
+          kind: d.kind as "confirm_proposed" | "choose_alternative",
+          candidateId: d.candidateId ?? undefined,
+          confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
+          ...(manualLookup ? { manualLookup } : {}),
+        };
+      });
+    if (!decisions.length) {
+      onChange({ ...session, hostFinalDiff: [], hostBlockedReason: null });
+      return;
+    }
+    let mapRows: { fromParts: string[]; outputValues: string[] }[] = [];
+    if (baseline?.complete) {
+      try {
+        mapRows = baseline.rows.map((r) => ({
+          fromParts: requireStringTuple(r.fromParts),
+          outputValues: requireStringTuple(r.outputValues),
+        }));
+      } catch { mapRows = []; }
+    }
+    const explicitReplaceKeys = session.explicitReplaceKeys.map((token) => {
+      try { return JSON.parse(token) as string[]; } catch { return [token]; }
+    });
+    let cancelled = false;
+    (async () => {
+      try {
+        const preview = session.advancedRun
+          ? await matchingAuthorizeJoinSave({
+              projectUid, projectFile: projectFile ?? undefined,
+              sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision,
+              decisions, mapBaseline: mapRows, mapLive: mapRows, explicitReplaceKeys,
+            })
+          : await matchingAuthorizeBasicSave({
+              projectUid, projectFile: projectFile ?? undefined,
+              sessionId: session.id, runId: run.id, evidenceRevision: run.evidenceRevision,
+              plan: session.plan!, scoreCutoff: session.basicRun?.scoreCutoff ?? 0.88,
+              decisions, mapBaseline: mapRows, mapLive: mapRows, explicitReplaceKeys,
+            });
+        if (cancelled) return;
+        const latest = latestSession.current;
+        const blocked = preview.blockedReason ?? null;
+        if (latest.hostBlockedReason === blocked
+          && JSON.stringify(latest.hostFinalDiff ?? []) === JSON.stringify(preview.finalDiff)) {
+          return;
+        }
+        onChange({
+          ...latest,
+          hostFinalDiff: preview.finalDiff,
+          hostBlockedReason: blocked,
+          mapBaseline: mapRows,
+          mapLive: mapRows,
+        });
+      } catch {
+        if (!cancelled && latestSession.current.hostBlockedReason !== "preview_failed") {
+          onChange({ ...latestSession.current, hostBlockedReason: "preview_failed" });
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // Refresh when review ledger / replace consent / mapping projection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional Host preview trigger set
+  }, [showFinal, session.decisions, session.explicitReplaceKeys, session.advancedRun?.id, session.basicRun?.id,
+    session.advancedRun?.evidenceRevision, session.basicRun?.evidenceRevision, baseline?.complete, baseline?.rows]);
   const bulkPreview = previewBulkConfirm(session, "selection", bulkScope === "selection" ? selectedIds
     : (bulkScope === "page" ? page : filtered).map(p => p.proposalId));
   const reviewedPreview = previewReviewedConfirm(session, selectedIds);
-  const finalDiff = useMemo(() => buildFinalDiff(baseline?.complete ? { ...session, mapBaseline: baseline.rows.map(r => ({
-    fromParts: r.fromParts as string[], outputValues: r.outputValues as string[],
-  })) } : session), [session, baseline]);
+  const finalDiff = useMemo(() => buildFinalDiff(session), [session]);
   const finalSum = summarizeFinalDiff(finalDiff);
 
   const scopeLabel =
@@ -1413,8 +1486,8 @@ export function MatchingWorkspace({
                       {session.decisions.some(d => d.bulkToken) && <button type="button" onClick={() => onChange(undoMatchingBulk(session))}>Undo bulk acceptance</button>}
                       <span className="text-slate-500">
                         {(session.advancedRun
-                          ? advancedHighConfidenceIds(session, BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP)
-                          : basicHighConfidenceIds(session)).length} eligible across this run;
+                          ? advancedHighConfidenceIds(session)
+                          : basicHighConfidenceIds(session)).length} eligible across this run (Host);
                         {session.advancedRun ? "contextual similarity scores are not probabilities" : "spelling scores are not probabilities"}.
                       </span>
                     </>}

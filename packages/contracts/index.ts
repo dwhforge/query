@@ -107,6 +107,7 @@ export type { MatchingAuthorizeJoinSaveArgs } from "./MatchingAuthorizeJoinSaveA
 export type { MatchingAuthorizeJoinSaveResult } from "./MatchingAuthorizeJoinSaveResult";
 export type { MatchingAutoEligibleArgs } from "./MatchingAutoEligibleArgs";
 export type { MatchingAutoEligibleResult } from "./MatchingAutoEligibleResult";
+export type { MatchingBasicAutoEligibleArgs } from "./MatchingBasicAutoEligibleArgs";
 export type { MatchingCandidate } from "./MatchingCandidate";
 export type { MatchingCandidateObservation } from "./MatchingCandidateObservation";
 export type { MatchingCandidateScore } from "./MatchingCandidateScore";

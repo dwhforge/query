@@ -479,9 +479,19 @@ export async function commitAdvancedMatching(
     }),
   });
   if (!authorized.ok) {
-    return refused(authorized.blockedReason
-      ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
-      : "Host merge classify blocked Save. Draft retained.");
+    return {
+      status: "refused" as const,
+      message: authorized.blockedReason
+        ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
+        : "Host merge classify blocked Save. Draft retained.",
+      session: {
+        ...session,
+        hostFinalDiff: authorized.finalDiff ?? [],
+        hostBlockedReason: authorized.blockedReason ?? null,
+        mapBaseline: session.mapBaseline,
+        mapLive: session.mapLive,
+      },
+    };
   }
   if (authorized.sessionId !== session.id || authorized.runId !== run.id
     || authorized.evidenceRevision !== run.evidenceRevision
@@ -506,9 +516,12 @@ export async function commitAdvancedMatching(
       decisions: authorized.materialized.map((d) => {
         const sel = selections.find((s) => s.candidateId === d.candidateId
           && mapKeyToken(s.sourceParts) === mapKeyToken(d.sourceParts));
+        const draft = session.decisions.find((x) => x.candidateId === d.candidateId
+          && mapKeyToken(x.mapKey) === mapKeyToken(d.sourceParts));
         return {
           candidateId: d.candidateId,
           manualLookup: sel?.manualLookup,
+          confirmMode: (draft?.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
           sourceParts: d.sourceParts,
           outputValues: d.outputValues,
           runId: run.id,
@@ -597,45 +610,20 @@ export function advancedRankAllowlist(
   return out;
 }
 
-/** Preview-only Advanced confidence-bulk eligibility (UI draft tokens).
- * Host `matching_auto_eligible` / Save authorize with confirmMode=automatic is SoT.
- * Policy mirrors Rust MATCHING_HIGH_CONFIDENCE_SCORE / MATCHING_AMBIGUITY_GAP. */
+/** Host `matching_auto_eligible` SoT — local drafts only filter the Host-provided set. */
 export function advancedHighConfidenceIds(
   session: MatchingTabSession,
-  scoreCutoff: number,
-  gapThreshold: number,
+  _scoreCutoff?: number,
+  _gapThreshold?: number,
 ): string[] {
   if (!session.advancedRun || session.commitLifecycle) return [];
-  const ids: string[] = [];
-  for (const p of session.proposals) {
-    if (p.searchIncomplete || p.userTouched || session.decisions.some(d => mapKeyToken(d.mapKey) === mapKeyToken(p.mapKey))) continue;
-    const candidate = session.candidates.find(c => c.candidateId === p.proposedCandidateId);
-    const binding = session.joinBinding;
-    if (!binding || !candidate || p.runId !== session.advancedRun.id || candidate.runId !== p.runId
-      || p.semanticPlanRevision !== session.plan?.semanticRevision
-      || p.evidenceRevision !== session.advancedRun.evidenceRevision || candidate.evidenceRevision !== p.evidenceRevision
-      || "error" in confirmTupleMapping([...binding.leftOn], [...binding.rightOn], p.mapKey, candidate.outputValues)) continue;
-    const cov = p.coverage;
-    if (!cov) continue;
-    if (cov.rightTruncated) continue;
-    if (cov.competitorsUnknown > 0) continue;
-    if (cov.competitorsScored < 1) continue;
-    if ((p.edges ?? []).some(e => e.score === null || !Number.isFinite(e.score)
-      || e.score < 0 || e.score > 1 || e.origins.some(o => o === "manual" || o === "llm"))) continue;
-    const best = [...(p.edges ?? [])].sort((a, b) => (b.score ?? -1) - (a.score ?? -1))[0];
-    if (best?.candidateId !== candidate.candidateId) continue;
-    const scores = (p.edges ?? [])
-      .map((e) => e.score)
-      .filter((s): s is number => s !== null)
-      .sort((a, b) => b - a);
-    // Honest: every counted competitor must be present with an actual score.
-    if (scores.length < cov.competitorsScored) continue;
-    const top = scores[0];
-    const second = scores.length > 1 ? scores[1] : null;
-    if (top < scoreCutoff) continue;
-    const gap = second === null ? gapThreshold : top - second;
-    if (gap < gapThreshold) continue;
-    ids.push(p.proposalId);
-  }
-  return ids;
+  const host = session.hostAutoEligibleIds;
+  if (!host?.length) return [];
+  const decided = new Set(
+    session.decisions.map((d) => mapKeyToken(d.mapKey)),
+  );
+  return host.filter((id) => {
+    const p = session.proposals.find((x) => x.proposalId === id);
+    return !!p && !p.userTouched && !decided.has(mapKeyToken(p.mapKey));
+  });
 }

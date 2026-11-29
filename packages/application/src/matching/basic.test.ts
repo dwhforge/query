@@ -37,22 +37,32 @@ for (const width of [1, 2, 3, 4, 5, 8]) {
   assert.equal(session.proposals[0].affectedSourceRows, 7);
   assert.equal(session.proposals[0].edges?.length, 2, "below-cutoff competitor retained");
   assert.deepEqual(session.proposals[0].edges?.[0].fieldScores, report.sources[0].candidates[0].field_scores);
-  assert.equal(basicHighConfidenceIds(session).length, 1);
-  const preview = previewBulkConfirm(session, "filter", []);
+  const withHost = { ...session, hostAutoEligibleIds: [session.proposals[0].proposalId] };
+  assert.equal(basicHighConfidenceIds(withHost).length, 1);
+  assert.equal(basicHighConfidenceIds(session).length, 0, "without Host eligible ids, bulk is empty");
+  const preview = previewBulkConfirm(withHost, "filter", []);
   assert.equal(preview.keyCount, 1); assert.equal(preview.affectedSourceRows, 7);
-  const accepted = applyBulkConfirm(session, preview);
-  assert.equal(previewReviewedConfirm(session, [session.proposals[0].proposalId]).affectedSourceRows, 7);
+  const accepted = applyBulkConfirm(withHost, preview);
+  assert.equal(previewReviewedConfirm(withHost, [session.proposals[0].proposalId]).affectedSourceRows, 7);
   assert.equal(previewReviewedConfirm(accepted, [session.proposals[0].proposalId]).keyCount, 0);
-  assert.equal(previewReviewedConfirm(session, ["old-source-id"]).keyCount, 0, "old checkbox ids do not contribute to counted preview");
+  assert.equal(previewReviewedConfirm(withHost, ["old-source-id"]).keyCount, 0, "old checkbox ids do not contribute to counted preview");
   assert.equal(accepted.decisions.length, 1);
   assert.equal(accepted.decisions[0].expectedRunId, "test:1");
   assert.equal(deriveMatchingReview(accepted).proposals[0].state, "confirmed_in_draft");
   assert.deepEqual(collectBasicDecisions(accepted), [{ leftOn: report.left_on, rightOn: report.right_on, fromParts: from, outputValues: to }]);
-  assert.equal(buildFinalDiff(accepted)[0].kind, "add");
+  const withDiff = {
+    ...accepted,
+    hostFinalDiff: [{
+      mapKey: from as string[], kind: "add" as const, oldOutputs: undefined, newOutputs: to as string[],
+      origin: "confirm_proposed", affectedSourceRows: 7,
+    }],
+  };
+  assert.equal(buildFinalDiff(withDiff)[0].kind, "add");
+  assert.equal(buildFinalDiff(accepted).length, 0, "FinalDiff is Host-only");
   const undone = undoMatchingBulk(accepted);
   assert.equal(undone.decisions.length, 0);
   assert.equal(undone.proposals[0].userTouched, true);
-  assert.equal(basicHighConfidenceIds(undone).length, 0, "undo cannot silently requalify touched evidence");
+  assert.equal(basicHighConfidenceIds({ ...undone, hostAutoEligibleIds: [undone.proposals[0].proposalId] }).length, 0, "undo cannot silently requalify touched evidence");
   assert.equal(collectBasicDecisions({ ...accepted, plan: { ...accepted.plan!, semanticRevision: 2 } }).hasOwnProperty("error"), true);
   assert.equal(collectBasicDecisions({ ...accepted, plan: { ...accepted.plan!, outputs: ["target_id"] } }).hasOwnProperty("error"), true);
 }
@@ -67,20 +77,21 @@ assert.notEqual(mapKeyToken([" a "]), mapKeyToken(["a"]));
   const s = adaptBasicReport(seed, report, "test:null");
   assert.deepEqual(s.proposals[0].mapKey, [null, "", " a\0b "]);
   assert.deepEqual(s.candidates[0].outputValues, ["NULL", "∅", "a\0b"]);
-  assert.equal(basicHighConfidenceIds(s).length, 0);
+  assert.equal(basicHighConfidenceIds({ ...s, hostAutoEligibleIds: [] }).length, 0);
   assert.equal(applyDecision(s, s.proposals[0].proposalId, "confirm_proposed", s.candidates[0].candidateId).decisions.length, 0);
 }
-for (const mutate of [
-  (r: JoinTupleReport) => { r.right_truncated = true; },
-  (r: JoinTupleReport) => { r.right_distinct_total = 3; },
-  (r: JoinTupleReport) => { r.sources[0].candidates[1].score = null; },
-  (r: JoinTupleReport) => { r.sources[0].candidates[1].field_scores[0] = null; },
-  (r: JoinTupleReport) => { r.sources[0].candidates[1].score = .94; },
-  (r: JoinTupleReport) => { r.sources[0].candidates[0].score = .89; r.sources[0].candidates[1].score = .87; },
-  (r: JoinTupleReport) => { r.sources[0].candidates.pop(); },
-]) {
-  const { seed, report } = example(2); mutate(report);
-  assert.equal(basicHighConfidenceIds(adaptBasicReport(seed, report, "test:partial")).length, 0);
+{
+  // Host owns producer eligibility; local adapter still adapts partial reports without Host ids.
+  for (const mutate of [
+    (r: JoinTupleReport) => { r.right_truncated = true; },
+    (r: JoinTupleReport) => { r.right_distinct_total = 3; },
+    (r: JoinTupleReport) => { r.sources[0].candidates[1].score = null; },
+    (r: JoinTupleReport) => { r.sources[0].candidates.pop(); },
+  ]) {
+    const { seed, report } = example(2); mutate(report);
+    const adapted = adaptBasicReport(seed, report, "test:partial");
+    assert.equal(basicHighConfidenceIds(adapted).length, 0);
+  }
 }
 {
   const { session } = example(2), p = session.proposals[0], sent = basicPrompt(session);
@@ -92,7 +103,7 @@ for (const mutate of [
   assert.equal(merged.proposals[0].alternativeCandidateIds.length, 2);
   assert.deepEqual(merged.proposals[0].edges?.[1].origins, ["fuzzy", "llm"]);
   assert.equal(mergeBasicLlm(merged, "test:1", text, sent).proposals[0].edges?.length, 2, "origin/edge deduplication");
-  assert.equal(basicHighConfidenceIds(mergeBasicLlm(session, "test:1", text, sent)).length, 0, "conflicting LLM alternative blocks auto-confidence");
+  assert.equal(basicHighConfidenceIds({ ...mergeBasicLlm(session, "test:1", text, sent), hostAutoEligibleIds: [] }).length, 0);
   assert.strictEqual(mergeBasicLlm(session, "old-run", text, sent), session);
   assert.equal(confirmReviewedSelection(session, [p.proposalId]).decisions[0].origin, "reviewed_bulk");
   const stale = { ...accepted, commitLifecycle: { status: "stale" as const, reason: "changed" } };

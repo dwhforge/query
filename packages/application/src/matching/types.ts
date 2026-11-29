@@ -5,6 +5,7 @@ import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import type {
   MatchingDecisionKind,
   MatchingFieldRole,
+  MatchingFinalDiffRow as HostMatchingFinalDiffRow,
   MatchingPlan,
   MatchingPlanComparison,
   MatchingProposalState,
@@ -156,14 +157,8 @@ export type MatchingReviewFilter =
   | "stale"
   | "all";
 
-export type MatchingFinalDiffRow = {
-  mapKey: MatchingTuple;
-  kind: "add" | "change" | "noop" | "unresolved";
-  oldOutputs: string[] | null;
-  newOutputs: MatchingTuple | null;
-  origin: string;
-  affectedSourceRows: number;
-};
+/** Generated Host FinalDiff row — no parallel handwritten domain IR. */
+export type MatchingFinalDiffRow = HostMatchingFinalDiffRow;
 
 export type MatchingTabSession = {
   id: string;
@@ -210,8 +205,12 @@ export type MatchingTabSession = {
   /** Map baseline at prepare (From token → outputs) — wire MatchingMapRowSnapshot shape. */
   mapBaseline: { fromParts: string[]; outputValues: string[] }[];
   mapLive: { fromParts: string[]; outputValues: string[] }[];
-  /** Host authorize FinalDiff (Save SoT); UI preview falls back to local buildFinalDiff. */
+  /** Host authorize / Review Changes FinalDiff (SoT). */
   hostFinalDiff?: MatchingFinalDiffRow[];
+  /** Host auto-eligible proposal ids (Basic or Advanced). */
+  hostAutoEligibleIds?: string[];
+  /** Last Host merge blocked reason from authorize preview. */
+  hostBlockedReason?: string | null;
   runMetrics: MatchingRunMetrics | null;
   reviewFilter: MatchingReviewFilter;
   selectedProposalId: string | null;

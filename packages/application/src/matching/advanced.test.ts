@@ -272,23 +272,13 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
     appliedCount: 1, matchingSessionId: "adv-test", matchingRunId: runId };
 }
 
-// ── Confidence bulk (complete scored competitors only) ─────────────────────
+// ── Confidence bulk (Host eligible ids + local draft filters) ───────────────
 {
-  const s = adaptAdvancedSnapshot(boundSession(advancedPlan()), snapshot());
-  const ids = advancedHighConfidenceIds(s, .88, .03);
-  assert.deepEqual(ids, ["prop:0"], "0.95 top with 0.55 gap is eligible");
-  assert.deepEqual(advancedHighConfidenceIds({ ...s, commitLifecycle: { status: "pending", runId: "adv-test:1" } }, .88, .03), []);
-  const low = { ...s, proposals: s.proposals.map((p) => ({ ...p, edges: p.edges?.map((e, i) => ({ ...e, score: i === 0 ? .5 : .4 })) })) };
-  assert.deepEqual(advancedHighConfidenceIds(low, .88, .03), [], "below cutoff is never inferred");
-  const gap = { ...s, proposals: s.proposals.map((p) => ({ ...p, edges: p.edges?.map((e, i) => ({ ...e, score: i === 0 ? .95 : .94 })) })) };
-  assert.deepEqual(advancedHighConfidenceIds(gap, .88, .03), [], "gap under 0.03 excludes");
-  const unknown = { ...s, proposals: s.proposals.map((p) => ({ ...p, coverage: { ...p.coverage!, competitorsUnknown: 1, competitorsScored: 1 } })) };
-  assert.deepEqual(advancedHighConfidenceIds(unknown, .88, .03), [], "unknown competitors block");
-  const truncated = { ...s, proposals: s.proposals.map((p) => ({ ...p, coverage: { ...p.coverage!, rightTruncated: true } })) };
-  assert.deepEqual(advancedHighConfidenceIds(truncated, .88, .03), [], "truncated universe blocks");
-  const incomplete = { ...s, proposals: s.proposals.map((p) => ({ ...p, searchIncomplete: true })) };
-  assert.deepEqual(advancedHighConfidenceIds(incomplete, .88, .03), [], "incomplete search blocks");
-
+  const base = adaptAdvancedSnapshot(boundSession(advancedPlan()), snapshot());
+  const s = { ...base, hostAutoEligibleIds: ["prop:0"] };
+  assert.deepEqual(advancedHighConfidenceIds(s), ["prop:0"], "Host eligible ids surface when drafts allow");
+  assert.deepEqual(advancedHighConfidenceIds(base), [], "no Host ids → empty");
+  assert.deepEqual(advancedHighConfidenceIds({ ...s, commitLifecycle: { status: "pending", runId: "adv-test:1" } }), []);
   const preview = previewBulkConfirm(s, "filter", []);
   assert.equal(preview.keyCount, 1);
   const accepted = applyBulkConfirm(s, preview);
@@ -297,19 +287,13 @@ function receipt2(runId: string): TupleBatchCommitReceipt {
   assert.ok(accepted.decisions[0]?.bulkToken?.startsWith("bulk:"), "bulk decision carries its undo token");
   const undone = undoMatchingBulk(accepted);
   assert.equal(undone.decisions.length, 0);
-  assert.deepEqual(advancedHighConfidenceIds(undone, .88, .03), [], "undo remains user-touched");
+  assert.deepEqual(advancedHighConfidenceIds({ ...undone, hostAutoEligibleIds: ["prop:0"] }), [], "undo remains user-touched");
   for (const kind of ["defer", "reject", "no_suitable_target", "confirm_proposed"] as const) {
     const individual = applyDecision(s, "prop:0", kind, "cand:t1");
-    assert.deepEqual(advancedHighConfidenceIds(individual, .88, .03), [], "ledger excludes every explicit decision");
+    assert.deepEqual(advancedHighConfidenceIds({ ...individual, hostAutoEligibleIds: ["prop:0"] }), [], "ledger excludes every explicit decision");
     assert.deepEqual(applyBulkConfirm(individual, preview).decisions, individual.decisions,
       "old bulk preview cannot overwrite an intervening individual decision");
   }
-  const unsafe = { ...s, candidates: s.candidates.map(c => ({ ...c, outputValues: [null, "US"] })) };
-  assert.deepEqual(advancedHighConfidenceIds(unsafe, .88, .03), [], "unsafe tuple cannot qualify");
-  const manual = { ...s, proposals: s.proposals.map(p => ({ ...p, edges: p.edges?.map(e => ({ ...e, origins: ["manual" as const] })) })) };
-  assert.deepEqual(advancedHighConfidenceIds(manual, .88, .03), [], "manual evidence is not automatic confidence");
-  const wrongPick = { ...s, proposals: s.proposals.map(p => ({ ...p, proposedCandidateId: "cand:t2" })) };
-  assert.deepEqual(advancedHighConfidenceIds(wrongPick, .88, .03), [], "high score for another candidate cannot qualify the current suggestion");
   // Reviewed bulk confirms the displayed target (an alternative, not the proposed).
   const reviewed = confirmReviewedSelection(s, [s.proposals[0]!.proposalId]);
   assert.equal(reviewed.decisions[0]?.kind, "confirm_proposed");

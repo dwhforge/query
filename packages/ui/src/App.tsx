@@ -136,6 +136,7 @@ import type { MatchingSaveResult } from "./app/matching/matchingSaveResult";
 import {
   emptyMatchingSession,
   newMatchingSessionId,
+  requireStringTuple,
   type MatchingTabSession,
 } from "./app/matching/types";
 import { MappingQualityOverview } from "./components/mapping-quality/MappingQualityOverview";
@@ -190,8 +191,8 @@ import {
 import { MappingCreateWizard } from "./components/MappingCreateWizard";
 import { importWriteRefusal } from "./lib/pgImport";
 import { planBatchTupleMapping, planTupleMapping } from "./app/keyMap/tupleMapping";
-import { batchContextFingerprint } from "./lib/joinLensBatch";
-  import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, matchingRunCacheEvict } from "./lib/bridge";
+import { batchContextFingerprint, BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP } from "./lib/joinLensBatch";
+import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, matchingAutoEligible, matchingBasicAutoEligible, matchingRunCacheEvict } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
 import { lookupAdvancedMatching, commitAdvancedMatching as commitAdvancedMatchingSvc, reconcileAdvancedContext, runAdvancedMatching as runAdvancedMatchingSvc } from "./app/matching/advanced";
 import { matchingWriteRefusal } from "./app/matching/executionPolicy";
@@ -3422,7 +3423,37 @@ function App() {
     if (!result.runId?.startsWith(`${session.id}:`) || !result.evidenceRevision || result.evidenceRevision < 1) {
       throw new Error("Host did not mint Basic run identity. No evidence was installed.");
     }
-    return adaptBasicReport(latest, result.tuple_report, result.runId, result.score_cutoff, result.evidenceRevision);
+    const adapted = adaptBasicReport(latest, result.tuple_report, result.runId, result.score_cutoff, result.evidenceRevision);
+    if (!adapted.plan || !adapted.basicRun) return adapted;
+    try {
+      const eligible = await matchingBasicAutoEligible({
+        projectUid: before.project_uid,
+        projectFile: projectPath ?? undefined,
+        sessionId: session.id,
+        runId: adapted.basicRun.id,
+        evidenceRevision: adapted.basicRun.evidenceRevision,
+        plan: adapted.plan,
+        scoreCutoff: adapted.basicRun.scoreCutoff,
+        userTouchedProposalIds: adapted.proposals.filter(p => p.userTouched).map(p => p.proposalId),
+      });
+      return { ...adapted, hostAutoEligibleIds: eligible.proposalIds, hostFinalDiff: undefined, hostBlockedReason: null };
+    } catch {
+      return { ...adapted, hostAutoEligibleIds: [], hostFinalDiff: undefined, hostBlockedReason: null };
+    }
+  }
+
+  /** Merge classify against the same Mapping rows Apply will mutate (current workspace). */
+  function matchingMapSnapshotsForSave(session: MatchingTabSession) {
+    const projection = projectMatchingBaseline(projectRef.current.workspace, session);
+    if (!projection.complete) return [] as { fromParts: string[]; outputValues: string[] }[];
+    try {
+      return projection.rows.map((r) => ({
+        fromParts: requireStringTuple(r.fromParts),
+        outputValues: requireStringTuple(r.outputValues),
+      }));
+    } catch {
+      return [];
+    }
   }
 
   async function commitBasicMatching(session: MatchingTabSession): Promise<MatchingSaveResult> {
@@ -3448,6 +3479,7 @@ function App() {
           candidateId: d.candidateId ?? undefined,
           confirmMode: (d.origin === "high_confidence_bulk" ? "automatic" : "manual") as "manual" | "automatic",
         }));
+      const mapRows = matchingMapSnapshotsForSave(session);
       const authorized = await matchingAuthorizeBasicSave({
         projectUid: before.project_uid,
         projectFile: projectPath ?? undefined,
@@ -3457,13 +3489,20 @@ function App() {
         plan: session.plan,
         scoreCutoff: run.scoreCutoff,
         decisions: authorizeDecisions,
-        mapBaseline: session.mapBaseline,
-        mapLive: session.mapLive,
+        mapBaseline: mapRows,
+        mapLive: mapRows,
         explicitReplaceKeys: session.explicitReplaceKeys.map((token) => {
           try { return JSON.parse(token) as string[]; } catch { return [token]; }
         }),
       });
       if (!authorized.ok) {
+        setMatchingTabs((tabs) => tabs.map((s) => s.id === session.id ? {
+          ...s,
+          hostFinalDiff: authorized.finalDiff,
+          hostBlockedReason: authorized.blockedReason ?? null,
+          mapBaseline: mapRows,
+          mapLive: mapRows,
+        } : s));
         return refused(authorized.blockedReason
           ? `Save blocked: ${authorized.blockedReason}. Resolve conflicts or grant explicit replace.`
           : "Host Basic authorize blocked Save. Draft retained.");
@@ -3518,13 +3557,29 @@ function App() {
     const before = projectRef.current;
     const step = before.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];
     if (step?.type !== "Join" || targetKey(step.payload.right_query_id) !== b.rightQueryId) throw new Error("Original JOIN is no longer available. Reopen Find Matches.");
-    return runAdvancedMatchingSvc(session, {
+    const out = await runAdvancedMatchingSvc(session, {
       execution: advancedExecutionContext(),
       targetRef: b.rightQueryId,
       isContextCurrent: (s) => basicContextCurrent(s) && !matchingWriteRefusal(s),
       acquire: matchingAcquireJoin,
       latest: () => matchingTabsLiveRef.current.find(s => s.id === session.id),
     });
+    if (!out.advancedRun) return out;
+    try {
+      const eligible = await matchingAutoEligible({
+        projectUid: before.project_uid,
+        projectFile: projectPath ?? undefined,
+        sessionId: out.id,
+        runId: out.advancedRun.id,
+        evidenceRevision: out.advancedRun.evidenceRevision,
+        userTouchedProposalIds: out.proposals.filter(p => p.userTouched).map(p => p.proposalId),
+        scoreCutoff: BATCH_HIGH_CONFIDENCE_SCORE,
+        gapThreshold: BATCH_AMBIGUITY_GAP,
+      });
+      return { ...out, hostAutoEligibleIds: eligible.proposalIds, hostFinalDiff: undefined, hostBlockedReason: null };
+    } catch {
+      return { ...out, hostAutoEligibleIds: [], hostFinalDiff: undefined, hostBlockedReason: null };
+    }
   }
 
   async function commitAdvancedMatching(session: MatchingTabSession): Promise<MatchingSaveResult> {
@@ -3536,13 +3591,34 @@ function App() {
     mapWritesInFlight.current++;
     try {
       let appliedReceipt: TupleBatchCommitReceipt | null = null;
-      const outcome = await commitAdvancedMatchingSvc(session, {
+      const mapRows = matchingMapSnapshotsForSave(session);
+      const outcome = await commitAdvancedMatchingSvc({
+        ...session,
+        mapBaseline: mapRows,
+        mapLive: mapRows,
+      }, {
         execution: advancedExecutionContext(),
         isContextCurrent: (s) => {
           const latest = matchingTabsLiveRef.current.find(x => x.id === s.id);
           return mapWritesInFlight.current === 1 && !!latest && matchingSaveRevision(latest) === revision && basicContextCurrent(latest);
         },
-        authorize: matchingAuthorizeJoinSave,
+        authorize: async (args) => {
+          const out = await matchingAuthorizeJoinSave({
+            ...args,
+            mapBaseline: mapRows,
+            mapLive: mapRows,
+          });
+          if (!out.ok) {
+            setMatchingTabs((tabs) => tabs.map((s) => s.id === session.id ? {
+              ...s,
+              hostFinalDiff: out.finalDiff,
+              hostBlockedReason: out.blockedReason ?? null,
+              mapBaseline: mapRows,
+              mapLive: mapRows,
+            } : s));
+          }
+          return out;
+        },
         verify: matchingVerifyJoinCandidates,
         write: async (s, materialized) => {
           const step = projectRef.current.workspace.queries.find(q => q.id === b.hostQueryId)?.steps[b.joinStepIndex];

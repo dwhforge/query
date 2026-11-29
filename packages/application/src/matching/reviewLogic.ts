@@ -421,97 +421,13 @@ export function confirmReviewedSelection(session: MatchingTabSession, ids: strin
 }
 
 /**
- * UI preview FinalDiff. Host `matching_authorize_join_save.finalDiff` is SoT on Save.
- * Prefer Host rows when present on the session (set after authorize); otherwise compute locally for display.
+ * Host FinalDiff only (ADR-0056). Populated by authorize / Review Changes preview.
+ * Local drafts stay responsive; display waits for Host rows rather than a TS domain mirror.
  */
 export function buildFinalDiff(
   session: MatchingTabSession,
 ): MatchingFinalDiffRow[] {
-  if (session.hostFinalDiff?.length) return session.hostFinalDiff;
-  const live = new Map(
-    session.mapLive.map((r) => [mapKeyToken(r.fromParts), r.outputValues]),
-  );
-  const rows: MatchingFinalDiffRow[] = [];
-  const decidedKeys = new Set<string>();
-
-  for (const d of session.decisions) {
-    const token = mapKeyToken(d.mapKey);
-    decidedKeys.add(token);
-    const proposal = session.proposals.find((p) => p.proposalId === d.proposalId);
-    if (
-      d.kind === "defer" ||
-      d.kind === "reject" ||
-      d.kind === "no_suitable_target"
-    ) {
-      rows.push({
-        mapKey: d.mapKey,
-        kind: "unresolved",
-        oldOutputs: live.get(token) ?? null,
-        newOutputs: null,
-        origin: d.kind,
-        affectedSourceRows: proposal?.affectedSourceRows ?? 1,
-      });
-      continue;
-    }
-    const cand = candidateById(session, d.candidateId);
-    if (!cand) {
-      rows.push({
-        mapKey: d.mapKey,
-        kind: "unresolved",
-        oldOutputs: live.get(token) ?? null,
-        newOutputs: null,
-        origin: "missing_candidate",
-        affectedSourceRows: proposal?.affectedSourceRows ?? 1,
-      });
-      continue;
-    }
-    const old = live.get(token) ?? null;
-    if (old && mapKeyToken(old) === mapKeyToken(cand.outputValues)) {
-      rows.push({
-        mapKey: d.mapKey,
-        kind: "noop",
-        oldOutputs: old,
-        newOutputs: cand.outputValues,
-        origin: d.kind,
-        affectedSourceRows: proposal?.affectedSourceRows ?? 1,
-      });
-    } else if (!old) {
-      rows.push({
-        mapKey: d.mapKey,
-        kind: "add",
-        oldOutputs: null,
-        newOutputs: cand.outputValues,
-        origin: d.kind,
-        affectedSourceRows: proposal?.affectedSourceRows ?? 1,
-      });
-    } else {
-      rows.push({
-        mapKey: d.mapKey,
-        kind: "change",
-        oldOutputs: old,
-        newOutputs: cand.outputValues,
-        origin: d.kind,
-        affectedSourceRows: proposal?.affectedSourceRows ?? 1,
-      });
-    }
-  }
-
-  for (const p of session.proposals) {
-    const token = mapKeyToken(p.mapKey);
-    if (decidedKeys.has(token)) continue;
-    if (["proposed", "ambiguous", "below_threshold", "incomplete_search", "no_candidates"].includes(p.state)) {
-      rows.push({
-        mapKey: p.mapKey,
-        kind: "unresolved",
-        oldOutputs: live.get(token) ?? null,
-        newOutputs: null,
-        origin: "undecided",
-        affectedSourceRows: p.affectedSourceRows,
-      });
-    }
-  }
-
-  return rows;
+  return session.hostFinalDiff ?? [];
 }
 
 export function summarizeFinalDiff(rows: MatchingFinalDiffRow[]): {

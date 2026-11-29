@@ -102,12 +102,20 @@ pub struct MatchingJoinVerifyDecision {
     #[serde(default)]
     #[ts(optional)]
     pub manual_lookup: Option<MatchingLookupPage>,
+    /// Automatic requires stronger freshness (deterministic shortlist still present).
+    /// Manual / lookup / expanded validate identities + hard constraints only.
+    #[serde(default = "default_verify_confirm_mode")]
+    pub confirm_mode: MatchingConfirmMode,
     pub candidate_id: String,
     pub source_parts: Vec<String>,
     pub output_values: Vec<String>,
     pub run_id: String,
     #[ts(type = "number")]
     pub evidence_revision: u64,
+}
+
+fn default_verify_confirm_mode() -> MatchingConfirmMode {
+    MatchingConfirmMode::Manual
 }
 
 pub fn matching_acquire_join(
@@ -141,35 +149,93 @@ pub fn matching_acquire_join(
 }
 
 /// Freshness check against an expected snapshot (client-sent or cache-resolved).
-/// Reacquisition validates current selected evidence — cache membership alone is insufficient.
+/// Reacquisition validates current warehouse acquisition — cache membership alone is insufficient.
+/// Supplementary register/lookup mutations live on `expected` and are re-validated per decision.
 pub fn matching_verify_join_candidates(
     fresh: MatchingJoinSnapshot,
     expected: &MatchingJoinSnapshot,
     verification: MatchingJoinVerification,
 ) -> Result<MatchingJoinVerified, RpcError> {
-    let stale = || RpcError::from(HostError::validation("Stale, forged or changed Advanced evidence; refresh and review again"));
-    if verification.decisions.is_empty() { return Err(stale()); }
-    validate_join_snapshot(&fresh, expected, verification.expected_semantic_revision)?;
+    let stale = || {
+        RpcError::from(HostError::validation(
+            "Stale, forged or changed Advanced evidence; refresh and review again",
+        ))
+    };
+    if verification.decisions.is_empty() {
+        return Err(stale());
+    }
+    validate_acquisition_freshness(&fresh, expected, verification.expected_semantic_revision)?;
     let mut seen = HashSet::new();
     let mut materialized = Vec::new();
     for decision in verification.decisions {
-        let source = fresh.acquisition.source_rows.iter().find(|r| r.map_key == decision.source_parts).ok_or_else(stale)?;
-        let candidate = fresh.retrieval.candidates.iter().find(|c| c.candidate_id == decision.candidate_id).ok_or_else(stale)?;
-        let target = fresh.acquisition.target_rows.iter().find(|r| r.target_id == candidate.target_id).ok_or_else(stale)?;
-        let proposal = fresh.retrieval.proposals.iter().find(|p| p.map_key == source.map_key).ok_or_else(stale)?;
-        let scored = if let Some(page) = &decision.manual_lookup {
-            matching_lookup_page(&fresh, &decision.source_parts, page)?
-                .candidates.iter().any(|c| c.candidate_id == decision.candidate_id)
-        } else {
-            fresh.retrieval.candidate_scores_by_proposal.get(&proposal.proposal_id)
-                .map_or(false, |scores| scores.iter().any(|s| s.candidate_id == candidate.candidate_id))
-        };
-        // Host evidence owns materializable outputs — client-claimed output_values are not SoT.
-        if !scored
-            || decision.run_id != fresh.run_id || decision.evidence_revision != fresh.evidence_revision
-            || !seen.insert(source.map_key.clone())
-            || source.map_key.iter().chain(target.output_values.iter()).any(|s| s.trim().is_empty()) {
+        if decision.run_id != fresh.run_id || decision.evidence_revision != fresh.evidence_revision {
             return Err(stale());
+        }
+        // Supplementary candidates are authoritative on the cached expected registry.
+        let candidate = expected
+            .retrieval
+            .candidates
+            .iter()
+            .find(|c| c.candidate_id == decision.candidate_id)
+            .ok_or_else(stale)?;
+        let source = fresh
+            .acquisition
+            .source_rows
+            .iter()
+            .find(|r| r.map_key == decision.source_parts)
+            .ok_or_else(stale)?;
+        let target = fresh
+            .acquisition
+            .target_rows
+            .iter()
+            .find(|r| r.target_id == candidate.target_id)
+            .ok_or_else(stale)?;
+        if target.output_values != candidate.output_values
+            || source.map_key.iter().chain(target.output_values.iter()).any(|s| s.trim().is_empty())
+            || !seen.insert(source.map_key.clone())
+        {
+            return Err(stale());
+        }
+        let target_row = dwh_engine::MatchingTargetRow {
+            target_id: target.target_id.clone(),
+            fields: target.fields.clone(),
+            output_values: target.output_values.clone(),
+        };
+        let pair = dwh_engine::matching_pair_evidence(&fresh.plan, source, &target_row)
+            .map_err(|e| RpcError::from(HostError::validation(e)))?;
+        if pair.is_none() {
+            return Err(stale());
+        }
+        let confirm_mode = if decision.manual_lookup.is_some() {
+            MatchingConfirmMode::Manual
+        } else {
+            decision.confirm_mode
+        };
+        match confirm_mode {
+            MatchingConfirmMode::Automatic => {
+                // Stronger freshness: deterministic shortlist must still present this target.
+                let proposal = fresh
+                    .retrieval
+                    .proposals
+                    .iter()
+                    .find(|p| p.map_key == source.map_key)
+                    .ok_or_else(stale)?;
+                if !candidate_in_fresh_deterministic_shortlist(&fresh, proposal, candidate) {
+                    return Err(stale());
+                }
+            }
+            MatchingConfirmMode::Manual => {
+                if let Some(page) = &decision.manual_lookup {
+                    let page_result = matching_lookup_page(&fresh, &decision.source_parts, page)?;
+                    let on_page = page_result.candidates.iter().any(|c| {
+                        c.candidate_id == decision.candidate_id || c.target_id == candidate.target_id
+                    });
+                    if !on_page {
+                        return Err(stale());
+                    }
+                }
+                // Expanded / allowlist-installed: pair evidence + identities suffice.
+            }
         }
         materialized.push(MatchingJoinMaterialized {
             source_parts: source.map_key.clone(),
@@ -183,6 +249,35 @@ pub fn matching_verify_join_candidates(
         evidence_revision: fresh.evidence_revision,
         materialized,
     })
+}
+
+fn candidate_in_fresh_deterministic_shortlist(
+    fresh: &MatchingJoinSnapshot,
+    proposal: &MatchingProposal,
+    candidate: &MatchingCandidate,
+) -> bool {
+    let det_id = format!("cand:{}", candidate.target_id);
+    if let Some(scores) = fresh
+        .retrieval
+        .candidate_scores_by_proposal
+        .get(&proposal.proposal_id)
+    {
+        if scores.iter().any(|s| {
+            s.candidate_id == candidate.candidate_id || s.candidate_id == det_id
+        }) {
+            return true;
+        }
+    }
+    if proposal.proposed_candidate_id.as_deref() == Some(candidate.candidate_id.as_str())
+        || proposal.proposed_candidate_id.as_deref() == Some(det_id.as_str())
+    {
+        return true;
+    }
+    fresh
+        .retrieval
+        .candidates
+        .iter()
+        .any(|c| c.candidate_id == candidate.candidate_id || c.target_id == candidate.target_id)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -486,28 +581,41 @@ pub struct MatchingJoinLookupResult {
     pub candidates: Vec<MatchingJoinLookupCandidate>,
 }
 
-fn validate_join_snapshot(fresh: &MatchingJoinSnapshot, expected: &MatchingJoinSnapshot, semantic_revision: u64) -> Result<(), RpcError> {
-    let stale = || RpcError::from(HostError::validation("Stale, forged or changed Advanced evidence; refresh and review again"));
-    let stable_metrics = |result: &dwh_engine::MatchingRetrieveResult| -> Result<Value, RpcError> {
-        let mut metrics = serde_json::to_value(&result.metrics).map_err(|_| stale())?;
-        metrics.as_object_mut().ok_or_else(stale)?.remove("durationMs");
-        Ok(metrics)
+/// Source-data freshness: plan + acquisition must match. Supplementary retrieval
+/// registries (register / manual lookup installs) are intentionally excluded —
+/// they are re-validated per decision against fresh identities and hard constraints.
+fn validate_acquisition_freshness(
+    fresh: &MatchingJoinSnapshot,
+    expected: &MatchingJoinSnapshot,
+    semantic_revision: u64,
+) -> Result<(), RpcError> {
+    let stale = || {
+        RpcError::from(HostError::validation(
+            "Stale, forged or changed Advanced evidence; refresh and review again",
+        ))
     };
-    // UI-only plan revisions do not change semantics.
     let mut expected_plan = expected.plan.clone();
     expected_plan.ui_revision = fresh.plan.ui_revision;
     if semantic_revision != fresh.plan.semantic_revision
-        || expected_plan != fresh.plan || expected.session_id != fresh.session_id
-        || expected.run_id != fresh.run_id || expected.evidence_revision != fresh.evidence_revision
-        || serde_json::to_value(&expected.acquisition).map_err(|_| stale())? != serde_json::to_value(&fresh.acquisition).map_err(|_| stale())?
-        || expected.retrieval.candidates != fresh.retrieval.candidates
-        || expected.retrieval.proposals != fresh.retrieval.proposals
-        || expected.retrieval.candidate_scores_by_proposal != fresh.retrieval.candidate_scores_by_proposal
-        || expected.retrieval.llm_candidate_ids_by_proposal != fresh.retrieval.llm_candidate_ids_by_proposal
-        || stable_metrics(&expected.retrieval)? != stable_metrics(&fresh.retrieval)? {
+        || expected_plan != fresh.plan
+        || expected.session_id != fresh.session_id
+        || expected.run_id != fresh.run_id
+        || expected.evidence_revision != fresh.evidence_revision
+        || serde_json::to_value(&expected.acquisition).map_err(|_| stale())?
+            != serde_json::to_value(&fresh.acquisition).map_err(|_| stale())?
+    {
         return Err(stale());
     }
     Ok(())
+}
+
+/// Lookup path: acquisition freshness only (cache may hold supplementary candidates).
+fn validate_join_snapshot(
+    fresh: &MatchingJoinSnapshot,
+    expected: &MatchingJoinSnapshot,
+    semantic_revision: u64,
+) -> Result<(), RpcError> {
+    validate_acquisition_freshness(fresh, expected, semantic_revision)
 }
 
 fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], page: &MatchingLookupPage) -> Result<MatchingJoinLookupResult, RpcError> {
@@ -1128,26 +1236,21 @@ pub struct MatchingAuthorizeBasicSaveArgs {
     pub explicit_replace_keys: Vec<Vec<String>>,
 }
 
-pub fn matching_authorize_basic_save(
-    cache: &mut crate::matching_run_cache::MatchingRunCache,
-    args: MatchingAuthorizeBasicSaveArgs,
-) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
-    use crate::matching_run_cache::MatchingRunCache;
+/// Rebuild Basic Host proposals/candidates from a cached JoinTupleReport.
+fn basic_evidence_from_report(
+    report: &dwh_engine::JoinTupleReport,
+    session_id: &str,
+    run_id: &str,
+    evidence_revision: u64,
+    plan: &MatchingPlan,
+    score_cutoff: f64,
+) -> (
+    HashMap<String, MatchingCandidate>,
+    HashMap<String, MatchingProposal>,
+) {
     use dwh_engine::{
-        accept_draft_decision, build_final_diff, bulk_saveable, commit_blocked_reason, map_key_token,
-        plan_bulk_confirm, summarize_final_diff, MatchingDecision, MatchingProposal,
-        MatchingProposalState, MatchingProvenance,
+        MatchingProposalState, MatchingProvenance, MATCHING_AMBIGUITY_GAP,
     };
-    if args.decisions.is_empty() {
-        return Err(HostError::validation("Authorize requires at least one decision").into());
-    }
-    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
-    let report = cache
-        .get_basic(&pk, &args.session_id, &args.run_id, args.evidence_revision)
-        .map_err(|e| RpcError::from(e.into_host_error()))?;
-    // Preserve Basic producer scoring; classify with the same cutoff/gap/completeness
-    // policy as adaptBasicReport so automatic vs manual eligibility matches Advanced.
-    use dwh_engine::MATCHING_AMBIGUITY_GAP;
     let mut registry: HashMap<String, MatchingCandidate> = HashMap::new();
     let mut proposals: HashMap<String, MatchingProposal> = HashMap::new();
     let mut seen_proposal_ids = HashSet::new();
@@ -1158,7 +1261,6 @@ pub fn matching_authorize_basic_save(
             .iter()
             .map(|p| p.clone().unwrap_or_default())
             .collect();
-        // Must match TS tupleIdentity / adaptBasicReport proposalId.
         let proposal_id = serde_json::to_string(&group.source.parts)
             .unwrap_or_else(|_| format!("basic:{si}"));
         if !seen_proposal_ids.insert(proposal_id.clone()) {
@@ -1175,25 +1277,23 @@ pub fn matching_authorize_basic_save(
                 continue;
             }
             let parts = &report.right_universe[c.right_index].parts;
-            // Must match TS basicCandidateId(runId, parts).
             let cand_id = serde_json::to_string(&[
-                serde_json::Value::String(args.run_id.clone()),
+                serde_json::Value::String(run_id.to_string()),
                 serde_json::to_value(parts).unwrap_or(serde_json::Value::Null),
             ])
             .unwrap_or_else(|_| format!("cand:basic:{}", c.right_index));
             let outputs: Vec<String> = parts.iter().map(|p| p.clone().unwrap_or_default()).collect();
             if outputs.iter().any(|o| o.trim().is_empty()) && parts.iter().any(|p| p.is_none()) {
-                // NULL tuple parts cannot materialize — skip.
                 continue;
             }
             registry.insert(
                 cand_id.clone(),
                 MatchingCandidate {
                     candidate_id: cand_id.clone(),
-                    session_id: args.session_id.clone(),
+                    session_id: session_id.to_string(),
                     target_id: cand_id.clone(),
                     output_values: outputs,
-                    evidence_revision: args.evidence_revision,
+                    evidence_revision,
                 },
             );
             alts.push(cand_id.clone());
@@ -1208,7 +1308,8 @@ pub fn matching_authorize_basic_save(
                         };
                         best_score = s;
                         best_id = Some(cand_id);
-                    } else if second_score.map(|x| s > x).unwrap_or(true) && Some(&cand_id) != best_id.as_ref()
+                    } else if second_score.map(|x| s > x).unwrap_or(true)
+                        && Some(&cand_id) != best_id.as_ref()
                     {
                         second_score = Some(s);
                     }
@@ -1222,7 +1323,7 @@ pub fn matching_authorize_basic_save(
             Some(s) => best_score - s >= MATCHING_AMBIGUITY_GAP,
             None => true,
         };
-        let cutoff_best = best_id.is_some() && best_score >= args.score_cutoff;
+        let cutoff_best = best_id.is_some() && best_score >= score_cutoff;
         let auto_safe = cutoff_best && gap_ok && !report.right_truncated && !unknown;
         let incomplete = report.right_truncated || (!cutoff_best && unknown);
         let state = if incomplete {
@@ -1236,7 +1337,6 @@ pub fn matching_authorize_basic_save(
         } else {
             MatchingProposalState::NoCandidates
         };
-        // Mirror adaptBasicReport: proposed only when cutoff-passing (manual alts remain).
         let proposed_candidate_id = if cutoff_best {
             best_id.clone()
         } else {
@@ -1246,19 +1346,99 @@ pub fn matching_authorize_basic_save(
             proposal_id.clone(),
             MatchingProposal {
                 proposal_id,
-                session_id: args.session_id.clone(),
+                session_id: session_id.to_string(),
                 map_key,
                 affected_source_rows: group.source.occurrences as u32,
                 proposed_candidate_id,
                 alternative_candidate_ids: alts,
                 state,
                 provenance: MatchingProvenance::Fuzzy,
-                semantic_plan_revision: args.plan.semantic_revision,
-                evidence_revision: args.evidence_revision,
+                semantic_plan_revision: plan.semantic_revision,
+                evidence_revision,
                 search_incomplete: incomplete,
             },
         );
     }
+    (registry, proposals)
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchingBasicAutoEligibleArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    pub session_id: String,
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub evidence_revision: u64,
+    pub plan: MatchingPlan,
+    #[serde(default = "default_score_cutoff")]
+    pub score_cutoff: f64,
+    #[serde(default)]
+    pub user_touched_proposal_ids: Vec<String>,
+}
+
+pub fn matching_basic_auto_eligible(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingBasicAutoEligibleArgs,
+) -> Result<MatchingAutoEligibleResult, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    use dwh_engine::MatchingProposalState;
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    let report = cache
+        .get_basic(&pk, &args.session_id, &args.run_id, args.evidence_revision)
+        .map_err(|e| RpcError::from(e.into_host_error()))?;
+    let (_registry, proposals) = basic_evidence_from_report(
+        &report,
+        &args.session_id,
+        &args.run_id,
+        args.evidence_revision,
+        &args.plan,
+        args.score_cutoff,
+    );
+    let touched: HashSet<_> = args.user_touched_proposal_ids.into_iter().collect();
+    let mut proposal_ids: Vec<_> = proposals
+        .values()
+        .filter(|p| {
+            p.state == MatchingProposalState::Proposed
+                && !p.search_incomplete
+                && p.proposed_candidate_id.is_some()
+                && !touched.contains(&p.proposal_id)
+        })
+        .map(|p| p.proposal_id.clone())
+        .collect();
+    proposal_ids.sort();
+    Ok(MatchingAutoEligibleResult { proposal_ids })
+}
+
+pub fn matching_authorize_basic_save(
+    cache: &mut crate::matching_run_cache::MatchingRunCache,
+    args: MatchingAuthorizeBasicSaveArgs,
+) -> Result<MatchingAuthorizeJoinSaveResult, RpcError> {
+    use crate::matching_run_cache::MatchingRunCache;
+    use dwh_engine::{
+        accept_draft_decision, build_final_diff, bulk_saveable, commit_blocked_reason, map_key_token,
+        plan_bulk_confirm, summarize_final_diff, MatchingDecision,
+    };
+    if args.decisions.is_empty() {
+        return Err(HostError::validation("Authorize requires at least one decision").into());
+    }
+    let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
+    let report = cache
+        .get_basic(&pk, &args.session_id, &args.run_id, args.evidence_revision)
+        .map_err(|e| RpcError::from(e.into_host_error()))?;
+    let (registry, proposals) = basic_evidence_from_report(
+        &report,
+        &args.session_id,
+        &args.run_id,
+        args.evidence_revision,
+        &args.plan,
+        args.score_cutoff,
+    );
     let mut authorized = Vec::new();
     for d in &args.decisions {
         let proposal = proposals
@@ -2060,6 +2240,139 @@ mod forged_host_tests {
         )
         .expect("installed allowlist");
         assert!(again.ok);
+    }
+
+    #[test]
+    fn authorize_register_verify_survives_supplementary_registry_divergence() {
+        // Workflow: acquire cache → register expand → authorize → verify against
+        // fresh acquisition with deterministic-only retrieval (no identical registries).
+        let mut cache = crate::matching_run_cache::MatchingRunCache::default();
+        let pk = crate::matching_run_cache::MatchingRunCache::project_key(Some("p"), None);
+        let sid = "flow-s";
+        let minted = cache.begin_acquire(&pk, sid);
+        cache
+            .try_install(
+                &pk,
+                minted.install_generation,
+                adv_snap(sid, &minted.run_id, minted.evidence_revision),
+            )
+            .unwrap();
+        let registered = matching_register_run_candidates(
+            &mut cache,
+            MatchingRegisterRunCandidatesArgs {
+                project_uid: Some("p".into()),
+                project_file: None,
+                session_id: sid.into(),
+                run_id: minted.run_id.clone(),
+                evidence_revision: minted.evidence_revision,
+                plan: soft_plan(),
+                target_ids: vec!["t-lookup".into()],
+                bindings: vec![MatchingRegisterBinding {
+                    proposal_id: "prop:0".into(),
+                    target_ids: vec!["t-lookup".into()],
+                }],
+            },
+        )
+        .unwrap();
+        let cid = registered.candidates[0].candidate_id.clone();
+        let auth = matching_authorize_join_save(
+            &mut cache,
+            MatchingAuthorizeJoinSaveArgs {
+                project_uid: Some("p".into()),
+                project_file: None,
+                session_id: sid.into(),
+                run_id: minted.run_id.clone(),
+                evidence_revision: registered.evidence_revision,
+                decisions: vec![MatchingAuthorizeDecision {
+                    proposal_id: "prop:0".into(),
+                    kind: MatchingDecisionKind::ChooseAlternative,
+                    candidate_id: Some(cid.clone()),
+                    confirm_mode: MatchingConfirmMode::Manual,
+                    manual_lookup: None,
+                }],
+                map_baseline: vec![],
+                map_live: vec![],
+                explicit_replace_keys: vec![],
+            },
+        )
+        .unwrap();
+        assert!(auth.ok);
+        let expected = cache
+            .get(
+                &pk,
+                sid,
+                &minted.run_id,
+                registered.evidence_revision,
+                None,
+            )
+            .unwrap();
+        // Fresh reacquire: same acquisition, deterministic retrieval WITHOUT supplementary cand.
+        let mut fresh = adv_snap(sid, &minted.run_id, registered.evidence_revision);
+        fresh.retrieval = expected.retrieval.clone();
+        // Strip supplementary candidate from "fresh deterministic" retrieve body.
+        fresh.retrieval.candidates.retain(|c| c.target_id != "t-lookup");
+        fresh.retrieval.proposals[0]
+            .alternative_candidate_ids
+            .retain(|id| id != &cid);
+        let verified = matching_verify_join_candidates(
+            fresh,
+            &expected,
+            MatchingJoinVerification {
+                expected_semantic_revision: 1,
+                run_id: minted.run_id.clone(),
+                evidence_revision: registered.evidence_revision,
+                decisions: vec![MatchingJoinVerifyDecision {
+                    manual_lookup: None,
+                    confirm_mode: MatchingConfirmMode::Manual,
+                    candidate_id: cid.clone(),
+                    source_parts: vec!["Acme".into()],
+                    output_values: vec!["t-lookup".into()],
+                    run_id: minted.run_id.clone(),
+                    evidence_revision: registered.evidence_revision,
+                }],
+            },
+        )
+        .expect("supplementary verify");
+        assert_eq!(verified.materialized.len(), 1);
+        assert_eq!(verified.materialized[0].candidate_id, cid);
+    }
+
+    #[test]
+    fn automatic_verify_refuses_when_shortlist_lost() {
+        let mut cache = crate::matching_run_cache::MatchingRunCache::default();
+        let pk = crate::matching_run_cache::MatchingRunCache::project_key(Some("p"), None);
+        let sid = "auto-fresh";
+        let minted = cache.begin_acquire(&pk, sid);
+        let snap = adv_snap(sid, &minted.run_id, minted.evidence_revision);
+        cache
+            .try_install(&pk, minted.install_generation, snap.clone())
+            .unwrap();
+        let expected = snap.clone();
+        let mut fresh = snap;
+        // Source data unchanged, but deterministic shortlist no longer includes the pick.
+        fresh.retrieval.candidates.clear();
+        fresh.retrieval.candidate_scores_by_proposal.clear();
+        fresh.retrieval.proposals[0].proposed_candidate_id = None;
+        let err = matching_verify_join_candidates(
+            fresh,
+            &expected,
+            MatchingJoinVerification {
+                expected_semantic_revision: 1,
+                run_id: minted.run_id.clone(),
+                evidence_revision: minted.evidence_revision,
+                decisions: vec![MatchingJoinVerifyDecision {
+                    manual_lookup: None,
+                    confirm_mode: MatchingConfirmMode::Automatic,
+                    candidate_id: "cand:t-short".into(),
+                    source_parts: vec!["Acme".into()],
+                    output_values: vec!["t-short".into()],
+                    run_id: minted.run_id.clone(),
+                    evidence_revision: minted.evidence_revision,
+                }],
+            },
+        )
+        .expect_err("automatic requires shortlist freshness");
+        assert!(err.message().to_lowercase().contains("stale"), "{}", err.message());
     }
 
     #[test]

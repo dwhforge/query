@@ -1968,6 +1968,15 @@ impl HostState {
                 let out = commands::matching::matching_auto_eligible(&mut cache, a)?;
                 serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
             }
+            "matching_basic_auto_eligible" => {
+                let a: commands::matching::MatchingBasicAutoEligibleArgs =
+                    serde_json::from_value(args)
+                        .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+                let mut cache = self.matching_run_cache.lock()
+                    .map_err(|_| HostError::internal("matching run cache lock", "cache"))?;
+                let out = commands::matching::matching_basic_auto_eligible(&mut cache, a)?;
+                serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+            }
             _ => self.dispatch_locked(cmd, args),
         }
     }

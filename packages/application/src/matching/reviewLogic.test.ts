@@ -96,6 +96,13 @@ function session() {
     ...alt,
     mapLive: [],
     mapBaseline: [],
+    hostFinalDiff: [{
+      mapKey: ["a1", "Eurpope"],
+      kind: "add" as const,
+      newOutputs: ["2"],
+      origin: "choose_alternative",
+      affectedSourceRows: 1,
+    }],
   };
   const diff = buildFinalDiff(withLive);
   const sum = summarizeFinalDiff(diff);
@@ -104,6 +111,7 @@ function session() {
     (r) => mapKeyToken(r.mapKey) === mapKeyToken(["a1", "Eurpope"]),
   );
   assert.deepEqual(eurpope?.newOutputs, ["2"]);
+  assert.equal(buildFinalDiff(alt).length, 0, "FinalDiff requires Host rows");
 }
 
 console.log("matching reviewLogic fixtures ok");

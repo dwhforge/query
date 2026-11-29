@@ -618,6 +618,12 @@ export function matchingAutoEligible(
   return invoke("matching_auto_eligible", args);
 }
 
+export function matchingBasicAutoEligible(
+  args: import("@dwhforge/contracts").MatchingBasicAutoEligibleArgs,
+): Promise<import("@dwhforge/contracts").MatchingAutoEligibleResult> {
+  return invoke("matching_basic_auto_eligible", args);
+}
+
 export type LlmConfig = {
   base_url: string;
   model: string;

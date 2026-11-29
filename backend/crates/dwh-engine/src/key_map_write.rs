@@ -87,6 +87,7 @@ pub fn key_map_content_hash(entries: &[KeyMapEntry]) -> String {
     hex::encode(hasher.finalize())
 }
 
+#[allow(dead_code)] // DuckDB postgres_execute retained for catalog/read helpers
 fn pg_execute(conn: &duckdb::Connection, alias: &str, sql: &str) -> Result<(), String> {
     let call = format!(
         "CALL postgres_execute('{alias}', '{}');",
@@ -97,7 +98,24 @@ fn pg_execute(conn: &duckdb::Connection, alias: &str, sql: &str) -> Result<(), S
     Ok(())
 }
 
-fn advisory_lock_key(schema: &str, table: &str) -> i64 {
+fn connect_pg(dsn: &str) -> Result<postgres::Client, String> {
+    postgres::Client::connect(dsn, postgres::NoTls).map_err(|e| {
+        let msg = e.to_string();
+        if msg.contains(dsn) {
+            msg.replace(dsn, "***")
+        } else {
+            msg
+        }
+    })
+}
+
+fn pg_batch(client: &mut postgres::Client, sql: &str) -> Result<(), String> {
+    client
+        .batch_execute(sql)
+        .map_err(|e| format!("postgres: {e} — SQL: {sql}"))
+}
+
+pub(crate) fn advisory_lock_key(schema: &str, table: &str) -> i64 {
     let mut h = DefaultHasher::new();
     schema.hash(&mut h);
     b".".hash(&mut h);
@@ -201,6 +219,7 @@ pub(crate) fn refuse_scd_resulting_state(
 /// An upsert that replaces an existing version (same From + same `valid_from`)
 /// does not conflict with the row it replaces — that live interval is excluded
 /// from the resulting-state set before proposed intervals are added.
+#[allow(dead_code)] // retained for unit-level resulting-state helpers / future delta path
 fn refuse_scd_overlap_with_live_rows(
     conn: &duckdb::Connection,
     alias: &str,
@@ -979,6 +998,36 @@ fn write_key_map_delta_to_postgres_ex(
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
 ) -> Result<KeyMapWriteResult, String> {
+    write_key_map_delta_to_postgres_ex_mode(
+        db,
+        connection_string,
+        schema,
+        table,
+        from_columns,
+        output_columns,
+        editable,
+        delta,
+        expected_content_hash,
+        range_scd,
+        false,
+    )
+}
+
+fn write_key_map_delta_to_postgres_ex_mode(
+    db: &DbSession,
+    connection_string: &str,
+    schema: &str,
+    table: &str,
+    from_columns: &[String],
+    output_columns: &[String],
+    editable: &[String],
+    delta: &KeyMapDirtyDelta,
+    expected_content_hash: Option<&str>,
+    range_scd: Option<(String, String)>,
+    // When true, ignore wire deletes and recompute the full-set deletion plan
+    // from a live read after pg_advisory_xact_lock (no stale pre-TX plan).
+    full_set_replace: bool,
+) -> Result<KeyMapWriteResult, String> {
     let schema = schema.trim();
     let table = table.trim();
     let from_columns: Vec<String> = from_columns
@@ -1004,7 +1053,17 @@ fn write_key_map_delta_to_postgres_ex(
     }
     let arity = from_columns.len();
     let vf_col = range_scd.as_ref().map(|(vf, _)| vf.as_str());
-    let validated = validate_mapping_delta(delta, arity, vf_col)?;
+    // Full-set: wire deletes are unused (replanned under lock). Validate upserts only.
+    let probe = if full_set_replace {
+        KeyMapDirtyDelta {
+            upserts: delta.upserts.clone(),
+            deleted: vec![],
+            baselines: vec![],
+        }
+    } else {
+        delta.clone()
+    };
+    let validated = validate_mapping_delta(&probe, arity, vf_col)?;
     apply_validated_delta_to_postgres(
         db,
         connection_string,
@@ -1016,6 +1075,7 @@ fn write_key_map_delta_to_postgres_ex(
         &validated,
         expected_content_hash,
         range_scd,
+        full_set_replace,
     )
 }
 
@@ -1082,6 +1142,7 @@ fn delete_rows_sql(
 ///
 /// Version-scoped for range SCD — dropping one version deletes only that row; a whole
 /// business key is wiped only when none of its versions remain in `entries`.
+#[allow(dead_code)] // unit tests + documentation of identity planning; runtime uses SQL anti-join
 pub(crate) fn plan_full_set_deletes(
     live: &[KeyMapEntry],
     entries: &[KeyMapEntry],
@@ -1103,6 +1164,123 @@ pub(crate) fn plan_full_set_deletes(
     Ok(out)
 }
 
+/// SQL DELETE for full-set replace: drop every live row whose identity is absent from
+/// `entries`. Evaluated inside the writer transaction (no Rust-side stale plan).
+fn full_set_delete_sql(
+    pg_rel: &str,
+    q_froms: &[String],
+    valid_from_col: Option<&str>,
+    entries: &[KeyMapEntry],
+) -> Result<String, String> {
+    if entries.is_empty() {
+        return Ok(format!("DELETE FROM {pg_rel}"));
+    }
+    let arity = q_froms.len();
+    let mut tuples = Vec::with_capacity(entries.len());
+    for e in entries {
+        let id = KeyMapRowId::from_entry_with_col(e, valid_from_col)?;
+        if id.from_parts.len() != arity {
+            return Err(format!(
+                "refused: upsert from_parts len {} ≠ arity {arity}",
+                id.from_parts.len()
+            ));
+        }
+        let mut cells: Vec<String> = id
+            .from_parts
+            .iter()
+            .map(|p| format!("'{}'", escape_sql_string(p)))
+            .collect();
+        if let Some(vf) = id.valid_from.as_deref() {
+            cells.push(format!("'{}'", escape_sql_string(vf)));
+        }
+        tuples.push(format!("({})", cells.join(", ")));
+    }
+    let mut vcols: Vec<String> = (0..arity).map(|i| format!("f{i}")).collect();
+    let mut pred: Vec<String> = (0..arity)
+        .map(|i| format!("CAST(m.{} AS VARCHAR) = v.f{i}", q_froms[i]))
+        .collect();
+    if let Some(vf) = valid_from_col {
+        vcols.push("vf".into());
+        pred.push(format!("CAST(m.{} AS VARCHAR) = v.vf", quote_ident(vf)));
+    }
+    Ok(format!(
+        "DELETE FROM {pg_rel} AS m WHERE NOT EXISTS (\
+           SELECT 1 FROM (VALUES {}) AS v({}) WHERE {}\
+         )",
+        tuples.join(", "),
+        vcols.join(", "),
+        pred.join(" AND ")
+    ))
+}
+
+/// Post-mutation half-open SCD overlap guard for touched business keys (RAISE → TX abort).
+fn scd_overlap_guard_sql(
+    pg_rel: &str,
+    q_froms: &[String],
+    valid_from_col: &str,
+    valid_to_col: &str,
+    upserts: &[KeyMapEntry],
+) -> Result<String, String> {
+    let arity = q_froms.len();
+    let mut keys: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for e in upserts {
+        if e.from_parts.len() != arity {
+            continue;
+        }
+        let cells: Vec<String> = e
+            .from_parts
+            .iter()
+            .map(|p| format!("'{}'", escape_sql_string(p.trim())))
+            .collect();
+        let tup = format!("({})", cells.join(", "));
+        if seen.insert(tup.clone()) {
+            keys.push(tup);
+        }
+    }
+    if keys.is_empty() {
+        return Ok(String::new());
+    }
+    let kcols: String = (0..arity).map(|i| format!("k{i}")).collect::<Vec<_>>().join(", ");
+    let kpred: String = (0..arity)
+        .map(|i| format!("CAST(m.{} AS VARCHAR) = k.k{i}", q_froms[i]))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    // Adjacent touching [a,b)+[b,c) is OK; overlap when valid_to IS NULL OR valid_to > next_vf.
+    Ok(format!(
+        "DO $dwh$ BEGIN\n\
+         IF EXISTS (\n\
+           SELECT 1 FROM (\n\
+             SELECT CAST(m.{vf} AS VARCHAR) AS vf,\n\
+                    CAST(m.{vt} AS VARCHAR) AS vt,\n\
+                    lead(CAST(m.{vf} AS VARCHAR)) OVER (\n\
+                      PARTITION BY {parts} ORDER BY CAST(m.{vf} AS VARCHAR)\n\
+                    ) AS next_vf\n\
+             FROM {pg_rel} m\n\
+             WHERE EXISTS (\n\
+               SELECT 1 FROM (VALUES {keys}) AS k({kcols}) WHERE {kpred}\n\
+             )\n\
+           ) s\n\
+           WHERE next_vf IS NOT NULL \
+             AND (vt IS NULL OR btrim(vt) = '' OR vt > next_vf)\n\
+         ) THEN\n\
+           RAISE EXCEPTION 'refused: overlapping SCD ranges after write';\n\
+         END IF;\n\
+         END $dwh$;",
+        vf = quote_ident(valid_from_col),
+        vt = quote_ident(valid_to_col),
+        parts = q_froms
+            .iter()
+            .map(|c| format!("m.{c}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        pg_rel = pg_rel,
+        keys = keys.join(", "),
+        kcols = kcols,
+        kpred = kpred,
+    ))
+}
+
 fn apply_validated_delta_to_postgres(
     db: &DbSession,
     connection_string: &str,
@@ -1114,6 +1292,7 @@ fn apply_validated_delta_to_postgres(
     delta: &ValidatedMappingDelta,
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
+    full_set_replace: bool,
 ) -> Result<KeyMapWriteResult, String> {
     db.ensure_postgres()?;
     if let Some((vf_col, _)) = &range_scd {
@@ -1158,24 +1337,16 @@ fn apply_validated_delta_to_postgres(
         .map(|c| type_map.get(c).map(|s| s.as_str()).unwrap_or("text"))
         .collect();
 
-    let dels = delta.deletes();
     let baseline_list = delta.baseline_list();
 
-    db.with_conn(|conn| {
-        let alias = ensure_pg_attached_rw(conn, connection_string)?;
-
-        conn.execute_batch("BEGIN TRANSACTION")
-            .map_err(|e| format!("BEGIN TRANSACTION: {e}"))?;
-
-        let tx_result = (|| -> Result<usize, String> {
-            pg_execute(
-                conn,
-                &alias,
-                &format!("SELECT pg_advisory_xact_lock({lock_key})"),
-            )?;
-            // Prefer row-level baselines (scale-safe). Fall back to full-table hash only
-            // when baselines are absent and expected_content_hash is provided.
-            if !baseline_list.is_empty() {
+    // Optimistic DuckDB pre-checks (baselines / content hash), then a direct PG
+    // READ COMMITTED transaction for lock + mutate + SCD guard. DuckDB's
+    // postgres_execute forces REPEATABLE READ per call and cannot serialize
+    // concurrent SCD writers correctly.
+    if !baseline_list.is_empty() || expected_content_hash.is_some() {
+        db.with_conn(|conn| {
+            let alias = ensure_pg_attached_rw(conn, connection_string)?;
+            if !full_set_replace && !baseline_list.is_empty() {
                 verify_baselines_on_conn(
                     conn,
                     &alias,
@@ -1203,117 +1374,116 @@ fn apply_validated_delta_to_postgres(
                 )?;
                 let got = key_map_content_hash(&current);
                 if got != expected {
-                    return Err(format!(
-                        "refused: KeyMap changed concurrently (content hash mismatch)"
-                    ));
+                    return Err(
+                        "refused: KeyMap changed concurrently (content hash mismatch)".into(),
+                    );
                 }
             }
+            Ok(())
+        })?;
+    }
 
-            let mut written = 0usize;
+    let mut client = connect_pg(connection_string)?;
+    let tx_result = (|| -> Result<usize, String> {
+        pg_batch(&mut client, "BEGIN")?;
+        pg_batch(
+            &mut client,
+            &format!("SELECT pg_advisory_xact_lock({lock_key})"),
+        )?;
 
-            if let Some(del) = delete_rows_sql(
+        if full_set_replace {
+            let del = full_set_delete_sql(
                 &pg_rel,
                 &q_froms,
                 range_scd.as_ref().map(|(vf, _)| vf.as_str()),
-                dels,
-            )? {
-                pg_execute(conn, &alias, &del).map_err(|e| format!("DELETE removed rows: {e}"))?;
-            }
+                delta.upserts(),
+            )?;
+            pg_batch(&mut client, &del)?;
+        } else if let Some(del) = delete_rows_sql(
+            &pg_rel,
+            &q_froms,
+            range_scd.as_ref().map(|(vf, _)| vf.as_str()),
+            delta.deletes(),
+        )? {
+            pg_batch(&mut client, &del)?;
+        }
 
-            if !delta.upserts().is_empty() {
-                if let Some((ref vf, ref vt)) = range_scd {
-                    refuse_scd_overlap_with_live_rows(
-                        conn,
-                        &alias,
-                        schema,
-                        table,
-                        from_columns,
-                        vf,
-                        vt,
-                        delta.upserts(),
-                    )?;
-                }
-                let vcols = values_alias_cols(arity, out_n, &editable);
-                let values = delta
-                    .upserts()
-                    .iter()
-                    .map(|e| values_row(e, arity, out_n, &editable))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let values_sql = format!("(VALUES {values}) AS v({vcols})");
+        let written = delta.upserts().len();
+        if written > 0 {
+            let vcols = values_alias_cols(arity, out_n, &editable);
+            let values = delta
+                .upserts()
+                .iter()
+                .map(|e| values_row(e, arity, out_n, &editable))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let values_sql = format!("(VALUES {values}) AS v({vcols})");
 
-                let mut set_parts: Vec<String> = (0..out_n)
-                    .map(|i| {
-                        format!(
-                            "{} = {}",
-                            q_outs[i],
-                            sql_cast_expr(&format!("v.o{i}"), out_tys[i])
-                        )
-                    })
-                    .collect();
-                for (i, c) in editable.iter().enumerate() {
-                    set_parts.push(format!(
+            let mut set_parts: Vec<String> = (0..out_n)
+                .map(|i| {
+                    format!(
                         "{} = {}",
-                        quote_ident(c),
-                        sql_cast_expr(&format!("v.a{i}"), editable_tys[i])
+                        q_outs[i],
+                        sql_cast_expr(&format!("v.o{i}"), out_tys[i])
+                    )
+                })
+                .collect();
+            for (i, c) in editable.iter().enumerate() {
+                set_parts.push(format!(
+                    "{} = {}",
+                    quote_ident(c),
+                    sql_cast_expr(&format!("v.a{i}"), editable_tys[i])
+                ));
+            }
+            let mut join_pred: String = (0..arity)
+                .map(|i| format!("CAST(m.{} AS VARCHAR) = v.f{i}", q_froms[i]))
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            if let Some((ref vf_col, _)) = range_scd {
+                if let Some(ai) = editable.iter().position(|c| c == vf_col) {
+                    join_pred.push_str(&format!(
+                        " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
+                        quote_ident(vf_col)
                     ));
                 }
-                // Static maps: identity = From. Range SCD: From + valid_from (ADR-0037).
-                let mut join_pred: String = (0..arity)
-                    .map(|i| {
-                        format!(
-                            "CAST(m.{} AS VARCHAR) = v.f{i}",
-                            q_froms[i]
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" AND ");
-                if let Some((ref vf_col, _)) = range_scd {
-                    if let Some(ai) = editable.iter().position(|c| c == vf_col) {
-                        join_pred.push_str(&format!(
-                            " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
-                            quote_ident(vf_col)
-                        ));
-                    }
-                }
-                let upd = format!(
+            }
+            pg_batch(
+                &mut client,
+                &format!(
                     "UPDATE {pg_rel} AS m SET {} FROM {values_sql} WHERE {join_pred}",
                     set_parts.join(", ")
-                );
-                pg_execute(conn, &alias, &upd).map_err(|e| format!("UPDATE upserts: {e}"))?;
+                ),
+            )?;
 
-                let mut insert_cols: Vec<String> = q_froms.clone();
-                insert_cols.extend(q_outs.iter().cloned());
-                for c in &editable {
-                    insert_cols.push(quote_ident(c));
+            let mut insert_cols: Vec<String> = q_froms.clone();
+            insert_cols.extend(q_outs.iter().cloned());
+            for c in &editable {
+                insert_cols.push(quote_ident(c));
+            }
+            let mut select_cols: Vec<String> = (0..arity)
+                .map(|i| sql_cast_expr(&format!("v.f{i}"), from_tys[i]))
+                .collect();
+            for i in 0..out_n {
+                select_cols.push(sql_cast_expr(&format!("v.o{i}"), out_tys[i]));
+            }
+            for (i, _) in editable.iter().enumerate() {
+                select_cols.push(sql_cast_expr(&format!("v.a{i}"), editable_tys[i]));
+            }
+            let mut exists_pred: String = (0..arity)
+                .map(|i| format!("CAST(m.{} AS VARCHAR) = v.f{i}", q_froms[i]))
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            if let Some((ref vf_col, _)) = range_scd {
+                if let Some(ai) = editable.iter().position(|c| c == vf_col) {
+                    exists_pred.push_str(&format!(
+                        " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
+                        quote_ident(vf_col)
+                    ));
                 }
-                let mut select_cols: Vec<String> = (0..arity)
-                    .map(|i| sql_cast_expr(&format!("v.f{i}"), from_tys[i]))
-                    .collect();
-                for i in 0..out_n {
-                    select_cols.push(sql_cast_expr(&format!("v.o{i}"), out_tys[i]));
-                }
-                for (i, _) in editable.iter().enumerate() {
-                    select_cols.push(sql_cast_expr(&format!("v.a{i}"), editable_tys[i]));
-                }
-                let mut exists_pred: String = (0..arity)
-                    .map(|i| {
-                        format!(
-                            "CAST(m.{} AS VARCHAR) = v.f{i}",
-                            q_froms[i]
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" AND ");
-                if let Some((ref vf_col, _)) = range_scd {
-                    if let Some(ai) = editable.iter().position(|c| c == vf_col) {
-                        exists_pred.push_str(&format!(
-                            " AND CAST(m.{} AS VARCHAR) = v.a{ai}",
-                            quote_ident(vf_col)
-                        ));
-                    }
-                }
-                let ins = format!(
+            }
+            pg_batch(
+                &mut client,
+                &format!(
                     "INSERT INTO {pg_rel} ({cols}) \
                      SELECT {sel} FROM {values_sql} \
                      WHERE NOT EXISTS (\
@@ -1321,33 +1491,39 @@ fn apply_validated_delta_to_postgres(
                      )",
                     cols = insert_cols.join(", "),
                     sel = select_cols.join(", "),
-                );
-                pg_execute(conn, &alias, &ins).map_err(|e| format!("INSERT upserts: {e}"))?;
-                written = delta.upserts().len();
-            }
+                ),
+            )?;
 
-            Ok(written)
-        })();
-
-        match tx_result {
-            Ok(rows_written) => {
-                conn.execute_batch("COMMIT")
-                    .map_err(|e| format!("COMMIT: {e}"))?;
-                // Cheap token for UI; concurrency is row-baseline based.
-                Ok(KeyMapWriteResult {
-                    schema: schema.to_string(),
-                    table: table.to_string(),
-                    rows_written: rows_written as u64,
-                    created_table: false,
-                    content_hash: key_map_content_hash(delta.upserts()),
-                })
+            if let Some((ref vf, ref vt)) = range_scd {
+                let guard = scd_overlap_guard_sql(&pg_rel, &q_froms, vf, vt, delta.upserts())?;
+                if !guard.is_empty() {
+                    pg_batch(&mut client, &guard)?;
+                }
             }
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK");
+        }
+        Ok(written)
+    })();
+
+    match tx_result {
+        Ok(rows_written) => {
+            pg_batch(&mut client, "COMMIT")?;
+            Ok(KeyMapWriteResult {
+                schema: schema.to_string(),
+                table: table.to_string(),
+                rows_written: rows_written as u64,
+                created_table: false,
+                content_hash: key_map_content_hash(delta.upserts()),
+            })
+        }
+        Err(e) => {
+            let _ = pg_batch(&mut client, "ROLLBACK");
+            if e.contains("overlapping SCD") || e.contains("refused:") {
+                Err(e)
+            } else {
                 Err(e)
             }
         }
-    })
+    }
 }
 
 /// Full sync via upsert-by-from (no table wipe): delete Froms not in `entries`, upsert the rest.
@@ -1403,6 +1579,11 @@ pub fn write_key_map_to_postgres_ex(
 /// `entries`; upserts are `entries`. For range SCD the delete set is version-scoped (no
 /// From-wide wipe unless every version of a business key is gone); SCD resulting-state
 /// overlap runs under the advisory lock.
+///
+/// Deletion is expressed as a SQL anti-join against the submitted set and runs in the
+/// same `postgres_execute` as `pg_advisory_xact_lock` (DuckDB gives each execute its own
+/// PG transaction). Optional `expected_content_hash` is checked optimistically before
+/// that execute.
 pub fn write_key_map_to_postgres_ex_scd(
     db: &DbSession,
     connection_string: &str,
@@ -1420,26 +1601,12 @@ pub fn write_key_map_to_postgres_ex_scd(
         output_columns.len(),
         range_scd.as_ref().map(|(vf, _)| vf.as_str()),
     )?;
-    let current = read_key_map_from_postgres_ex(
-        db,
-        connection_string,
-        schema,
-        table,
-        from_columns,
-        output_columns,
-        editable,
-        &KeyMapReadQuery::default(),
-    )?;
-
-    let vf_col = range_scd.as_ref().map(|(vf, _)| vf.as_str());
-    let deleted = plan_full_set_deletes(&current.entries, entries, vf_col)?;
-
     let delta = KeyMapDirtyDelta {
         upserts: entries.to_vec(),
-        deleted,
+        deleted: vec![],
         baselines: vec![],
     };
-    write_key_map_delta_to_postgres_ex(
+    write_key_map_delta_to_postgres_ex_mode(
         db,
         connection_string,
         schema,
@@ -1450,6 +1617,7 @@ pub fn write_key_map_to_postgres_ex_scd(
         &delta,
         expected_content_hash,
         range_scd,
+        true,
     )
 }
 

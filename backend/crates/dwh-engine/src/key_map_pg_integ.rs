@@ -3,15 +3,18 @@
 //! Requires `DWH_PG_DSN` (e.g. `postgresql://dwh@127.0.0.1:55432/dwh_phase1a_test`).
 //! Skips cleanly when unset.
 
+use crate::key_map_write::advisory_lock_key;
 use crate::{
     write_key_map_with_delta, write_key_map_with_expected, DbSession, KeyMapDirtyBaseline,
     KeyMapDirtyDelta,
 };
 use dwh_pipeline::{KeyMapDef, KeyMapEntry, KeyMapRowId, KeyMapStorage, KeyMapTimeMode};
 use std::collections::BTreeMap;
-use std::process::Command;
-use std::sync::{Arc, Barrier};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 fn dsn() -> Option<String> {
     std::env::var("DWH_PG_DSN")
@@ -387,6 +390,241 @@ fn live_concurrent_independent_table_writers() {
     assert_eq!(
         psql_query(&dsn, "SELECT product_id FROM dwh_p1a_conc.map_b WHERE supplier_id='b1'"),
         "pb"
+    );
+}
+
+#[test]
+fn live_same_table_concurrent_overlapping_scd_inserts() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_same_table_concurrent_scd: DWH_PG_DSN unset");
+        return;
+    };
+    psql(
+        &dsn,
+        "DROP SCHEMA IF EXISTS dwh_p1a_scd_conc CASCADE; \
+         CREATE SCHEMA dwh_p1a_scd_conc; \
+         CREATE TABLE dwh_p1a_scd_conc.scd_map ( \
+           supplier_id text NOT NULL, \
+           product_id text NOT NULL, \
+           valid_from date NOT NULL, \
+           valid_to date, \
+           PRIMARY KEY (supplier_id, valid_from) \
+         );",
+    );
+    let barrier = Arc::new(Barrier::new(2));
+    let dsn_a = dsn.clone();
+    let dsn_b = dsn.clone();
+    let b1 = barrier.clone();
+    let b2 = barrier;
+    let h1 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb a");
+        let map = scd_map("km_scd_a", "dwh_p1a_scd_conc", "scd_map");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![scd_entry("s1", "pA", "2020-01-01", Some("2021-06-01"))],
+            deleted: vec![],
+            baselines: vec![KeyMapDirtyBaseline {
+                from_parts: vec!["s1".into()],
+                valid_from: Some("2020-01-01".into()),
+                existed: false,
+                outputs: BTreeMap::new(),
+                attrs: BTreeMap::new(),
+            }],
+        };
+        b1.wait();
+        write_key_map_with_delta(&db, &map, &dsn_a, Some(&delta), None)
+    });
+    let h2 = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb b");
+        let map = scd_map("km_scd_b", "dwh_p1a_scd_conc", "scd_map");
+        let delta = KeyMapDirtyDelta {
+            upserts: vec![scd_entry("s1", "pB", "2021-01-01", None)],
+            deleted: vec![],
+            baselines: vec![KeyMapDirtyBaseline {
+                from_parts: vec!["s1".into()],
+                valid_from: Some("2021-01-01".into()),
+                existed: false,
+                outputs: BTreeMap::new(),
+                attrs: BTreeMap::new(),
+            }],
+        };
+        b2.wait();
+        write_key_map_with_delta(&db, &map, &dsn_b, Some(&delta), None)
+    });
+    let r1 = h1.join().expect("thread a");
+    let r2 = h2.join().expect("thread b");
+    let ok_count = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
+    assert_eq!(
+        ok_count, 1,
+        "overlapping SCD inserts: exactly one success after lock serialize: a={r1:?} b={r2:?}"
+    );
+    let err = r1.err().or(r2.err()).expect("loser");
+    assert!(
+        err.contains("overlapping") || err.contains("refused") || err.contains("concurrent"),
+        "loser must refuse overlap/concurrency: {err}"
+    );
+    let count: usize = psql_query(&dsn, "SELECT count(*) FROM dwh_p1a_scd_conc.scd_map")
+        .parse()
+        .expect("count");
+    assert_eq!(count, 1, "exactly one version must remain");
+    // Non-overlap invariant on remaining set (single row is trivially non-overlapping).
+    let vf = psql_query(
+        &dsn,
+        "SELECT valid_from::text FROM dwh_p1a_scd_conc.scd_map WHERE supplier_id='s1'",
+    );
+    assert!(
+        vf == "2020-01-01" || vf == "2021-01-01",
+        "unexpected surviving version {vf}"
+    );
+}
+
+#[test]
+fn live_advisory_lock_blocks_then_full_set_replans_under_lock() {
+    let Some(dsn) = dsn() else {
+        eprintln!("SKIP live_full_set_replan: DWH_PG_DSN unset");
+        return;
+    };
+    let schema = "dwh_p1a_fs_race";
+    let table = "scd_map";
+    psql(
+        &dsn,
+        &format!(
+            "DROP SCHEMA IF EXISTS {schema} CASCADE; \
+             CREATE SCHEMA {schema}; \
+             CREATE TABLE {schema}.{table} ( \
+               supplier_id text NOT NULL, \
+               product_id text NOT NULL, \
+               valid_from date NOT NULL, \
+               valid_to date, \
+               PRIMARY KEY (supplier_id, valid_from) \
+             );"
+        ),
+    );
+    let lock_key = advisory_lock_key(schema, table);
+    let hold = Arc::new(Mutex::new(None::<std::process::Child>));
+    // Hold the same advisory lock the writer will wait on; insert a row the
+    // pre-TX plan would have missed, then release so the writer replans under lock.
+    {
+        let mut child = Command::new("psql")
+            .arg(&dsn)
+            .arg("-v")
+            .arg("ON_ERROR_STOP=1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("psql hold lock");
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        write!(
+            stdin,
+            "BEGIN;\nSELECT pg_advisory_xact_lock({lock_key});\n"
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        // Wait until the lock is held (bigint advisory → classid/objid halves).
+        let key_u = lock_key as u64;
+        let classid = (key_u >> 32) as i64;
+        let objid = (key_u & 0xffff_ffff) as i64;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let held = psql_query(
+                &dsn,
+                &format!(
+                    "SELECT count(*) FROM pg_locks \
+                     WHERE locktype = 'advisory' AND classid = {classid} \
+                       AND objid = {objid} AND granted"
+                ),
+            );
+            if held != "0" {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "advisory lock holder did not appear in pg_locks"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        *hold.lock().unwrap() = Some(child);
+    }
+
+    let dsn_w = dsn.clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let writer = thread::spawn(move || {
+        let db = DbSession::new().expect("duckdb");
+        let mut map = scd_map("km_fs_race", schema, table);
+        // Full-set replace: table must become exactly this one version.
+        map.entries = vec![scd_entry("s1", "pNew", "2022-01-01", None)];
+        ready_tx.send(()).expect("ready");
+        let started = Instant::now();
+        let out = write_key_map_with_expected(&db, &map, &dsn_w, None);
+        (started.elapsed(), out)
+    });
+
+    ready_rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("writer ready");
+    // Give the writer time to finish DuckDB type-map setup and block on the lock.
+    let block_deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < block_deadline && writer.is_finished() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !writer.is_finished(),
+        "full-set writer must wait while advisory lock is held"
+    );
+    // Lock visibility: holder still granted; writer is a waiter (or blocked in lock call).
+    let key_u = lock_key as u64;
+    let classid = key_u >> 32;
+    let objid = key_u & 0xffff_ffff;
+    let lock_rows = psql_query(
+        &dsn,
+        &format!(
+            "SELECT count(*) FROM pg_locks \
+             WHERE locktype = 'advisory' \
+               AND classid = {classid}::oid AND objid = {objid}::oid"
+        ),
+    );
+    assert!(
+        lock_rows.parse::<usize>().unwrap_or(0) >= 1,
+        "expected advisory lock rows visible in pg_locks, got {lock_rows}"
+    );
+
+    // Concurrent commit while writer waits: row a stale pre-TX plan would keep.
+    {
+        let mut guard = hold.lock().unwrap();
+        let child = guard.as_mut().expect("holder");
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        write!(
+            stdin,
+            "INSERT INTO {schema}.{table} \
+             (supplier_id, product_id, valid_from, valid_to) \
+             VALUES ('s1', 'pOld', '2019-01-01', NULL);\nCOMMIT;\n"
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        drop(child.stdin.take());
+        let status = child.wait().expect("holder exit");
+        assert!(status.success(), "lock holder transaction failed");
+        *guard = None;
+    }
+
+    let (_waited, result) = writer.join().expect("writer thread");
+    result.expect("full-set after wait");
+    assert_eq!(
+        psql_query(&dsn, &format!("SELECT count(*) FROM {schema}.{table}")),
+        "1",
+        "in-TX replan must delete the concurrent insert, not leave a stale survivor"
+    );
+    assert_eq!(
+        psql_query(
+            &dsn,
+            &format!(
+                "SELECT product_id || '|' || valid_from::text FROM {schema}.{table} \
+                 WHERE supplier_id = 's1'"
+            )
+        ),
+        "pNew|2022-01-01"
     );
 }
 

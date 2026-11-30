@@ -1819,6 +1819,24 @@ impl HostState {
             return self.enqueue_heavy(cmd, args);
         }
         match cmd {
+            // Pure authoring projection; no DuckDB lock or mutation authority.
+            "graph_project" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                    workspace: dwh_pipeline::Workspace,
+                    #[serde(default = "default_query_maps")]
+                    include_query_maps: bool,
+                    #[serde(default)]
+                    reverse_roots: Vec<String>,
+                }
+                fn default_query_maps() -> bool { true }
+                let a: Args = serde_json::from_value(args)
+                    .map_err(|e| RpcError::from(e.to_string()))?;
+                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph(
+                    &a.workspace, a.include_query_maps, &a.reverse_roots,
+                )).map_err(|e| RpcError::from(e.to_string()))
+            }
             // Must not take `db` lock — prepare holds it while TEMP builds.
             "join_prepare_progress" => {
                 let out = self

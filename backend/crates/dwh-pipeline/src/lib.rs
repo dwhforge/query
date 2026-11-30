@@ -9,6 +9,7 @@ pub mod export_manifest;
 pub mod export_tree;
 pub mod file_path;
 pub mod graph;
+pub mod graph_authoring;
 pub mod key_map_sync;
 pub mod keymap_query;
 pub mod mapping_check;

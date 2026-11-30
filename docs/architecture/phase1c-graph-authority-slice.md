@@ -19,3 +19,15 @@ checked). This patch intentionally makes no claims of full Phase 1c completion.
 
 `cargo test -p dwh-pipeline` in `backend`, application typecheck and Desktop/CLI
 smoke tests are required. The read-only endpoint does not perform edits.
+
+## Additional batch scope (forward + reverse)
+
+`graph_project` accepts `upstreamRoots` as well as `reverseRoots` in one Host call.
+The authoring projection includes unresolved references rather than claiming a
+compilable complete graph. Missing closure keys are an explicit error in the
+Application SDK; never substitute a locally recomputed traversal. The 12k-node
+regression now exercises an actual linear chain in both directions.
+
+**Still not cut over:** Query removal and Join navigation are synchronous and
+require an explicit immutable graph-evidence contract through their edit/revision
+lifecycle. Do not delete `graphDeps.ts` until those callers use Rust evidence.

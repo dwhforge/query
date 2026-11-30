@@ -1829,12 +1829,14 @@ impl HostState {
                     include_query_maps: bool,
                     #[serde(default)]
                     reverse_roots: Vec<String>,
+                    #[serde(default)]
+                    upstream_roots: Vec<String>,
                 }
                 fn default_query_maps() -> bool { true }
                 let a: Args = serde_json::from_value(args)
                     .map_err(|e| RpcError::from(e.to_string()))?;
-                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph(
-                    &a.workspace, a.include_query_maps, &a.reverse_roots,
+                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph_with_roots(
+                    &a.workspace, a.include_query_maps, &a.reverse_roots, &a.upstream_roots,
                 )).map_err(|e| RpcError::from(e.to_string()))
             }
             // Must not take `db` lock — prepare holds it while TEMP builds.

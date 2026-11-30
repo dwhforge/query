@@ -1,0 +1,184 @@
+diff --git a/backend/crates/dwh-pipeline/src/graph_authoring.rs b/backend/crates/dwh-pipeline/src/graph_authoring.rs
+--- a/backend/crates/dwh-pipeline/src/graph_authoring.rs
++++ b/backend/crates/dwh-pipeline/src/graph_authoring.rs
+@@ -14,6 +14,8 @@
+     pub unresolved: Vec<String>,
+     /// Calculated only for requested roots, avoiding quadratic all-pairs closures.
+     pub reverse_closures: HashMap<String, Vec<String>>,
++    /// Upstream closures requested by the consumer; include missing/external identities.
++    pub upstream_closures: HashMap<String, Vec<String>>,
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+@@ -57,6 +59,14 @@
+ }
+ 
+ pub fn project_graph(ws: &Workspace, query_maps: bool, reverse_roots: &[String]) -> GraphProjection {
++    project_graph_with_roots(ws, query_maps, reverse_roots, &[])
++}
++
++/// Batch reverse and forward reachability in one traversal of the document.
++/// This is authoring evidence, not compilation or a resolved-reference guarantee.
++pub fn project_graph_with_roots(
++    ws: &Workspace, query_maps: bool, reverse_roots: &[String], upstream_roots: &[String],
++) -> GraphProjection {
+     let known: HashSet<&str> = ws.queries.iter().map(|q| q.id.as_str()).collect();
+     let mut upstream: HashMap<String, Vec<String>> = HashMap::new();
+     let mut reverse: HashMap<String, Vec<String>> = HashMap::new();
+@@ -92,9 +102,25 @@
+         downstream.sort();
+         reverse_closures.insert(root.clone(), downstream);
+     }
++    let forward: HashMap<&str, &[String]> = queries.iter()
++        .map(|node: &GraphNode| (node.id.as_str(), node.upstream.as_slice())).collect();
++    let mut upstream_closures = HashMap::new();
++    for root in upstream_roots {
++        let mut visited = HashSet::new();
++        let mut stack = vec![root.clone()];
++        while let Some(id) = stack.pop() {
++            if !visited.insert(id.clone()) { continue; }
++            if let Some(deps) = forward.get(id.as_str()) {
++                stack.extend(deps.iter().cloned());
++            }
++        }
++        let mut closure: Vec<String> = visited.into_iter().collect();
++        closure.sort();
++        upstream_closures.insert(root.clone(), closure);
++    }
+     let mut unresolved: Vec<String> = unresolved.into_iter().collect();
+     unresolved.sort();
+-    GraphProjection { queries, unresolved, reverse_closures }
++    GraphProjection { queries, unresolved, reverse_closures, upstream_closures }
+ }
+ 
+ #[cfg(test)]
+@@ -120,9 +146,26 @@
+     }
+     #[test]
+     fn deep_chain_uses_iterative_traversal() {
+-        let queries = (0..12000).map(|i| query(&i.to_string(),
+-            if i == 11999 { vec![] } else { vec![] })).collect();
++        let queries = (0..12000).map(|i| QueryDef {
++            id: i.to_string(), name: i.to_string(),
++            steps: if i == 11999 { vec![] } else { vec![TransformationStep::FromQuery {
++                query_id: (i + 1).to_string().into(),
++            }] }, execution: Default::default(),
++        }).collect();
+         let ws = Workspace { queries, focus_query_id: "0".into(), key_maps: vec![] };
+-        assert_eq!(project_graph(&ws, true, &[]).queries.len(), 12000);
++        let g = project_graph_with_roots(&ws, true, &["11999".into()], &["0".into()]);
++        assert_eq!(g.queries.len(), 12000);
++        assert_eq!(g.upstream_closures["0"].len(), 12000);
++        assert_eq!(g.reverse_closures["11999"].len(), 12000);
++    }
++
++    #[test]
++    fn forward_scope_preserves_missing_and_cycles() {
++        let ws = Workspace { queries: vec![query("a", vec!["b", "missing"]),
++            query("b", vec!["a"]), query("other", vec![])],
++            focus_query_id: "a".into(), key_maps: vec![] };
++        let g = project_graph_with_roots(&ws, true, &[], &["a".into()]);
++        assert_eq!(g.upstream_closures["a"], vec!["a", "b", "missing"]);
++        assert_eq!(g.queries.len(), 3);
+     }
+ }
+diff --git a/packages/application/src/queries/graphAuthority.ts b/packages/application/src/queries/graphAuthority.ts
+--- a/packages/application/src/queries/graphAuthority.ts
++++ b/packages/application/src/queries/graphAuthority.ts
+@@ -5,6 +5,7 @@
+   queries: Array<{ id: string; upstream: string[] }>;
+   unresolved: string[];
+   reverseClosures: Record<string, string[]>;
++  upstreamClosures: Record<string, string[]>;
+ };
+ 
+ export interface GraphAuthorityHost {
+@@ -14,6 +15,20 @@
+ /** Single Host call per workspace revision, not one request per query. */
+ export async function projectGraph(
+   host: GraphAuthorityHost, workspace: Workspace, reverseRoots: string[] = [], includeQueryMaps = true,
++  upstreamRoots: string[] = [],
+ ): Promise<GraphProjection> {
+-  return host.invoke<GraphProjection>("graph_project", { workspace, includeQueryMaps, reverseRoots });
++  return host.invoke<GraphProjection>("graph_project", { workspace, includeQueryMaps, reverseRoots, upstreamRoots });
+ }
++
++/** No client-side graph walk: return only Rust's snapshot-bound evidence. */
++export function upstreamClosure(projection: GraphProjection, root: string): readonly string[] {
++  const closure = projection.upstreamClosures[root];
++  if (!closure) throw new Error(`Graph Authority has no upstream evidence for ${root}`);
++  return closure;
++}
++
++export function reverseClosure(projection: GraphProjection, root: string): readonly string[] {
++  const closure = projection.reverseClosures[root];
++  if (!closure) throw new Error(`Graph Authority has no reverse evidence for ${root}`);
++  return closure;
++}
+diff --git a/packages/application/src/queries/graphAuthority.test.ts b/packages/application/src/queries/graphAuthority.test.ts
+--- a/packages/application/src/queries/graphAuthority.test.ts
++++ b/packages/application/src/queries/graphAuthority.test.ts
+@@ -1,21 +1,24 @@
+ import assert from "node:assert/strict";
+-import { projectGraph } from "./graphAuthority";
++import { projectGraph, upstreamClosure, reverseClosure } from "./graphAuthority";
+ import type { Workspace } from "../models/pipeline";
+ 
+ const workspace: Workspace = {
+   focus_query_id: "a", key_maps: [], queries: [{ id: "a", name: "a", steps: [] }],
+ };
+ const calls: Array<{ command: string; args?: object }> = [];
+-const projection = { queries: [{ id: "a", upstream: [] }], unresolved: [], reverseClosures: { a: ["a"] } };
++const projection = { queries: [{ id: "a", upstream: [] }], unresolved: [], reverseClosures: { a: ["a"] }, upstreamClosures: { a: ["a"] } };
+ const host = {
+   async invoke<T>(command: string, args?: object): Promise<T> {
+     calls.push({ command, args });
+     return projection as T;
+   },
+ };
+-const actual = await projectGraph(host, workspace, ["a"], false);
++const actual = await projectGraph(host, workspace, ["a"], false, ["a"]);
+ assert.deepEqual(actual, projection);
+ assert.deepEqual(calls, [{ command: "graph_project", args: {
+-  workspace, includeQueryMaps: false, reverseRoots: ["a"],
++  workspace, includeQueryMaps: false, reverseRoots: ["a"], upstreamRoots: ["a"],
+ } }]);
++assert.deepEqual(upstreamClosure(actual, "a"), ["a"]);
++assert.deepEqual(reverseClosure(actual, "a"), ["a"]);
++assert.throws(() => upstreamClosure(actual, "missing"), /no upstream evidence/);
+ console.log("Graph Authority uses one batched Host request");
+diff --git a/backend/crates/dwh-host/src/api.rs b/backend/crates/dwh-host/src/api.rs
+--- a/backend/crates/dwh-host/src/api.rs
++++ b/backend/crates/dwh-host/src/api.rs
+@@ -1,8 +1,10 @@
+                     reverse_roots: Vec<String>,
++                    #[serde(default)]
++                    upstream_roots: Vec<String>,
+                 }
+                 fn default_query_maps() -> bool { true }
+                 let a: Args = serde_json::from_value(args)
+                     .map_err(|e| RpcError::from(e.to_string()))?;
+-                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph(
+-                    &a.workspace, a.include_query_maps, &a.reverse_roots,
++                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph_with_roots(
++                    &a.workspace, a.include_query_maps, &a.reverse_roots, &a.upstream_roots,
+                 )).map_err(|e| RpcError::from(e.to_string()))
+diff --git a/docs/architecture/phase1c-graph-authority-slice.md b/docs/architecture/phase1c-graph-authority-slice.md
+--- a/docs/architecture/phase1c-graph-authority-slice.md
++++ b/docs/architecture/phase1c-graph-authority-slice.md
+@@ -19,3 +19,15 @@
+ 
+ `cargo test -p dwh-pipeline` in `backend`, application typecheck and Desktop/CLI
+ smoke tests are required. The read-only endpoint does not perform edits.
++
++## Additional batch scope (forward + reverse)
++
++`graph_project` accepts `upstreamRoots` as well as `reverseRoots` in one Host call.
++The authoring projection includes unresolved references rather than claiming a
++compilable complete graph. Missing closure keys are an explicit error in the
++Application SDK; never substitute a locally recomputed traversal. The 12k-node
++regression now exercises an actual linear chain in both directions.
++
++**Still not cut over:** Query removal and Join navigation are synchronous and
++require an explicit immutable graph-evidence contract through their edit/revision
++lifecycle. Do not delete `graphDeps.ts` until those callers use Rust evidence.

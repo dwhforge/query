@@ -14,6 +14,8 @@ pub struct GraphProjection {
     pub unresolved: Vec<String>,
     /// Calculated only for requested roots, avoiding quadratic all-pairs closures.
     pub reverse_closures: HashMap<String, Vec<String>>,
+    /// Upstream closures requested by the consumer; include missing/external identities.
+    pub upstream_closures: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -57,6 +59,14 @@ pub fn step_dependencies(step: &TransformationStep, ws: &Workspace, query_maps: 
 }
 
 pub fn project_graph(ws: &Workspace, query_maps: bool, reverse_roots: &[String]) -> GraphProjection {
+    project_graph_with_roots(ws, query_maps, reverse_roots, &[])
+}
+
+/// Batch reverse and forward reachability in one traversal of the document.
+/// This is authoring evidence, not compilation or a resolved-reference guarantee.
+pub fn project_graph_with_roots(
+    ws: &Workspace, query_maps: bool, reverse_roots: &[String], upstream_roots: &[String],
+) -> GraphProjection {
     let known: HashSet<&str> = ws.queries.iter().map(|q| q.id.as_str()).collect();
     let mut upstream: HashMap<String, Vec<String>> = HashMap::new();
     let mut reverse: HashMap<String, Vec<String>> = HashMap::new();
@@ -92,9 +102,25 @@ pub fn project_graph(ws: &Workspace, query_maps: bool, reverse_roots: &[String])
         downstream.sort();
         reverse_closures.insert(root.clone(), downstream);
     }
+    let forward: HashMap<&str, &[String]> = queries.iter()
+        .map(|node: &GraphNode| (node.id.as_str(), node.upstream.as_slice())).collect();
+    let mut upstream_closures = HashMap::new();
+    for root in upstream_roots {
+        let mut visited = HashSet::new();
+        let mut stack = vec![root.clone()];
+        while let Some(id) = stack.pop() {
+            if !visited.insert(id.clone()) { continue; }
+            if let Some(deps) = forward.get(id.as_str()) {
+                stack.extend(deps.iter().cloned());
+            }
+        }
+        let mut closure: Vec<String> = visited.into_iter().collect();
+        closure.sort();
+        upstream_closures.insert(root.clone(), closure);
+    }
     let mut unresolved: Vec<String> = unresolved.into_iter().collect();
     unresolved.sort();
-    GraphProjection { queries, unresolved, reverse_closures }
+    GraphProjection { queries, unresolved, reverse_closures, upstream_closures }
 }
 
 #[cfg(test)]
@@ -120,9 +146,26 @@ mod tests {
     }
     #[test]
     fn deep_chain_uses_iterative_traversal() {
-        let queries = (0..12000).map(|i| query(&i.to_string(),
-            if i == 11999 { vec![] } else { vec![] })).collect();
+        let queries = (0..12000).map(|i| QueryDef {
+            id: i.to_string(), name: i.to_string(),
+            steps: if i == 11999 { vec![] } else { vec![TransformationStep::FromQuery {
+                query_id: (i + 1).to_string().into(),
+            }] }, execution: Default::default(),
+        }).collect();
         let ws = Workspace { queries, focus_query_id: "0".into(), key_maps: vec![] };
-        assert_eq!(project_graph(&ws, true, &[]).queries.len(), 12000);
+        let g = project_graph_with_roots(&ws, true, &["11999".into()], &["0".into()]);
+        assert_eq!(g.queries.len(), 12000);
+        assert_eq!(g.upstream_closures["0"].len(), 12000);
+        assert_eq!(g.reverse_closures["11999"].len(), 12000);
+    }
+
+    #[test]
+    fn forward_scope_preserves_missing_and_cycles() {
+        let ws = Workspace { queries: vec![query("a", vec!["b", "missing"]),
+            query("b", vec!["a"]), query("other", vec![])],
+            focus_query_id: "a".into(), key_maps: vec![] };
+        let g = project_graph_with_roots(&ws, true, &[], &["a".into()]);
+        assert_eq!(g.upstream_closures["a"], vec!["a", "b", "missing"]);
+        assert_eq!(g.queries.len(), 3);
     }
 }

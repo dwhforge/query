@@ -1,5 +1,6 @@
 use crate::model::{KeyMapStorage, TransformationStep, Workspace};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 /// Query ids that `query_id` depends on via Join/Append/SqlModel/`{{query:}}`.
 pub fn direct_deps(steps: &[TransformationStep]) -> Result<Vec<String>, String> {
@@ -159,41 +160,71 @@ pub fn topo_queries_from(workspace: &Workspace, root_id: &str) -> Result<Vec<Str
 }
 
 fn topo_order(graph: HashMap<String, Vec<String>>) -> Result<Vec<String>, String> {
-    let mut indegree = HashMap::new();
-    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
-    for (id, deps) in graph {
+    // Keep a globally ordered ready set, not just a sorted initial frontier.
+    // Otherwise HashMap insertion order changes the outcome after a vertex
+    // releases multiple successors, and queued vertices may jump ahead.
+    let mut indegree = HashMap::with_capacity(graph.len());
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    for (id, deps) in &graph {
         indegree.insert(id.clone(), deps.len());
         for dep in deps {
-            adj.entry(dep).or_default().push(id.clone());
+            children.entry(dep.clone()).or_default().push(id.clone());
         }
     }
-    let count = indegree.len();
-
-    let mut queue: VecDeque<String> = indegree
+    let mut ready: BinaryHeap<Reverse<String>> = indegree
         .iter()
-        .filter(|(_, d)| **d == 0)
-        .map(|(id, _)| id.clone())
+        .filter(|(_, degree)| **degree == 0)
+        .map(|(id, _)| Reverse(id.clone()))
         .collect();
-    queue.make_contiguous().sort(); // deterministic
-
-    let mut order = Vec::new();
-    while let Some(id) = queue.pop_front() {
-        order.push(id.clone());
-        if let Some(children) = adj.get(&id) {
-            let mut children = children.clone();
-            children.sort();
-            for child in children {
-                if let Some(d) = indegree.get_mut(&child) {
-                    *d -= 1;
-                    if *d == 0 {
-                        queue.push_back(child);
-                    }
+    let mut order = Vec::with_capacity(graph.len());
+    while let Some(Reverse(id)) = ready.pop() {
+        if let Some(dependents) = children.get(&id) {
+            for dependent in dependents {
+                let degree = indegree.get_mut(dependent)
+                    .expect("dependent must be in the closure");
+                *degree -= 1;
+                if *degree == 0 {
+                    ready.push(Reverse(dependent.clone()));
                 }
             }
         }
+        order.push(id);
     }
-
-    if order.len() != count {
+    if order.len() != graph.len() {
+        // A stable, actionable cycle witness is preferable to a generic error.
+        // Walk only the nodes still blocked by the cycle, in sorted order.
+        let remaining: HashSet<&str> = indegree.iter()
+            .filter(|(_, degree)| **degree > 0)
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let mut starts: Vec<&str> = remaining.iter().copied().collect();
+        starts.sort_unstable();
+        let mut completed = HashSet::new();
+        for start in starts {
+            let mut path: Vec<String> = Vec::new();
+            let mut positions = HashMap::new();
+            let mut current = start;
+            loop {
+                if let Some(&at) = positions.get(current) {
+                    let mut witness = path[at..].to_vec();
+                    witness.push(current.to_string());
+                    return Err(format!("cycle detected in query dependencies: {}", witness.join(" -> ")));
+                }
+                if completed.contains(current) { break; }
+                positions.insert(current, path.len());
+                path.push(current.to_string());
+                let mut next: Vec<&str> = graph[current].iter()
+                    .map(String::as_str)
+                    .filter(|dep| remaining.contains(dep))
+                    .collect();
+                next.sort_unstable();
+                match next.first() {
+                    Some(dep) => current = dep,
+                    None => break,
+                }
+            }
+            completed.extend(path);
+        }
         return Err("cycle detected in query dependencies".into());
     }
     Ok(order)
@@ -310,9 +341,30 @@ mod tests {
             focus_query_id: "a".into(),
             key_maps: vec![],
         };
-        assert_eq!(topo_queries_from(&ws, "a").unwrap_err(), "cycle detected in query dependencies");
+        assert!(topo_queries_from(&ws, "a").unwrap_err().contains("a -> b -> a"));
         assert!(topo_queries_from(&ws, "self").unwrap_err().contains("cannot depend on itself"));
         assert!(topo_queries_from(&ws, "absent").is_err());
+    }
+
+    #[test]
+    fn topological_order_is_stable_across_query_insertion_order() {
+        let queries = vec![
+            query("root", vec![from("left"), from("right")]),
+            query("right", vec![from("source")]),
+            query("left", vec![from("source")]),
+            query("source", vec![]),
+            query("unrelated", vec![]),
+        ];
+        let ws = Workspace {
+            queries: queries.clone(), focus_query_id: "root".into(), key_maps: vec![],
+        };
+        let mut reversed = queries;
+        reversed.reverse();
+        let reversed_ws = Workspace {
+            queries: reversed, focus_query_id: "root".into(), key_maps: vec![],
+        };
+        assert_eq!(topo_queries(&ws).unwrap(), topo_queries(&reversed_ws).unwrap());
+        assert_eq!(topo_queries_from(&ws, "root").unwrap(), vec!["source", "left", "right", "root"]);
     }
 
     #[test]

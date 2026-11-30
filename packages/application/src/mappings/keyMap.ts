@@ -6,12 +6,11 @@ import type {
   KeyMapEntry,
   NormalizeOp,
   Project,
-  QueryDef,
   SourceDef,
   TransformationStep,
   Workspace,
 } from "../models/pipeline";
-import { slugify, targetKey } from "../models/pipeline";
+import { slugify } from "../models/pipeline";
 
 export type ApplySide = "left" | "right" | "both";
 
@@ -277,75 +276,6 @@ export function tupleKey(parts: string[]): string {
   return JSON.stringify(parts.map((p) => p.trim()));
 }
 
-/**
- * Prefer the KeyMap already wired via ApplyKeyMap on this Join's key column
- * (host before Join for left; right query for right).
- *
- * Traces RenameColumn backward so ApplyKeyMap on a pre-rename name still matches.
- * Does NOT fall back to an unrelated ApplyKeyMap (e.g. channel before a company Join).
- */
-export function findApplyKeyMapIdForJoin(
-  workspace: Workspace,
-  ctx: {
-    hostQueryId: string;
-    joinStepIndex: number;
-    rightQueryId: string;
-    leftOn: string[];
-    rightOn: string[];
-    probeSide?: "left" | "right";
-  },
-): string | null {
-  const fold = (s: string) => s.toLowerCase();
-
-  /** Names that refer to `joinCol` at each step, walking renames backward. */
-  const scanMapForJoinCol = (
-    steps: TransformationStep[],
-    upto: number | null,
-    joinCol: string | undefined,
-  ): string | null => {
-    if (!joinCol?.trim()) return null;
-    const end = upto == null ? steps.length : Math.min(upto, steps.length);
-    const names = new Set<string>([fold(joinCol)]);
-    for (let i = end - 1; i >= 0; i--) {
-      const s = steps[i];
-      if (!s) continue;
-      if (s.type === "RenameColumn") {
-        const from = fold(s.payload.from);
-        const to = fold(s.payload.to);
-        if (names.has(to)) {
-          names.delete(to);
-          names.add(from);
-        }
-        continue;
-      }
-      if (s.type === "ApplyKeyMap") {
-        const cols = (s.payload.columns ?? []).map(fold);
-        if (cols.some((c) => names.has(c))) {
-          return targetKey(s.payload.map_id);
-        }
-      }
-    }
-    return null;
-  };
-
-  const preferRight = ctx.probeSide === "right";
-  const leftCol = ctx.leftOn[0];
-  const rightCol = ctx.rightOn[0];
-  const host = workspace.queries.find((q) => q.id === ctx.hostQueryId);
-  const right = workspace.queries.find((q) => q.id === ctx.rightQueryId);
-
-  if (preferRight) {
-    return (
-      (right ? scanMapForJoinCol(right.steps, null, rightCol) : null) ??
-      (host ? scanMapForJoinCol(host.steps, ctx.joinStepIndex, leftCol) : null)
-    );
-  }
-  return (
-    (host ? scanMapForJoinCol(host.steps, ctx.joinStepIndex, leftCol) : null) ??
-    (right ? scanMapForJoinCol(right.steps, null, rightCol) : null)
-  );
-}
-
 export function emptyKeyMap(name = "Key map"): KeyMapDef {
   const id = `map_${slugify(name)}_${Date.now().toString(36)}`;
   const skeleton: KeyMapDef = {
@@ -570,76 +500,6 @@ export function parseFromToPaste(
   return out;
 }
 
-function defaultOutputBindings(
-  map: KeyMapDef,
-  factCols: string[],
-  outputColumn?: string,
-  explicit?: ApplyKeyMapOutputBinding[],
-): ApplyKeyMapOutputBinding[] {
-  if (explicit?.length) return explicit;
-  const outs = outputColumnsEff(map);
-  if (outs.length <= 1) {
-    return applyKeymapOutputBindings({
-      factCols: outputColumn?.trim() ? [outputColumn.trim()] : factCols,
-      mapColumnHint: outs[0] ?? "to",
-    });
-  }
-  // Multi-output: destination defaults to map column name (new fact cols).
-  // First binding may still use an explicit outputColumn overwrite (draft arg).
-  return outs.map((map_column, i) => ({
-    map_column,
-    destination_column:
-      i === 0 && outputColumn?.trim() ? outputColumn.trim() : map_column,
-  }));
-}
-
-/** Result of upserting Apply before a Join index. */
-export type UpsertApplyResult = {
-  steps: TransformationStep[];
-  /** True when a new Apply was spliced at `at` (Join and later steps shift +1). */
-  insertedBefore: boolean;
-};
-
-function upsertApplyStep(
-  steps: TransformationStep[],
-  at: number,
-  columns: string[],
-  map: KeyMapDef,
-  outputColumn?: string,
-  outputBindings?: ApplyKeyMapOutputBinding[],
-): UpsertApplyResult {
-  const next = [...steps];
-  const cols = columns.filter((c) => c.trim());
-  if (!cols.length) return { steps: next, insertedBefore: false };
-  const bindings = defaultOutputBindings(map, cols, outputColumn, outputBindings);
-  const payload = {
-    columns: cols,
-    output_bindings: bindings,
-    map_id: map.id,
-    entries: map.entries,
-  };
-  const key = cols.map((c) => c.toLowerCase()).join("\0");
-  const existing = next.findIndex((s, i) => {
-    if (
-      i > at ||
-      s.type !== "ApplyKeyMap" ||
-      targetKey(s.payload.map_id) !== map.id
-    ) {
-      return false;
-    }
-    const sc = (s.payload.columns ?? [])
-      .map((c) => c.toLowerCase())
-      .join("\0");
-    return sc === key;
-  });
-  if (existing >= 0) {
-    next[existing] = { type: "ApplyKeyMap", payload };
-    return { steps: next, insertedBefore: false };
-  }
-  next.splice(at, 0, { type: "ApplyKeyMap", payload });
-  return { steps: next, insertedBefore: true };
-}
-
 function upsertNormalizeBeforeJoin(
   steps: TransformationStep[],
   joinIndex: number,
@@ -663,141 +523,6 @@ function upsertNormalizeBeforeJoin(
   }
   next.splice(joinIndex, 0, step);
   return next;
-}
-
-/** Join identity frozen before Apply insert (right + ON + type). */
-export type JoinStepIdentity = {
-  rightQueryId: string;
-  leftOn: string[];
-  rightOn: string[];
-  joinType: import("../models/pipeline").JoinType;
-};
-
-function joinMatchesIdentity(
-  s: TransformationStep | undefined,
-  id: JoinStepIdentity,
-): s is TransformationStep & { type: "Join" } {
-  return (
-    s?.type === "Join" &&
-    targetKey(s.payload.right_query_id) === id.rightQueryId &&
-    s.payload.left_on.join("\0") === id.leftOn.join("\0") &&
-    s.payload.right_on.join("\0") === id.rightOn.join("\0") &&
-    s.payload.join_type === id.joinType
-  );
-}
-
-export type ApplyKeyMapWorkspaceResult =
-  | { ok: true; workspace: Workspace }
-  | { ok: false; error: string };
-
-/**
- * Insert/update ApplyKeyMap on left (before join) and/or right (append).
- * Join rewrite uses the same Join that was at `joinStepIndex` before insert —
- * never re-search by right query alone (ADR-0037 review).
- */
-export function applyKeyMapToWorkspace(
-  workspace: Workspace,
-  hostQueryId: string,
-  joinStepIndex: number,
-  rightQueryId: string,
-  side: ApplySide,
-  columnLeft: string,
-  columnRight: string,
-  map: KeyMapDef,
-  columnsLeft?: string[],
-  columnsRight?: string[],
-  outputColumnLeft?: string,
-  outputColumnRight?: string,
-  /** ADR-0037: explicit multi-output destinations (left Apply). */
-  outputBindingsLeft?: ApplyKeyMapOutputBinding[],
-  outputBindingsRight?: ApplyKeyMapOutputBinding[],
-  /** When set, rewrite that Join's ON to these left/right equals after Apply. */
-  joinRewrite?: { leftOn: string[]; rightOn: string[] },
-  /** Required when joinRewrite is set — identity of the Join before insert. */
-  joinIdentity?: JoinStepIdentity,
-): ApplyKeyMapWorkspaceResult {
-  const leftCols = columnsLeft?.length ? columnsLeft : [columnLeft];
-  const rightCols = columnsRight?.length ? columnsRight : [columnRight];
-  const outLeft =
-    outputColumnLeft?.trim() || leftCols[0];
-  const outRight =
-    outputColumnRight?.trim() || rightCols[0];
-  const wantRewrite =
-    !!joinRewrite?.leftOn.length && !!joinRewrite?.rightOn.length;
-
-  if (wantRewrite && side !== "right") {
-    if (!joinIdentity) {
-      return {
-        ok: false,
-        error:
-          "Apply+Join requires a frozen Join identity (right query, ON, type).",
-      };
-    }
-    const host = workspace.queries.find((q) => q.id === hostQueryId);
-    if (!host || !joinMatchesIdentity(host.steps[joinStepIndex], joinIdentity)) {
-      return {
-        ok: false,
-        error:
-          "Target Join was removed or changed — Apply+Join refused (no ambiguous fallback).",
-      };
-    }
-  }
-
-  let failed: string | null = null;
-  const queries = workspace.queries.map((q) => {
-    if (failed) return q;
-    if (side !== "right" && q.id === hostQueryId) {
-      const before = q.steps[joinStepIndex];
-      if (wantRewrite && joinIdentity && !joinMatchesIdentity(before, joinIdentity)) {
-        failed =
-          "Target Join was removed or changed — Apply+Join refused (no ambiguous fallback).";
-        return q;
-      }
-      const { steps: withApply, insertedBefore } = upsertApplyStep(
-        q.steps,
-        joinStepIndex,
-        leftCols,
-        map,
-        outLeft,
-        outputBindingsLeft,
-      );
-      let steps = withApply;
-      if (wantRewrite && joinRewrite && joinIdentity) {
-        const joinIdxAfter = insertedBefore ? joinStepIndex + 1 : joinStepIndex;
-        const j = steps[joinIdxAfter];
-        if (!joinMatchesIdentity(j, joinIdentity)) {
-          failed =
-            "Target Join could not be located after Apply insert — refused without rewriting another Join.";
-          return q;
-        }
-        steps = [...steps];
-        steps[joinIdxAfter] = {
-          ...j,
-          payload: {
-            ...j.payload,
-            left_on: [...joinRewrite.leftOn],
-            right_on: [...joinRewrite.rightOn],
-          },
-        };
-      }
-      return { ...q, steps };
-    }
-    if (side !== "left" && q.id === rightQueryId) {
-      const { steps } = upsertApplyStep(
-        q.steps,
-        q.steps.length,
-        rightCols,
-        map,
-        outRight,
-        outputBindingsRight,
-      );
-      return { ...q, steps };
-    }
-    return q;
-  });
-  if (failed) return { ok: false, error: failed };
-  const key_maps = upsertKeyMapList(workspace.key_maps ?? [], map);
-  return { ok: true, workspace: { ...workspace, queries, key_maps } };
 }
 
 export function applyNormalizeToWorkspace(
@@ -827,37 +552,6 @@ export function applyNormalizeToWorkspace(
     return q;
   });
   return { ...workspace, queries };
-}
-
-export function upsertKeyMapList(
-  maps: KeyMapDef[],
-  map: KeyMapDef,
-): KeyMapDef[] {
-  const i = maps.findIndex((m) => m.id === map.id);
-  if (i < 0) return [...maps, map];
-  const next = [...maps];
-  next[i] = map;
-  return next;
-}
-
-export function syncApplyKeyMapEntries(
-  queries: QueryDef[],
-  map: KeyMapDef,
-): QueryDef[] {
-  // ADR-0022: source maps must not snapshot the WH dictionary into ApplyKeyMap.
-  const snapEntries =
-    map.storage?.kind === "source" ? [] : map.entries;
-  return queries.map((q) => ({
-    ...q,
-    steps: q.steps.map((s) =>
-      s.type === "ApplyKeyMap" && targetKey(s.payload.map_id) === map.id
-        ? {
-            ...s,
-            payload: { ...s.payload, entries: snapEntries },
-          }
-        : s,
-    ),
-  }));
 }
 
 function pgDsn(c: ConnectionDef | undefined): string | null {
@@ -955,29 +649,6 @@ export function resolveKeyMapConnectionString(
   return r.ok ? r.dsn : null;
 }
 
-/** Remove KeyMap resource and all ApplyKeyMap steps that reference it. */
-export function deleteKeyMapFromWorkspace(
-  workspace: Workspace,
-  mapId: string,
-): { workspace: Workspace; removedSteps: number } {
-  let removedSteps = 0;
-  const queries = workspace.queries.map((q) => {
-    const steps = q.steps.filter((s) => {
-      if (s.type === "ApplyKeyMap" && targetKey(s.payload.map_id) === mapId) {
-        removedSteps += 1;
-        return false;
-      }
-      return true;
-    });
-    return { ...q, steps };
-  });
-  const key_maps = (workspace.key_maps ?? []).filter((m) => m.id !== mapId);
-  return {
-    workspace: { ...workspace, queries, key_maps },
-    removedSteps,
-  };
-}
-
 /** Accept into a draft only. Filled mappings and ambiguous proposals are untouched. */
 export function mergeKeyMapProposals(
   entries: KeyMapEntry[],
@@ -1066,31 +737,4 @@ export function keyMapEntrySnapshotKey(entry: KeyMapEntry): string {
     output_values: outputValuesEff(entry),
     attrs: Object.fromEntries(Object.entries(entry.attrs ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)),
   });
-}
-
-/** Canonical schema/binding identity shared by local revision readers. */
-export function keyMapSchema(map: KeyMapDef) {
-  return {
-    from_columns: fromColumnsEff(map),
-    output_columns: outputColumnsEff(map),
-    editable_columns: map.editable_columns ?? [],
-    time_mode: map.time_mode ?? "none",
-    valid_from_column: map.valid_from_column ?? null,
-    valid_to_column: map.valid_to_column ?? null,
-    storage: map.storage ?? { kind: "seed" },
-  };
-}
-
-/**
- * Mapping definition for dependency basis (ADR-0038 nested Apply).
- * - seed: schema + entry content (affects upstream Apply computation)
- * - query/source/ref: schema/binding only — not warehouse content
- */
-export function keyMapDefinitionFingerprint(map: KeyMapDef): string {
-  const schema = keyMapSchema(map);
-  if (schema.storage.kind !== "seed") {
-    return JSON.stringify({ schema });
-  }
-  const rows = (map.entries ?? []).map(keyMapEntrySnapshotKey).sort();
-  return JSON.stringify({ schema, rows });
 }

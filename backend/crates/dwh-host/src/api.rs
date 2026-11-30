@@ -51,13 +51,13 @@ use dwh_pipeline::{
 use crate::error::{HostError, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread;
+use std::sync::{Arc, Mutex, OnceLock};
+use crate::command_catalog;
+use crate::heavy_scheduler::HeavyBackend;
 
 static FIXTURES_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -1381,41 +1381,6 @@ fn fingerprint_json(parts: &[&Value]) -> u64 {
     h.finish()
 }
 
-/// One pending heavy job + one running worker.
-struct HeavyJob {
-    cmd: String,
-    args: Value,
-    reply: SyncSender<Result<Value, RpcError>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HeavyLane {
-    /// Debounced preview / describe — may be superseded by a newer preview.
-    Preview,
-    /// Join prepare / diagnostics / lens — replace pending of same lane only.
-    Analysis,
-    /// KeyMap / warehouse mutations — FIFO, never superseded.
-    Mutation,
-}
-
-#[derive(Default)]
-struct HeavyPending {
-    preview: Option<HeavyJob>,
-    analysis: Option<HeavyJob>,
-    /// Ordered warehouse / KeyMap jobs (read + write). No replace.
-    mutations: VecDeque<HeavyJob>,
-}
-
-impl HeavyPending {
-    /// Prefer mutations (FIFO), then analysis, then preview.
-    fn take_next(&mut self) -> Option<HeavyJob> {
-        self.mutations
-            .pop_front()
-            .or_else(|| self.analysis.take())
-            .or_else(|| self.preview.take())
-    }
-}
-
 pub struct HostState {
     pub db: Mutex<DbSession>,
     /// Outside `db` so a new preview can cancel without waiting on the conn lock.
@@ -1423,11 +1388,6 @@ pub struct HostState {
     preview_cache: Mutex<PreviewCache>,
     /// Process-local Matching acquire/retrieve evidence (Phase 1b). Not an editor session.
     matching_run_cache: Mutex<crate::matching_run_cache::MatchingRunCache>,
-    /// One pending slot per lane; worker prefers analysis.
-    heavy_pending: Mutex<HeavyPending>,
-    heavy_cv: Condvar,
-    /// Fingerprint of the job currently executing (for coalesce).
-    heavy_running_fp: Mutex<Option<u64>>,
     /// Prepare progress — readable without taking `db` (poll while TEMP builds).
     join_prep_progress: Mutex<JoinPrepareProgress>,
 }
@@ -1437,22 +1397,13 @@ impl HostState {
         configure_paths();
         let db = DbSession::new()?;
         let preview_cancel = db.cancel_handle();
-        let state = Arc::new(Self {
+        Ok(Arc::new(Self {
             db: Mutex::new(db),
             preview_cancel,
             preview_cache: Mutex::new(PreviewCache::new(8)),
             matching_run_cache: Mutex::new(crate::matching_run_cache::MatchingRunCache::default()),
-            heavy_pending: Mutex::new(HeavyPending::default()),
-            heavy_cv: Condvar::new(),
-            heavy_running_fp: Mutex::new(None),
             join_prep_progress: Mutex::new(JoinPrepareProgress::default()),
-        });
-        let worker = Arc::clone(&state);
-        thread::Builder::new()
-            .name("dwh-heavy".into())
-            .spawn(move || worker.heavy_worker_loop())
-            .map_err(|e| format!("spawn heavy worker: {e}"))?;
-        Ok(state)
+        }))
     }
 
     /// Cancel the DuckDB query currently running (preview / diagnostics).
@@ -1463,66 +1414,6 @@ impl HostState {
         if let Ok(mut g) = self.join_prep_progress.lock() {
             *g = JoinPrepareProgress::default();
         }
-    }
-
-    /// Heavy DuckDB RPCs: worker-threaded. Preview/analysis replace pending peers;
-    /// mutations (KeyMap R/W) are FIFO and never superseded.
-    pub fn is_heavy_rpc(cmd: &str) -> bool {
-        matches!(
-            cmd,
-            "preview_workspace"
-                | "preview_pipeline"
-                | "describe_workspace"
-                | "join_diagnostics"
-                | "join_key_near_miss"
-                | "explain_join_key"
-                | "explain_join_rows"
-                | "blame_unmatched_key"
-                | "join_key_fuzzy_suggest"
-                | "matching_verify_join_tuples"
-                | "matching_lookup_join_candidates"
-                | "matching_acquire_join"
-                | "matching_dataset_estimate"
-                | "matching_dataset_evaluate"
-                | "matching_dataset_page"
-                | "matching_dataset_candidates"
-                | "matching_dataset_drop"
-                | "matching_dataset_decide"
-                | "matching_dataset_confirm_clear"
-                | "matching_dataset_review_stats"
-                | "matching_dataset_approved_page"
-                | "matching_dataset_compare"
-                | "matching_progress_save"
-                | "matching_progress_restore"
-                | "matching_progress_list"
-                | "matching_dataset_publish_source"
-                | "matching_dataset_publication_history"
-                | "matching_verify_join_candidates"
-                | "prepare_join_inputs"
-                | "preview_prepared_join_side"
-                | "install_dbt_venv"
-                | "read_key_map"
-                | "write_key_map"
-        )
-    }
-
-    fn heavy_lane(cmd: &str) -> HeavyLane {
-        match cmd {
-            "preview_workspace" | "preview_pipeline" | "describe_workspace" => {
-                HeavyLane::Preview
-            }
-            "read_key_map" | "write_key_map" |
-            "matching_dataset_decide" | "matching_dataset_confirm_clear" |
-            "matching_dataset_drop" |
-            "matching_progress_save" | "matching_progress_restore" |
-            "matching_dataset_publish_source" => HeavyLane::Mutation,
-            _ => HeavyLane::Analysis,
-        }
-    }
-
-    /// True for RPCs that run DuckDB preview SQL and should preempt the previous one.
-    pub fn is_preemptible_preview(cmd: &str) -> bool {
-        Self::heavy_lane(cmd) == HeavyLane::Preview
     }
 
     /// After KeyMap/warehouse writes: drop stale preview + join-prepare caches.
@@ -1541,15 +1432,28 @@ impl HostState {
         }
     }
 
-    /// Enqueue a heavy job.
-    /// Preview/analysis: supersede only the same lane.
-    /// Mutation: append FIFO (never replace).
-    pub fn enqueue_heavy(&self, cmd: &str, args: Value) -> Result<Value, RpcError> {
-        // Fast path: preview cache hit without queue.
-        if let Some(hit) = self.preview_cache_lookup(cmd, &args) {
-            return Ok(hit);
+    /// Execute one heavy command to completion on the calling thread (blocking).
+    ///
+    /// No scheduling happens here: lane supersession / FIFO / one-at-a-time live in
+    /// [`crate::heavy_scheduler::HeavyScheduler`] (transport). Direct callers (tests,
+    /// in-process use) get plain synchronous execution; the `db` mutex still serializes.
+    pub fn execute_heavy(&self, cmd: &str, args: Value) -> Result<Value, RpcError> {
+        let result = self.dispatch_heavy_job(cmd, args);
+        if result.is_ok() {
+            self.invalidate_caches_after_mutation(cmd);
         }
-        let lane = Self::heavy_lane(cmd);
+        result
+    }
+
+}
+
+/// The heavy scheduler's view of `HostState` (queueing lives in `heavy_scheduler`).
+impl HeavyBackend for HostState {
+    fn cache_hit(&self, cmd: &str, args: &Value) -> Option<Value> {
+        self.preview_cache_lookup(cmd, args)
+    }
+
+    fn on_enqueue(&self, cmd: &str) {
         // Prepare: surface "queued" immediately so UI is not stuck on client "Starting…".
         if cmd == "prepare_join_inputs" {
             if let Ok(mut g) = self.join_prep_progress.lock() {
@@ -1565,37 +1469,23 @@ impl HostState {
             // Drop a running preview so prepare can take the conn sooner.
             self.interrupt_running_query();
         }
-        let (tx, rx) = mpsc::sync_channel(1);
-        let job = HeavyJob {
-            cmd: cmd.to_string(),
-            args,
-            reply: tx,
-        };
-        {
-            let mut slot = self.heavy_pending.lock().map_err(|e| RpcError::from(e.to_string()))?;
-            match lane {
-                HeavyLane::Preview => {
-                    if let Some(old) = slot.preview.take() {
-                        let _ = old.reply.send(Err(HostError::cancelled("Preview superseded.").into()));
-                    }
-                    slot.preview = Some(job);
-                }
-                HeavyLane::Analysis => {
-                    if let Some(old) = slot.analysis.take() {
-                        let _ = old.reply.send(Err(HostError::cancelled("Preview superseded.").into()));
-                    }
-                    slot.analysis = Some(job);
-                }
-                HeavyLane::Mutation => {
-                    slot.mutations.push_back(job);
-                }
-            }
-            self.heavy_cv.notify_one();
-        }
-        rx.recv().map_err(|_| "heavy worker disconnected".to_string())?
     }
 
-    fn preview_cache_lookup(&self, cmd: &str, args: &Value) -> Option<Value> {
+    fn execute(&self, cmd: &str, args: Value) -> Result<Value, RpcError> {
+        self.execute_heavy(cmd, args)
+    }
+
+    fn on_panic(&self, _cmd: &str) {
+        // A panic while holding `db` poisons it; keep serving the next job.
+        self.db.clear_poison();
+        if let Ok(mut g) = self.join_prep_progress.lock() {
+            *g = JoinPrepareProgress::default();
+        }
+    }
+}
+
+impl HostState {
+    pub(crate) fn preview_cache_lookup(&self, cmd: &str, args: &Value) -> Option<Value> {
         let a: PreviewArgs = serde_json::from_value(args.clone()).ok()?;
         let key = match cmd {
             "preview_pipeline" => {
@@ -1647,41 +1537,6 @@ impl HostState {
             _ => return None,
         };
         self.preview_cache.lock().ok()?.get(key)
-    }
-
-    fn heavy_worker_loop(self: &Arc<Self>) {
-        loop {
-            let job = {
-                let mut g = match self.heavy_pending.lock() {
-                    Ok(g) => g,
-                    Err(e) => e.into_inner(),
-                };
-                loop {
-                    if let Some(job) = g.take_next() {
-                        break job;
-                    }
-                    g = match self.heavy_cv.wait(g) {
-                        Ok(g) => g,
-                        Err(e) => e.into_inner(),
-                    };
-                }
-            };
-            let fp = fingerprint_json(&[
-                &Value::String(job.cmd.clone()),
-                &job.args,
-            ]);
-            if let Ok(mut running) = self.heavy_running_fp.lock() {
-                *running = Some(fp);
-            }
-            let result = self.dispatch_heavy_job(&job.cmd, job.args.clone());
-            if result.is_ok() {
-                self.invalidate_caches_after_mutation(&job.cmd);
-            }
-            if let Ok(mut running) = self.heavy_running_fp.lock() {
-                *running = None;
-            }
-            let _ = job.reply.send(result);
-        }
     }
 
     fn dispatch_heavy_job(&self, cmd: &str, args: Value) -> Result<Value, RpcError> {
@@ -1815,30 +1670,33 @@ impl HostState {
     }
 
     pub fn dispatch(&self, cmd: &str, args: Value) -> Result<Value, RpcError> {
-        if Self::is_heavy_rpc(cmd) {
-            return self.enqueue_heavy(cmd, args);
+        if command_catalog::is_heavy_rpc(cmd) {
+            return self.execute_heavy(cmd, args);
         }
         match cmd {
             // Pure authoring projection; no DuckDB lock or mutation authority.
             "graph_project" => {
-                #[derive(serde::Deserialize)]
-                #[serde(rename_all = "camelCase")]
-                struct Args {
-                    workspace: dwh_pipeline::Workspace,
-                    #[serde(default = "default_query_maps")]
-                    include_query_maps: bool,
-                    #[serde(default)]
-                    reverse_roots: Vec<String>,
-                    #[serde(default)]
-                    upstream_roots: Vec<String>,
-                }
-                fn default_query_maps() -> bool { true }
-                let a: Args = serde_json::from_value(args)
+                let a: crate::dto::GraphProjectArgs = serde_json::from_value(args)
                     .map_err(|e| RpcError::from(e.to_string()))?;
-                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph_with_roots(
+                serde_json::to_value(dwh_pipeline::graph_authoring::project_graph_with_basis(
                     &a.workspace, a.include_query_maps, &a.reverse_roots, &a.upstream_roots,
+                    &a.basis_roots,
                 )).map_err(|e| RpcError::from(e.to_string()))
             }
+            // Lock-free API compatibility handshake (ADR-0029).
+            "host_api_info" => serde_json::to_value(crate::dto::HostApiInfo {
+                rpc_protocol_version: crate::dto::HOST_RPC_PROTOCOL_VERSION,
+                api_fingerprint: command_catalog::api_fingerprint(),
+                project_format_version: dwh_pipeline::PROJECT_FORMAT_VERSION,
+                commands: command_catalog::COMMANDS.iter().map(|c| c.name.to_string()).collect(),
+            }).map_err(|e| RpcError::from(e.to_string())),
+            // Pure domain mutation (ADR-0056 Phase C); no DuckDB lock.
+            "query_edit" => crate::commands::query_edit::handle(args),
+            // Mapping domain authority (ADR-0056 Phase D): pure document computation; no DuckDB lock.
+            "mapping_tuple_plan" => crate::commands::mapping::handle_tuple_plan(args),
+            "mapping_apply_plan" => crate::commands::mapping::handle_apply_plan(args),
+            "mapping_create_plan" => crate::commands::mapping::handle_create_plan(args),
+            "mapping_check_gate" => crate::commands::mapping::handle_check_gate(args),
             // Must not take `db` lock — prepare holds it while TEMP builds.
             "join_prepare_progress" => {
                 let out = self
@@ -2929,5 +2787,33 @@ impl HostState {
             }
             other => Err(format!("unknown command '{other}'").into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod transport_class_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// `command_catalog::is_db_free` must be true: with the `db` mutex held by another
+    /// thread, none of those commands may wait on it (they run on the blocking pool
+    /// without queueing behind DuckDB work). Empty args fail fast in arg parsing.
+    #[test]
+    fn db_free_commands_do_not_wait_on_db() {
+        let host = HostState::new().unwrap();
+        let guard = host.db.lock().unwrap();
+        for c in command_catalog::COMMANDS.iter().filter(|c| command_catalog::is_db_free(c.name)) {
+            let (tx, rx) = mpsc::channel();
+            let h = Arc::clone(&host);
+            let name = c.name;
+            std::thread::spawn(move || {
+                let _ = h.dispatch(name, serde_json::json!({}));
+                let _ = tx.send(());
+            });
+            rx.recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("{name} waited on the db lock"));
+        }
+        drop(guard);
     }
 }

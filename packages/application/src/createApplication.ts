@@ -1,7 +1,7 @@
 /** Deliberate Application SDK entry (ADR-0055). Explicit host; no React / global platform. */
 import type { HostClient } from "./ports/hostClient";
 import { createHostOperations, type HostOperations } from "./rpc/hostOperations";
-import { createQueryEditingService } from "./queries/service";
+import { createQueryEditingService, type QueryEditingService } from "./queries/service";
 import type { Project } from "./models/pipeline";
 
 export type ApplicationOptions = {
@@ -10,9 +10,9 @@ export type ApplicationOptions = {
 
 export type Application = {
   readonly host: HostOperations;
-  /** Bind Query Editing to an explicit project snapshot. */
+  /** Bind Query Editing (Rust `query_edit`) to this Host and an explicit project snapshot. */
   queries: {
-    edit(project: Project): ReturnType<typeof createQueryEditingService>;
+    edit(project: Project): QueryEditingService;
   };
 };
 
@@ -22,7 +22,7 @@ export function createApplication(options: ApplicationOptions): Application {
     host,
     queries: {
       edit(project) {
-        return createQueryEditingService(project);
+        return createQueryEditingService(options.host, project);
       },
     },
   };

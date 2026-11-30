@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { HostProcess } from "@dwhforge/node-adapter";
 import {
   emptyProject, newQueryId, newConnectionId, syncSourcesFromQueries,
-  createApplication, createQueryEditingService,
+  createApplication, checkHostApiCompat, type QueryEditResult,
   type Application, type Project, type QueryDef, type TransformationStep, type JoinType,
 } from "@dwhforge/application";
 
@@ -124,7 +124,8 @@ function publicProject(p: Project): Result {
     queries: p.workspace.queries.map(q => ({id: q.id, name: q.name,
       steps: q.steps.map((s, index) => ({index, type: s.type}))}))};
 }
-function ensureEdit(result: ReturnType<ReturnType<typeof createQueryEditingService>["appendStep"]>): Project {
+async function ensureEdit(pending: Promise<QueryEditResult>): Promise<Project> {
+  const result = await pending;
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.project;
 }
@@ -132,6 +133,8 @@ async function withApp<T>(fn: (app: Application, host: HostProcess) => Promise<T
   const host = new HostProcess();
   try {
     await host.start();
+    // Refuse a Host built from a different command catalog than these generated contracts.
+    await checkHostApiCompat(host);
     return await fn(createApplication({ host }), host);
   } finally {
     host.close();
@@ -260,27 +263,27 @@ async function run(command: string, o: Dict): Promise<Result> {
     return {...p, sources: syncSourcesFromQueries(p.sources, queries),
       workspace: {...p.workspace, queries, focus_query_id: p.workspace.focus_query_id || id}};
   });
-  if (command === "query derive") return mutate(path, async (_host, p) => ensureEdit(createQueryEditingService(p).deriveQuery({queryId: required(o, "query")})));
+  if (command === "query derive") return mutate(path, (host, p) => ensureEdit(createApplication({ host }).queries.edit(p).deriveQuery({queryId: required(o, "query")})));
   if (command === "query step") {
     const step = parseStep(asJson(o, "step"));
-    return mutate(path, async (_host, p) =>
-      ensureEdit(createQueryEditingService(p).appendStep({queryId: required(o, "query"), step})));
+    return mutate(path, (host, p) =>
+      ensureEdit(createApplication({ host }).queries.edit(p).appendStep({queryId: required(o, "query"), step})));
   }
   if (command === "query group-by") {
     const dimensions = asJson(o, "dimensions");
     const aggregates = asJson(o, "aggregates");
     const step = parseStep({type: "GroupBy", payload: {dimensions, aggregates}});
-    return mutate(path, async (_host, p) =>
-      ensureEdit(createQueryEditingService(p).appendStep({queryId: required(o, "query"), step})));
+    return mutate(path, (host, p) =>
+      ensureEdit(createApplication({ host }).queries.edit(p).appendStep({queryId: required(o, "query"), step})));
   }
-  if (command === "query join") return mutate(path, async (_host, p) => {
+  if (command === "query join") return mutate(path, async (host, p) => {
     const pairs = asJson(o, "on");
     if (!Array.isArray(pairs) || pairs.length < 1 || pairs.length > 5 ||
       !pairs.every(x => object(x) && typeof x.left === "string" && x.left.trim() && typeof x.right === "string" && x.right.trim()))
       throw new Error("--on must be JSON array of 1–5 {left,right} pairs");
     const joinType = optional(o, "join-type", "left");
     if (!["inner", "left", "right", "full"].includes(joinType)) throw new Error("Invalid --join-type");
-    return ensureEdit(createQueryEditingService(p).applyJoin({queryId: required(o, "query"), right: required(o, "right"),
+    return ensureEdit(createApplication({ host }).queries.edit(p).applyJoin({queryId: required(o, "query"), right: required(o, "right"),
       pairs: pairs as {left: string; right: string}[], joinType: joinType as JoinType}));
   });
   if (command === "query focus") return mutate(path, async (_host, p) => ({...p, workspace: scope(p, required(o, "query"))}));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { emptyProject, type PreviewResult, type Workspace } from "../models/pipeline";
+import { evidenceFor } from "./graphEvidence.testkit";
 import { QueryPreviewController, type PreviewClock, type QueryPreviewInput, type QueryPreviewPorts } from "./queryPreviewController";
 
 function deferred<T>() {
@@ -28,6 +29,8 @@ function harness(heavy = false) {
   };
   const owner = new QueryPreviewController({
     current: () => current,
+    graphEvidence: async (ws, req) => evidenceFor(ws, req),
+    peekGraphEvidence: (ws, req) => evidenceFor(ws, req),
     preview: (...args) => { const reply = deferred<PreviewResult>(); calls.push({ args, reply }); return reply.promise; },
     cancel: async () => { cancels++; },
     clientError: (error) => errors.push(error),

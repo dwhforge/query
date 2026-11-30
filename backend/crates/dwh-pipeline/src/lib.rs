@@ -12,13 +12,16 @@ pub mod graph;
 pub mod graph_authoring;
 pub mod key_map_sync;
 pub mod keymap_query;
+pub mod mapping_apply;
 pub mod mapping_check;
+pub mod mapping_create;
 pub mod model;
 pub mod parquet_scan;
 pub mod pg_import;
 pub mod postgres_attach;
 pub mod producers;
 pub mod project;
+pub mod query_edit;
 pub mod references;
 pub mod schema;
 pub mod secrets;
@@ -87,6 +90,12 @@ pub use model::{
     NormalizeOp, ObjectKind, ObjectTarget, QueryDef, TransformationStep, Workspace,
 };
 pub use project::{ConnectionBinding, ProjectReference};
+pub use query_edit::{
+    is_query_root, query_edit, query_revision, PrepareRemoveQueryOk, PrepareRemoveQueryResult,
+    QueryEdgeKind, QueryEditArgs, QueryEditError, QueryEditErrorCode, QueryEditFailure, QueryEditOp,
+    QueryEditResponse, QueryEditResult, QueryEditSuccess, QueryRemovalConsequence, QuerySelection,
+    RemovalAction, RemovalOperation, JoinKeyPair, QUALITY_JOIN,
+};
 pub use references::{
     copy_referenced_object, ensure_project_uid, fork_project_identity, make_project_reference,
     project_revision, reference_consumers, reference_statuses, refresh_reference, relink_reference,
@@ -99,9 +108,28 @@ pub use producers::{
     preview_dbt_model_sql_with_seeds_and_sources, DbtProducer, DbtTarget, OutputProducer,
     PreviewDbtModel,
 };
+pub use mapping_apply::{
+    apply_plan_onto_project, delete_key_map_from_project, find_apply_key_map_id_for_join, join_map_bindings,
+    key_map_revision_fingerprint, map_for_project_ast, resolve_apply_plan, resolve_join_step,
+    revision_hash, upsert_key_map_into_project, upsert_key_map_list, ApplyCommitResult, ApplyPlan,
+    ApplySide, ApplyUserChoice, JoinBindingProbe, JoinMapBinding, JoinRewrite, KeyMapJoinCtx, ProbeSide,
+};
+pub use mapping_create::{
+    allocate_map_relation_columns, apply_mapping_create_onto_project, assert_live_schema_matches_plan,
+    build_fields_patch, build_mapping_create_plan, direct_query_consumers, draft_target_columns,
+    make_schema_evidence, planned_output_columns, probe_last_fields_restore, restores_for_pair,
+    validate_mapping_create_plan, workspace_query_defs_fingerprint, MappingCreateApplyResult,
+    MappingCreateDraft, MappingCreatePlan, QueryConsumer, QueryFieldsPatch, SchemaEvidence,
+};
 pub use mapping_check::{
-    CheckAggregateCell, CheckComparability, CheckDeltaAttribution, CheckInputRevision, CheckRun,
-    MappingAllowDecision, MappingCheck, MappingCheckProjection,
+    apply_frozen_remap_to_map, assert_remap_confirmable, attribute_delta, build_check_run,
+    check_definition_revision, collect_input_revisions, commit_confirm_remap, create_mapping_check,
+    input_revision_for_query, key_map_binding_fingerprint, key_map_revision, new_check_id,
+    record_check_run, run_comparability, upsert_allow_decision, CheckAggregateCell,
+    CheckComparability, CheckDeltaAttribution, CheckInputRevision, CheckRun, CheckRunDraft,
+    ConfirmRemapCommit, ConfirmRemapCommitResult, FrozenRemapChange, FrozenRemapPreview,
+    MappingAllowDecision, MappingCheck, MappingCheckProjection, NewCheckInput, NewCheckResult,
+    RecordedCheckRun, MAX_CHECK_RUNS,
 };
 pub use pg_import::{
     adopt_fresh_write_metadata, commit_pg_import, diagnosis_notes, import_fingerprint,

@@ -83,7 +83,7 @@ fn manual_lookup_beyond_shortlist_replays_actual_admissible_page_at_commit() {
     // Snapshot echo removed — forged cache identity is refused.
     lookup["lookup"]["runId"] = json!("advanced:forged");
     assert!(host.dispatch("matching_lookup_join_candidates", lookup).is_err());
-    assert!(HostState::is_heavy_rpc("matching_lookup_join_candidates"));
+    assert!(dwh_host::command_catalog::is_heavy_rpc("matching_lookup_join_candidates"));
 }
 
 fn verify_args(mut args: Value, snapshot: &Value) -> Value {
@@ -161,8 +161,8 @@ fn real_fields_identity_outputs_occurrences_and_contextual_verification() {
         json!(["canonical"])
     );
     assert_eq!(a, before, "read-only; no Mapping or graph publication");
-    assert!(HostState::is_heavy_rpc("matching_acquire_join"));
-    assert!(HostState::is_heavy_rpc("matching_verify_join_candidates"));
+    assert!(dwh_host::command_catalog::is_heavy_rpc("matching_acquire_join"));
+    assert!(dwh_host::command_catalog::is_heavy_rpc("matching_verify_join_candidates"));
 }
 
 #[test]

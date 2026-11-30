@@ -2,5 +2,9 @@
 
 /**
  * Typed failure returned by host commands (JSON over IPC).
+ *
+ * Stale-revision / optimistic-concurrency failures are `Conflict` (documented choice:
+ * there is no separate `StaleRevision` kind). Domain-level stale results of `query_edit`
+ * are typed `QueryEditErrorCode::StaleQuery` results, not transport errors.
  */
-export type HostError = { "kind": "validation", message: string, } | { "kind": "conflict", message: string, } | { "kind": "unsupported", message: string, } | { "kind": "cancelled", message: string, } | { "kind": "internal", message: string, correlation_id: string, };
+export type HostError = { "kind": "validation", message: string, } | { "kind": "conflict", message: string, } | { "kind": "not_found", message: string, } | { "kind": "permission_denied", message: string, } | { "kind": "unsupported", message: string, } | { "kind": "cancelled", message: string, } | { "kind": "internal", message: string, correlation_id: string, };

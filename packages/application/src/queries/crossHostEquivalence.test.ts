@@ -1,142 +1,58 @@
 /**
- * Cross-host semantic equivalence for shared Application operations (ADR-0055).
- * Desktop and CLI both bind createQueryEditingService(project) — same inputs must
- * yield the same project mutations and error codes.
+ * Cross-host equivalence (ADR-0055 / ADR-0056): Desktop and CLI bind the same Application
+ * `createQueryEditingService(host, project)`; Query Editing semantics live in Rust, so
+ * equivalence means identical `query_edit` requests for identical intents and identical
+ * pass-through of Host outcomes (including typed error codes).
  */
+import assert from "node:assert/strict";
+import type { QueryEditResponse } from "@dwhforge/contracts";
+import { createApplication } from "../createApplication";
 import { emptyProject, type Project, type TransformationStep } from "../models/pipeline";
-import {
-  appendStep,
-  applyJoin,
-  createQueryEditingService,
-  deriveQuery,
-  removeQuery,
-  type QueryEditResult,
-} from "./index";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-function equal(actual: unknown, expected: unknown, message: string) {
-  assert(
-    JSON.stringify(actual) === JSON.stringify(expected),
-    `${message}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`,
-  );
-}
+import { FakeQueryEditHost } from "./queryEditFakeHost";
+import { createQueryEditingService } from "./index";
 
 const root = (): TransformationStep => ({ type: "LoadCsv", payload: { path: "/data/a.csv" } });
-function fixture(): Project {
-  return {
-    ...emptyProject("equiv"),
-    id: "p",
-    project_uid: "uid",
-    sources: [],
-    workspace: {
-      focus_query_id: "left",
-      key_maps: [],
-      queries: [
-        { id: "left", name: "Left", steps: [root()] },
-        { id: "right", name: "Right", steps: [root()] },
-      ],
-    },
-    canvas: { positions: { left: { x: 0, y: 0 }, right: { x: 1, y: 1 } } },
-  };
+const base: Project = {
+  ...emptyProject("equiv"), id: "p", project_uid: "uid", sources: [],
+  workspace: { focus_query_id: "left", key_maps: [], queries: [
+    { id: "left", name: "Left", steps: [root()] },
+    { id: "right", name: "Right", steps: [root()] },
+  ] },
+  canvas: { positions: { left: { x: 0, y: 0 }, right: { x: 1, y: 1 } } },
+};
+
+const scripted = (args: { project: Project; op: { op: string } }): QueryEditResponse =>
+  args.op.op === "deriveQuery" && (args as { op: { queryId?: string } }).op.queryId === "nope"
+    ? { kind: "edit", ok: false, project: args.project, error: { code: "query_not_found", message: "Source Query no longer exists." } }
+    : { kind: "edit", ok: true, project: args.project, changed: false };
+
+function intents(service: ReturnType<typeof createQueryEditingService>) {
+  return [
+    () => service.deriveQuery({ queryId: "left" }),
+    () => service.applyJoin({ queryId: "left", right: "right", pairs: [{ left: "id", right: "id" }], joinType: "left" }),
+    () => service.appendStep({ queryId: "left", step: { type: "Limit", payload: { n: 10 } } }),
+    () => service.removeQuery({ queryId: "right" }),
+    () => service.deriveQuery({ queryId: "nope" }),
+  ];
 }
 
-function ok(result: QueryEditResult): Project {
-  assert(result.ok, `unexpected error ${!result.ok && result.error.message}`);
-  return result.project;
+const desktopHost = new FakeQueryEditHost(scripted as never);
+const cliHost = new FakeQueryEditHost(scripted as never);
+// Desktop binds via the Application facade; CLI via the standalone factory.
+const desktop = intents(createApplication({ host: desktopHost }).queries.edit(base));
+const cli = intents(createQueryEditingService(cliHost, base));
+const desktopResults = [];
+const cliResults = [];
+for (let i = 0; i < desktop.length; i++) {
+  desktopResults.push(await desktop[i]!());
+  cliResults.push(await cli[i]!());
 }
 
-/** Simulate two hosts independently importing the same Application API. */
-function hostOps(project: Project) {
-  const service = createQueryEditingService(project);
-  return {
-    derive: () => service.deriveQuery({ queryId: "left" }),
-    join: () =>
-      service.applyJoin({
-        queryId: "left",
-        right: "right",
-        pairs: [{ left: "id", right: "id" }],
-        joinType: "left",
-      }),
-    step: () =>
-      service.appendStep({ queryId: "left", step: { type: "Limit", payload: { n: 10 } } }),
-    remove: () => service.removeQuery({ queryId: "right" }),
-    freeStep: () =>
-      appendStep(project, { queryId: "left", step: { type: "Limit", payload: { n: 10 } } }),
-  };
-}
+assert.deepEqual(desktopHost.edits, cliHost.edits, "identical query_edit requests from both hosts");
+assert.equal(desktopHost.edits.length, 5);
+assert.ok(desktopHost.edits.every(e => e.project === base), "snapshot-bound");
+assert.deepEqual(desktopResults.map(r => r.ok), cliResults.map(r => r.ok));
+const bad = desktopResults[4]!;
+assert.ok(!bad.ok && bad.error.code === "query_not_found" && !cliResults[4]!.ok, "typed error code passes through");
 
-const base = fixture();
-const desktop = hostOps(base);
-const cli = hostOps(base);
-
-{
-  const a = ok(desktop.derive());
-  const b = ok(cli.derive());
-  equal(
-    a.workspace.queries.map((q) => q.name).sort(),
-    b.workspace.queries.map((q) => q.name).sort(),
-    "derive query names",
-  );
-}
-
-{
-  const a = ok(desktop.join());
-  const b = ok(cli.join());
-  const stepA = a.workspace.queries.find((q) => q.id === "left")!.steps.at(-1);
-  const stepB = b.workspace.queries.find((q) => q.id === "left")!.steps.at(-1);
-  equal(stepA, stepB, "join step shape");
-}
-
-{
-  const a = ok(desktop.step());
-  const b = ok(desktop.freeStep());
-  equal(
-    a.workspace.queries.find((q) => q.id === "left")!.steps,
-    b.workspace.queries.find((q) => q.id === "left")!.steps,
-    "service appendStep vs free function",
-  );
-}
-
-{
-  const a = desktop.remove();
-  const b = cli.remove();
-  assert(a.ok && b.ok, "remove right");
-  equal(
-    a.project.workspace.queries.map((q) => q.id),
-    b.project.workspace.queries.map((q) => q.id),
-    "remove query ids",
-  );
-}
-
-{
-  const missing = deriveQuery(base, { queryId: "nope" });
-  assert(!missing.ok, "missing query refused");
-  const viaService = createQueryEditingService(base).deriveQuery({ queryId: "nope" });
-  assert(!viaService.ok, "service missing query refused");
-  equal(missing.error.code, viaService.error.code, "error code equivalence");
-}
-
-{
-  // Standalone applyJoin matches service applyJoin.
-  const free = applyJoin(base, {
-    queryId: "left",
-    right: "right",
-    pairs: [{ left: "id", right: "id" }],
-  });
-  const bound = createQueryEditingService(base).applyJoin({
-    queryId: "left",
-    right: "right",
-    pairs: [{ left: "id", right: "id" }],
-  });
-  assert(free.ok && bound.ok, "join ok");
-  equal(
-    free.project.workspace.queries.find((q) => q.id === "left")!.steps.at(-1),
-    bound.project.workspace.queries.find((q) => q.id === "left")!.steps.at(-1),
-    "free vs bound join",
-  );
-}
-
-void removeQuery;
 console.log("ok crossHostEquivalence.test.ts");

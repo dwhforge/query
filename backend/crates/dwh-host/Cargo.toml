@@ -22,3 +22,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ureq = { version = "2.12", features = ["json"] }
 ts-rs = { version = "10.1", features = ["serde-compat"] }
+# Transport / scheduling only (plan docs/plans/host-concurrency-model-tokio.md).
+# Never add tokio to dwh-pipeline / dwh-engine.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "io-util", "macros", "signal", "time"] }

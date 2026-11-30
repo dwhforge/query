@@ -4,6 +4,7 @@ import { JoinKeyEditor } from "../JoinKeyEditor";
 import { emptyJoinKeyPair, pairsFromOn, pairsToOn, joinPairsComplete, type JoinKeyPair } from "../../lib/joinKeys";
 import { parseTargetKey } from "../../lib/projectRefs";
 import { findJoinHostsForMap } from "../../app/mappingChecks";
+import { useJoinMapBindings } from "../../lib/useJoinMapBindings";
 import { targetKey, externalTarget, type JoinType, type ColumnMetadata, type ObjectTarget } from "../../types/pipeline";
 
 import type { JoinDraftReader, StepEditorProps } from "./QueryStepEditor";
@@ -11,6 +12,7 @@ import type { JoinDraftReader, StepEditorProps } from "./QueryStepEditor";
 export function JoinStepEditor(props: Pick<StepEditorProps, "step" | "index" | "commit" | "project" | "projectPath" | "queryId" | "refCatalogs" | "openCheck" | "loadJoinColumns" | "joinDraftReader" | "diagnostics" | "schemaEnabled">) {
   const { project, queryId: activeQueryId, index: selectedStepIndex, step: selectedStep, refCatalogs, commit: replaceStepAt, openCheck: openMappingCheckSetup } = props;
   const queries = project.workspace.queries;
+  const joinMapBindings = useJoinMapBindings(project);
   const otherQueries = queries.filter(q => q.id !== activeQueryId);
   function objectTargetFromPicker(value: string): ObjectTarget { return parseTargetKey(value) ?? value; }
   const [joinRightId, setJoinRightId] = useState(selectedStep.type === "Join" ? targetKey(selectedStep.payload.right_query_id) : "");
@@ -154,7 +156,7 @@ export function JoinStepEditor(props: Pick<StepEditorProps, "step" | "index" | "
             const hosts = (
               project.workspace.key_maps ?? []
             ).flatMap((m) =>
-              findJoinHostsForMap(queries, m.id)
+              findJoinHostsForMap(queries, joinMapBindings, m.id)
                 .filter(
                   (h) =>
                     h.host.id === activeQueryId &&

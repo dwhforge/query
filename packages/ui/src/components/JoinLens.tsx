@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { JoinMapBinding } from "@dwhforge/contracts";
 import type {
   ColumnMetadata,
   ConnectionDef,
@@ -482,6 +483,8 @@ export type JoinLensProps = {
   noMatchAccessory?: ReactNode;
   enabled: boolean;
   workspace: Workspace;
+  /** Host Join↔Mapping binding index (Rust `joinBindings`, ADR-0056). */
+  joinMapBindings: readonly JoinMapBinding[];
   hostQueryId: string;
   joinStepIndex: number;
   rightQueryId: string;
@@ -564,6 +567,7 @@ export type JoinLensProps = {
 function JoinLensImpl({
   enabled,
   workspace,
+  joinMapBindings,
   hostQueryId,
   joinStepIndex,
   rightQueryId,
@@ -1153,8 +1157,8 @@ function JoinLensImpl({
 
   /** Only the ApplyKeyMap wired to this Join — a project KeyMap alone is not assigned. */
   const mappedKeys = useMemo(
-    () => wiredMapKeyLabels(workspace, joinMapCtx),
-    [workspace, joinMapCtx],
+    () => wiredMapKeyLabels(workspace, joinMapCtx, joinMapBindings),
+    [workspace, joinMapCtx, joinMapBindings],
   );
 
   const probeLeftCols = useMemo(

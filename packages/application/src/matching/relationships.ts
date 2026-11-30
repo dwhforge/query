@@ -1,7 +1,7 @@
 /** Read-only projections. None of these values can authorize a decision or write. */
 import type { Workspace } from "../models/pipeline";
 import { fromPartsEff, outputValuesEff } from "../mappings/keyMap";
-import { resolveTupleMapping } from "../mappings/keyMap/tupleMapping";
+import type { TupleMappingResolution } from "@dwhforge/contracts";
 import { mapKeyToken, type MatchingTabSession, type MatchingTuple } from "./types";
 
 export type MappingProjection = {
@@ -11,14 +11,23 @@ export type MappingProjection = {
   rows: { fromParts: MatchingTuple; outputValues: MatchingTuple }[];
 };
 
-export function projectMatchingBaseline(workspace: Workspace, session: MatchingTabSession): MappingProjection {
+/** Host-resolved Join→Mapping binding (`mapping_tuple_plan` resolve, ADR-0056); `null` while pending. */
+export type MatchingBindingResolution = TupleMappingResolution | { error: string } | null;
+
+/**
+ * Presentation projection over a project Mapping. Join→Mapping resolution is Rust-owned;
+ * the caller supplies the Host result (kept in UI state keyed by the tab's joinBinding).
+ */
+export function projectMatchingBaseline(
+  workspace: Workspace,
+  session: MatchingTabSession,
+  resolution: MatchingBindingResolution = null,
+): MappingProjection {
   let map = workspace.key_maps?.find(m => m.id === session.targetMapId);
   if (session.joinBinding) {
-    const b = session.joinBinding;
-    const resolved = resolveTupleMapping(workspace, { hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex,
-      rightQueryId: b.rightQueryId, leftOn: [...b.leftOn], rightOn: [...b.rightOn] });
-    if ("error" in resolved) return { coverage: resolved.error, complete: false, rows: [] };
-    map = resolved.map;
+    if (!resolution) return { coverage: "Resolving Mapping binding…", complete: false, rows: [] };
+    if ("error" in resolution) return { coverage: resolution.error, complete: false, rows: [] };
+    map = resolution.map;
   }
   if (!map) return session.joinBinding
     ? { coverage: "No compatible Mapping selected; Write would create one.", complete: true, rows: [] }

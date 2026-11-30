@@ -19,6 +19,8 @@ mod key_map_write;
 mod key_map_pg_integ;
 mod key_match;
 mod matching;
+mod mapping_tuple_plan;
+mod mapping_check_remap;
 #[cfg(test)]
 mod key_match_bench;
 mod load_seeds;
@@ -92,6 +94,15 @@ pub use matching::{
     LOCAL_TARGET_UNIVERSE_ROWS, MASS_RUN_UNIQUE_KEYS, MATCHING_AMBIGUITY_GAP,
     MATCHING_HIGH_CONFIDENCE_SCORE, MAX_LLM_CALLS_PER_RUN, PARALLEL_LLM_REQUESTS,
     RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
+};
+pub use mapping_check_remap::{
+    confirm_frozen_check_remap, dirty_delta_from_frozen_remap, unrelated_draft_blocks_confirm,
+    ConfirmRemapPlan, OpenTabDraft,
+};
+pub use mapping_tuple_plan::{
+    confirm_tuple_mapping, plan_batch_tuple_mapping, plan_tuple_mapping, resolve_tuple_mapping,
+    tuple_identity, tuple_mapping_block, TupleMappingPlan, TupleMappingResolution,
+    TupleMappingSelection,
 };
 pub use key_map_delta::{
     validate_mapping_delta, KeyMapDirtyBaseline, KeyMapDirtyDelta, ValidatedMappingDelta,

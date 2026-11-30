@@ -4,6 +4,7 @@ import {
   captureJoinTarget, createQueryNavigation, isCurrentQueryContext, joinTargetUnavailable,
   resolveQueryDestination, transitionQueryContext, type QueryContextInput, type QueryDestination,
 } from "./queryNavigation";
+import { evidenceFor } from "@dwhforge/application/queries/graphEvidence.testkit";
 
 const load: QueryDef = { id: "left", name: "Left", steps: [{ type: "LoadCsv", payload: { path: "left.csv" } }] };
 const right: QueryDef = { ...load, id: "right", name: "Right" };
@@ -15,21 +16,23 @@ const host: QueryDef = { id: "host", name: "Host", steps: [
 const base: Project = { ...emptyProject("navigation"), workspace: { queries: [load, right, host], focus_query_id: "left",
   key_maps: [{ id: "map", name: "Map", entries: [] }] } };
 let project = base;
-const target = captureJoinTarget(project, "host", 1)!;
+const g = (p: Project) => evidenceFor(p.workspace);
+const target = captureJoinTarget(project, "host", 1, g(project))!;
 assert.ok(target);
-assert.equal(joinTargetUnavailable(project, target), null);
-assert.equal(captureJoinTarget(project, "host", 0), null);
-assert.equal(captureJoinTarget(project, "missing", 1), null);
-assert.ok(joinTargetUnavailable(project, null));
+assert.equal(joinTargetUnavailable(project, target, g(project)), null);
+assert.equal(captureJoinTarget(project, "host", 0, g(project)), null);
+assert.equal(captureJoinTarget(project, "missing", 1, g(project)), null);
+assert.ok(joinTargetUnavailable(project, null, g(project)));
 
 let selected: QueryDestination | undefined;
 let mapping = "";
 let matching = "";
 const commands = createQueryNavigation({ project: () => project, select: (next) => { selected = next; },
-  openMapping: (id) => { mapping = id; }, openMatching: (id) => { matching = id; } });
+  openMapping: (id) => { mapping = id; }, openMatching: (id) => { matching = id; },
+  graph: async (workspace) => evidenceFor(workspace) });
 assert.equal(commands.openQuery("left"), true);
 assert.equal(selected?.query.id, "left");
-assert.equal(commands.inspectJoin(target, { focusLens: true }), true);
+assert.equal(await commands.inspectJoin(target, { focusLens: true }), true);
 assert.equal(selected?.query.id, "host", "return never uses whichever query is now selected");
 assert.equal(selected?.step, host.steps[1], "hydrate exactly the original JOIN draft");
 assert.equal(selected?.view, "data");
@@ -65,23 +68,32 @@ const mutations = [
 for (const changed of mutations) {
   project = changed;
   const before: QueryDestination | undefined = selected;
-  assert.ok(joinTargetUnavailable(project, target));
-  assert.equal(commands.inspectJoin(target), false);
+  assert.ok(joinTargetUnavailable(project, target, g(project)));
+  assert.equal(await commands.inspectJoin(target), false);
   assert.equal(selected, before, "refusal has no selection effect");
 }
 project = { ...base, workspace: { ...base.workspace, key_maps: [{ id: "map", name: "Map", entries: [{ from: "a", to: "b" }] }] } };
-assert.equal(joinTargetUnavailable(project, target), null, "map Save must not disable result inspection");
+assert.equal(joinTargetUnavailable(project, target, g(project)), null, "map Save must not disable result inspection");
 project = { ...base, workspace: { ...base.workspace, queries: [load, right,
   { ...host, steps: [...host.steps.slice(0, 2), { type: "Limit", payload: { n: 10 } }] }] } };
-assert.equal(joinTargetUnavailable(project, target), null, "downstream changes do not change original Join inputs");
+assert.equal(joinTargetUnavailable(project, target, g(project)), null, "downstream changes do not change original Join inputs");
 const transitive = { ...base, workspace: { ...base.workspace, queries: [load,
   { ...right, steps: [{ type: "FromQuery" as const, payload: { query_id: "left" } }] }, host] } };
-const transitiveTarget = captureJoinTarget(transitive, "host", 1)!;
+const transitiveTarget = captureJoinTarget(transitive, "host", 1, g(transitive))!;
 assert.ok(transitiveTarget);
-assert.ok(joinTargetUnavailable({ ...transitive, workspace: { ...transitive.workspace,
+const transitiveChanged = { ...transitive, workspace: { ...transitive.workspace,
   queries: transitive.workspace.queries.map((q) => q.id === "left" ?
     { ...q, steps: [{ type: "LoadCsv", payload: { path: "changed.csv" } }] } : q),
-} }, transitiveTarget), "transitive side changes invalidate the captured target");
+} } as Project;
+assert.ok(joinTargetUnavailable(transitiveChanged, transitiveTarget, g(transitiveChanged)),
+  "transitive side changes invalidate the captured target");
+
+// No fallback walk: missing or stale Rust evidence refuses explicitly.
+assert.throws(() => captureJoinTarget(project, "host", 1, null), /Graph evidence is missing/);
+const staleEvidence = g(base);
+assert.throws(() => captureJoinTarget(transitiveChanged, "host", 1, staleEvidence), /stale/);
+assert.match(joinTargetUnavailable(base, target, null) ?? "", /graph evidence is not current/);
+assert.match(joinTargetUnavailable(transitiveChanged, target, staleEvidence) ?? "", /graph evidence is not current/);
 
 const input: QueryContextInput = { projectUid: base.project_uid, queryId: "host", stepIndex: 1,
   view: "query:data", mode: "lens", workspace: base.workspace, connections: base.connections, sources: base.sources };

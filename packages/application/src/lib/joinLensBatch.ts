@@ -1,7 +1,7 @@
 import type { ConnectionDef, SourceDef, Workspace } from "../models/pipeline";
 import type { JoinTupleReport } from "../matching/hostTypes";
 import type { ProjectRefContext } from "../rpc/hostOperations";
-import { confirmTupleMapping, type LensTupleMapping } from "./joinLensConfirm";
+import { confirmTupleMapping } from "./joinLensConfirm";
 import { tupleIdentity, type TupleParts } from "./joinLensTuple";
 
 /** Local-only exact context token. Never include this token in a model prompt or telemetry.
@@ -61,23 +61,13 @@ export function chooseBatchTarget(proposal: TupleBatchProposal, rightIndex: numb
     ? proposal.alternatives : [...proposal.alternatives, { rightIndex, origins: ["manual"] }] };
 }
 
-export function collectTupleBatch(report: JoinTupleReport, proposals: TupleBatchProposal[]): LensTupleMapping[] | { error: string } {
-  const result: LensTupleMapping[] = [];
-  const seen = new Set<string>();
-  for (const p of proposals.filter(p => p.decision === "accepted")) {
-    const source = report.sources[p.sourceIndex]?.source.parts;
-    const target = p.selected == null ? undefined : report.right_universe[p.selected]?.parts;
-    if (!source || !target || tupleIdentity(source) !== p.id) return { error: "Missing or changed complete tuple selection." };
-    if (seen.has(p.id)) return { error: "Duplicate/conflicting source decisions must be resolved before applying." };
-    const mapping = confirmTupleMapping(report.left_on, report.right_on, source, target);
-    if ("error" in mapping) return mapping;
-    seen.add(p.id);
-    result.push(mapping);
-  }
-  return result;
-}
-
-/** Eligible target for an explicit bulk draft-accept action, never retrieval-time consent.
+/** ADR-0056 audit (matching-final-audit F-03): ADVISORY Basic suggestion-state projection
+ * only. It decides `proposed` vs `ambiguous` for display in `adaptBasicReport`; it never
+ * authorizes a write. Rust (`matching_basic_auto_eligible`, `matching_authorize_basic_save`)
+ * is the authority for automatic/bulk eligibility. Residual duplicate — remove when Basic
+ * retrieval returns Host-classified proposals.
+ *
+ * Eligible target for an explicit bulk draft-accept action, never retrieval-time consent.
  * Check the whole scored universe, not the capped visible fuzzy alternatives.
  * Eligibility is per source, not global assignment/confidence: left truncation can
  * omit other source records, but right truncation or unknown competitors blocks
@@ -114,20 +104,6 @@ export function tupleBatchHighConfidenceTarget(report: JoinTupleReport, proposal
     || "error" in confirmTupleMapping(report.left_on, report.right_on, group.source.parts,
       report.right_universe[best.right_index]!.parts)) return null;
   return best.right_index;
-}
-
-/** Pure draft-only operation. Parent must call this only from the user's explicit action. */
-export function acceptHighConfidenceTupleBatch(report: JoinTupleReport, proposals: TupleBatchProposal[]) {
-  let accepted = 0;
-  const ids = proposals.map(p => p.id);
-  const next = proposals.map(p => {
-    if (ids.indexOf(p.id) !== ids.lastIndexOf(p.id)) return p;
-    const selected = tupleBatchHighConfidenceTarget(report, p);
-    if (selected === null) return p;
-    accepted++;
-    return { ...p, selected, decision: "accepted" as const, userTouched: true };
-  });
-  return { proposals: next, accepted };
 }
 
 export type TupleBatchPrompt = {

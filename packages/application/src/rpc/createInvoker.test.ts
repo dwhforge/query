@@ -18,9 +18,8 @@ class FakeDecodedHost implements HostClient {
     ) => unknown | Promise<unknown>,
   ) {}
 
-  async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-    return (await this.handler(command, args)) as T;
-  }
+  invoke = (async (command: string, args?: Record<string, unknown>) =>
+    this.handler(command, args)) as unknown as HostClient["invoke"];
 }
 
 {
@@ -30,9 +29,9 @@ class FakeDecodedHost implements HostClient {
     throw new Error(`unexpected ${command}`);
   });
   const invoke = createInvoker(host);
-  const fail = await invoke<{ ok: boolean; log: string }>("parse_export", {});
+  const fail = (await invoke("parse_export", {})) as { ok: boolean; log: string };
   assert(fail.ok === false && fail.log === "dbt failed", "parse_export domain ok:false");
-  const ok = await invoke<{ ok: boolean; log: string }>("build_export", {});
+  const ok = (await invoke("build_export", {})) as { ok: boolean; log: string };
   assert(ok.ok === true && ok.log === "ok", "build_export domain ok:true");
 }
 
@@ -62,8 +61,8 @@ class FakeDecodedHost implements HostClient {
   const b = createInvoker(
     new FakeDecodedHost(() => ({ ok: true, log: "B" })),
   );
-  const ra = await a<{ ok: boolean; log: string }>("parse_export");
-  const rb = await b<{ ok: boolean; log: string }>("parse_export");
+  const ra = (await a("parse_export")) as { ok: boolean; log: string };
+  const rb = (await b("parse_export")) as { ok: boolean; log: string };
   assert(ra.log === "A" && rb.log === "B", "dual decoded clients");
 }
 

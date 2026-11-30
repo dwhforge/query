@@ -3,8 +3,8 @@ import type { JoinTupleReport } from "../matching/hostTypes";
 import type { ProjectRefContext } from "../rpc/hostOperations";
 import type { ConnectionDef, SourceDef, Workspace } from "../models/pipeline";
 import { batchContextFingerprint, BATCH_FUZZY_ALTERNATIVES, BATCH_LLM_BUDGET,
-  BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP, acceptHighConfidenceTupleBatch,
-  chooseBatchTarget, collectTupleBatch, mergeTupleBatchLlm, parseSuggestedBatchTuplePairs,
+  BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP,
+  chooseBatchTarget, mergeTupleBatchLlm, parseSuggestedBatchTuplePairs,
   tupleBatchHighConfidenceTarget, tupleBatchLlmPrompt, tupleBatchProposals } from "./joinLensBatch";
 import { tupleIdentity } from "./joinLensTuple";
 import { parseSuggestedTuplePairs } from "./joinLensLlmPrompt";
@@ -27,12 +27,6 @@ for (let n = 1; n <= 5; n++) {
   assert.equal(proposals[0]!.alternatives.length, 2, "ambiguous fuzzy alternatives retained");
   assert.equal(proposals[0]!.selected, null, "never auto-select fuzzy");
   const chosen = { ...chooseBatchTarget(proposals[0]!, 1), decision: "accepted" as const };
-  const collected = collectTupleBatch(report, [chosen]);
-  assert.ok(Array.isArray(collected));
-  assert.deepEqual(collected[0]!.fromParts, report.sources[0]!.source.parts);
-  assert.deepEqual(collected[0]!.outputValues, report.right_universe[1]!.parts);
-  assert.deepEqual(collected[0]!.leftOn, report.left_on);
-  assert.deepEqual(collected[0]!.rightOn, report.right_on);
   assert.equal(chooseBatchTarget(chosen, 2), chosen, "reviewed decisions are immutable until undo");
   const sent = tupleBatchLlmPrompt(report, proposals);
   assert.equal(sent.groups.length, 2);
@@ -53,7 +47,6 @@ for (let n = 1; n <= 5; n++) {
   const conflict = mergeTupleBatchLlm(report, [chosen, proposals[1]!], response, sent);
   assert.equal(conflict.conflicts, 1);
   assert.deepEqual(conflict.proposals[0], chosen, "late LLM cannot overwrite accepted data");
-  assert.ok("error" in collectTupleBatch(report, [chosen, chosen]), "duplicate/conflict source decision blocked");
   assert.equal(mergeTupleBatchLlm(report, proposals, "not json", sent).added, 0);
 }
 
@@ -66,8 +59,6 @@ assert.equal(new Set([[null], [""], ["∅"], [" x "], ["x"]].map(tupleIdentity))
 const empty = fixture(5, 1, 0);
 assert.equal(tupleBatchProposals(empty, 0.85).length, 1, "no-candidate source stays in queue");
 assert.equal(tupleBatchLlmPrompt(empty, tupleBatchProposals(empty, 0.85)).groups.length, 0);
-assert.deepEqual(collectTupleBatch(empty, []), []);
-
 const capped = fixture(5, 200, 200);
 capped.sources.forEach(s => s.candidates.forEach(c => { c.score = 1; }));
 const queue = tupleBatchProposals(capped, 0.85);
@@ -100,11 +91,6 @@ assert.notEqual(fingerprint(), fingerprint(ws, [{ id: "conn", password: "private
 assert.notEqual(fingerprint(), fingerprint(ws, [], [{ id: "source", path: "new.csv" }] as unknown as SourceDef[]));
 assert.notEqual(fingerprint(ws, [], [], { projectUid: "A" }), fingerprint(ws, [], [], { projectUid: "B" }));
 assert.ok(!sent.prompt.includes("private"), "local context and credentials never enter tuple prompts");
-
-const invalid = fixture(1);
-invalid.right_universe[0]!.parts = [null];
-const bad = { ...chooseBatchTarget(tupleBatchProposals(invalid, 0.85)[0]!, 0), decision: "accepted" as const };
-assert.ok("error" in collectTupleBatch(invalid, [bad]));
 
 // Batch-specific prompt: one alignment/schema, complete group allowlists, one response.
 const batchReport = fixture(3, 4, 4);
@@ -196,13 +182,7 @@ for (let n = 1; n <= 5; n++) {
   assert.equal(q[0]!.decision, "pending");
   const before = structuredClone(q);
   assert.equal(tupleBatchHighConfidenceTarget(r, q[0]!), 0);
-  const accepted = acceptHighConfidenceTupleBatch(r, q);
-  assert.equal(accepted.accepted, 1);
-  assert.equal(accepted.proposals[0]!.decision, "accepted");
-  assert.equal(accepted.proposals[0]!.selected, 0);
   assert.deepEqual(q, before, "pure helpers do not mutate the queue");
-  assert.equal(acceptHighConfidenceTupleBatch(r, accepted.proposals).accepted, 0);
-  assert.ok(Array.isArray(collectTupleBatch(r, accepted.proposals)), "accepted tuple is representable");
 }
 const single = confidenceFixture(1, 1);
 single.sources[0]!.candidates[0]!.score = 0.88;
@@ -247,7 +227,6 @@ for (const [reason, change] of reportBlocks) {
   change(r);
   const q = tupleBatchProposals(r, 0.88);
   assert.equal(tupleBatchHighConfidenceTarget(r, q[0]!), null, reason);
-  assert.equal(acceptHighConfidenceTupleBatch(r, q).accepted, 0, reason);
 }
 const confident = confidenceFixture();
 const untouched = tupleBatchProposals(confident, 0.88)[0]!;
@@ -259,7 +238,6 @@ for (const p of [
   { ...untouched, alternatives: [...untouched.alternatives, { rightIndex: 1, origins: ["llm" as const] }] },
   { ...untouched, id: "stale" }, { ...untouched, sourceIndex: 99 },
 ]) assert.equal(tupleBatchHighConfidenceTarget(confident, p), null, "decisions/manual/user touches/LLM conflicts excluded");
-assert.equal(acceptHighConfidenceTupleBatch(confident, [untouched, untouched]).accepted, 0, "duplicate queue decisions blocked");
 const corroborated = mergeTupleBatchLlm(confident, [untouched], JSON.stringify({ pairs: [{
   from_parts: confident.sources[0]!.source.parts, to_parts: confident.right_universe[0]!.parts, why: "same target",
 }] }), tupleBatchLlmPrompt(confident, [untouched]));
@@ -277,7 +255,6 @@ assert.equal(tupleBatchHighConfidenceTarget(reordered, tupleBatchProposals(reord
 const exactValues = confidenceFixture(2);
 exactValues.sources[0]!.source.parts = [" source ", "∅"];
 exactValues.right_universe[0]!.parts = [" target ", "∅"];
-const exactAccepted = acceptHighConfidenceTupleBatch(exactValues, tupleBatchProposals(exactValues, 0.88));
-assert.equal(exactAccepted.accepted, 1);
-assert.deepEqual(exactValues.sources[0]!.source.parts, [" source ", "∅"], "confidence authoring preserves significant whitespace and literal null marker");
-console.log("joinLensBatch: arities 1–5, bounded batch prompt, single-payload parser, exact allowlists, and explicit conservative confidence acceptance passed");
+assert.equal(tupleBatchHighConfidenceTarget(exactValues, tupleBatchProposals(exactValues, 0.88)[0]!), 0);
+assert.deepEqual(exactValues.sources[0]!.source.parts, [" source ", "∅"], "confidence projection preserves significant whitespace and literal null marker");
+console.log("joinLensBatch: arities 1–5, bounded batch prompt, single-payload parser, exact allowlists, and conservative confidence projection passed");

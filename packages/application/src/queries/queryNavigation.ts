@@ -1,5 +1,6 @@
 import type { Project, QueryDef, TransformationStep, Workspace } from "../models/pipeline";
-import { stepUpstreamQueryIds, walkUpstreamQueries } from "./graphDeps";
+import type { GraphProjection } from "@dwhforge/contracts";
+import { assertGraphEvidence, isGraphEvidenceFor, stepEdges, walkUpstreamFromProjection } from "./graphEvidence";
 
 /** Renderer-only selection, never a project document or an execution scheduler. */
 export type QueryContext = {
@@ -37,29 +38,47 @@ export function isCurrentQueryContext(
 export type { JoinNavigationTarget } from "../matching/navigationTypes";
 import type { JoinNavigationTarget } from "../matching/navigationTypes";
 
-function joinInputRevision(workspace: Workspace, host: QueryDef, index: number): string | null {
+/**
+ * Revision token of the Join's prefix and its upstream definitions. Dependency membership is
+ * Rust evidence (`graph.edges`); only definitions are read from the workspace for equality.
+ * Query-backed Mapping edges are excluded: acknowledged map edits still allow result inspection.
+ */
+function joinInputRevision(workspace: Workspace, host: QueryDef, index: number, graph: GraphProjection): string | null {
   const step = host.steps[index];
   if (step?.type !== "Join") return null;
-  // Exclude map bodies: acknowledged map edits still allow result inspection.
   const steps = host.steps.slice(0, index + 1);
+  const roots = stepEdges(graph, host.id)
+    .filter(edge => edge.stepIndex <= index && edge.kind !== "queryMap").map(edge => edge.toId);
+  const byId = new Map(workspace.queries.map(q => [q.id, q]));
   const definitions: [string, TransformationStep[]][] = [];
-  for (const { id, query } of walkUpstreamQueries(workspace, steps.flatMap(s => stepUpstreamQueryIds(s)), false, [host.id])) {
+  for (const { id, declared } of walkUpstreamFromProjection(graph, roots, { includeQueryMaps: false, excluded: [host.id] })) {
+    const query = declared ? byId.get(id) : undefined;
     if (!query) return null;
     definitions.push([id, query.steps]);
   }
   return JSON.stringify([steps, definitions]);
 }
 
-export function captureJoinTarget(project: Project, hostQueryId: string, joinStepIndex: number): JoinNavigationTarget | null {
+/** Requires Rust graph evidence for `project.workspace`; stale/missing evidence throws. */
+export function captureJoinTarget(
+  project: Project, hostQueryId: string, joinStepIndex: number, graph: GraphProjection | null | undefined,
+): JoinNavigationTarget | null {
+  assertGraphEvidence(graph, project.workspace);
   const host = project.workspace.queries.find((q) => q.id === hostQueryId);
-  const inputRevision = host && joinInputRevision(project.workspace, host, joinStepIndex);
+  const inputRevision = host && joinInputRevision(project.workspace, host, joinStepIndex, graph!);
   return inputRevision ? { projectUid: project.project_uid, hostQueryId, joinStepIndex, inputRevision } : null;
 }
 
-export function joinTargetUnavailable(project: Project, target: JoinNavigationTarget | null | undefined): string | null {
+/** Explicit refusal (never a guess) when evidence is not current for this revision. */
+export function joinTargetUnavailable(
+  project: Project, target: JoinNavigationTarget | null | undefined, graph: GraphProjection | null | undefined,
+): string | null {
   if (!target) return "Original Join unavailable: this session has no Lens target.";
   if (target.projectUid !== project.project_uid) return "Original Join unavailable: the project has changed.";
-  const current = captureJoinTarget(project, target.hostQueryId, target.joinStepIndex);
+  if (!isGraphEvidenceFor(graph, project.workspace)) {
+    return "Original Join unavailable: Rust graph evidence is not current for this project revision yet.";
+  }
+  const current = captureJoinTarget(project, target.hostQueryId, target.joinStepIndex, graph);
   return current?.inputRevision === target.inputRevision ? null :
     "Original Join unavailable: its query or Join inputs were removed or changed. Open matching again from the intended Join.";
 }
@@ -88,6 +107,8 @@ export function createQueryNavigation(ports: {
   select: (destination: QueryDestination) => void;
   openMapping: (mapId: string) => void;
   openMatching: (sessionId: string) => void;
+  /** Rust graph evidence for exactly this workspace revision (async Host call). */
+  graph: (workspace: Workspace) => Promise<GraphProjection>;
 }) {
   return {
     openQuery(queryId: string, options?: OpenQueryOptions): boolean {
@@ -96,9 +117,12 @@ export function createQueryNavigation(ports: {
       ports.select(destination);
       return true;
     },
-    inspectJoin(target: JoinNavigationTarget | null | undefined, options: OpenQueryOptions = {}): boolean {
+    async inspectJoin(target: JoinNavigationTarget | null | undefined, options: OpenQueryOptions = {}): Promise<boolean> {
       const project = ports.project();
-      if (joinTargetUnavailable(project, target) || !target) return false;
+      const graph = await ports.graph(project.workspace);
+      // The project may change while evidence is in flight; judge only what Rust described.
+      if (ports.project().workspace !== project.workspace) return false;
+      if (joinTargetUnavailable(project, target, graph) || !target) return false;
       const destination = resolveQueryDestination(project.workspace, target.hostQueryId,
         { ...options, stepIndex: target.joinStepIndex, view: "data", lens: true });
       if (!destination) return false;

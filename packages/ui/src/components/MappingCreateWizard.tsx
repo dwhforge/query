@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { describeWorkspace, projectRefContext } from "../lib/bridge";
+import { describeWorkspace, mappingServiceFor, projectRefContext } from "../lib/bridge";
 import { isHostCancelled } from "../lib/hostRpc";
 import type { Project } from "../types/pipeline";
 import { fromColumnsEff, outputColumnsEff } from "../lib/keyMap";
 import {
-  assertLiveSchemaMatchesPlan,
-  buildMappingCreatePlan,
   excludedByLastFields,
   listLocalQueries,
-  makeSchemaEvidence,
   restoresForPair,
   selectableOutputColumns,
   workspaceQueryDefsFingerprint,
@@ -155,6 +152,8 @@ export function MappingCreateWizard({
   ): Promise<SchemaEvidence[] | null> {
     const pref = projectRefContext(project, projectFile);
     const ids = [...new Set([sourceId, targetId].filter(Boolean))];
+    // Schema evidence is minted by Rust for exactly this project revision (refuses explicitly).
+    const mapping = mappingServiceFor();
     const out: SchemaEvidence[] = [];
     for (const id of ids) {
       if (describeGen.current !== gen) return null;
@@ -195,14 +194,10 @@ export function MappingCreateWizard({
         if (describeGen.current !== gen) return null;
         upstreamColumns = up.columns.map((c) => c.name);
       }
-      out.push(
-        makeSchemaEvidence({
-          workspace: project.workspace,
-          queryId: id,
-          outputColumns,
-          upstreamColumns,
-        }),
-      );
+      const evidence = await mapping.create.evidence(project, id, outputColumns, upstreamColumns);
+      if (describeGen.current !== gen) return null;
+      if ("error" in evidence) throw new Error(evidence.error);
+      out.push(evidence);
     }
     if (describeGen.current !== gen) return null;
     return out;
@@ -243,7 +238,7 @@ export function MappingCreateWizard({
     }
   }
 
-  function goReview() {
+  async function goReview() {
     setError(null);
     const targets =
       draft.targetColumns?.length
@@ -255,21 +250,28 @@ export function MappingCreateWizard({
       setError("Pick source key(s) and at least one target column.");
       return;
     }
-    const built = buildMappingCreatePlan({
-      project,
-      draft: {
-        ...draft,
-        targetColumns: targets,
-        targetColumn: targets[0] ?? "",
-      },
-      schemas,
-    });
-    if (!built.ok) {
-      setError(built.error);
-      return;
+    const gen = ++describeGen.current;
+    setBusy(true);
+    try {
+      const built = await mappingServiceFor().create.plan(
+        project,
+        { ...draft, targetColumns: targets, targetColumn: targets[0] ?? "" },
+        schemas,
+      );
+      if (describeGen.current !== gen) return;
+      if ("error" in built) {
+        setError(built.error);
+        return;
+      }
+      setPlan(built);
+      setStep("review");
+    } catch (e) {
+      if (describeGen.current !== gen) return;
+      if (isHostCancelled(e)) return;
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (describeGen.current === gen) setBusy(false);
     }
-    setPlan(built.plan);
-    setStep("review");
   }
 
   async function confirmCreate(current: MappingCreatePlan) {
@@ -282,27 +284,16 @@ export function MappingCreateWizard({
     try {
       const live = await describePair(sourceId, targetId, gen);
       if (live == null || describeGen.current !== gen) return;
-      const match = assertLiveSchemaMatchesPlan(current, live);
-      if (!match.ok) {
-        setError(match.error);
+      // Live schema + definition-drift gate is Rust (`mapping_create_plan` liveGate).
+      const gate = await mappingServiceFor().create.liveGate(project, current, live);
+      if (describeGen.current !== gen) return;
+      if (gate !== true) {
+        setError(gate.error);
         setPlan(null);
         setSchemas([]);
         setStep("keys");
         setNotice("Schema could not be re-confirmed — draft kept.");
         return;
-      }
-      // Definitions must still match what the live describe just bound.
-      for (const ev of live) {
-        for (const [id, fp] of Object.entries(ev.basisQueryDefs)) {
-          if (current.expectedQueryDefs[id] !== fp) {
-            setError(
-              `Query definitions changed during schema check — refresh and confirm again.`,
-            );
-            setPlan(null);
-            setStep("keys");
-            return;
-          }
-        }
       }
       onConfirm(current);
     } catch (e) {

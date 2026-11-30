@@ -168,6 +168,32 @@ fn main() {
     MatchingCandidateObservation::export_all_to(&out).expect("export MatchingCandidateObservation");
     MatchingScoreEdge::export_all_to(&out).expect("export MatchingScoreEdge");
 
+    // ADR-0056 Phase 1c: Graph Authority + Host API handshake DTOs.
+    dwh_pipeline::graph_authoring::GraphProjection::export_all_to(&out)
+        .expect("export GraphProjection");
+    dwh_pipeline::graph_authoring::GraphNode::export_all_to(&out).expect("export GraphNode");
+    dwh_pipeline::graph_authoring::GraphEdge::export_all_to(&out).expect("export GraphEdge");
+    dwh_pipeline::graph_authoring::GraphEdgeKind::export_all_to(&out).expect("export GraphEdgeKind");
+    dwh_pipeline::graph_authoring::GraphBasisEvidence::export_all_to(&out)
+        .expect("export GraphBasisEvidence");
+    dwh_pipeline::graph_authoring::GraphBasisResult::export_all_to(&out)
+        .expect("export GraphBasisResult");
+    dwh_host::dto::GraphProjectArgs::export_all_to(&out).expect("export GraphProjectArgs");
+    dwh_host::dto::EmptyArgs::export_all_to(&out).expect("export EmptyArgs");
+    dwh_host::dto::HostApiInfo::export_all_to(&out).expect("export HostApiInfo");
+
+    // ADR-0056 Phase D: Mapping domain commands (tuple plan, Apply, create wizard).
+    dwh_host::commands::mapping::MappingTuplePlanArgs::export_all_to(&out).expect("export MappingTuplePlanArgs");
+    dwh_host::commands::mapping::MappingTuplePlanResponse::export_all_to(&out)
+        .expect("export MappingTuplePlanResponse");
+    dwh_host::commands::mapping::MappingApplyArgs::export_all_to(&out).expect("export MappingApplyArgs");
+    dwh_host::commands::mapping::MappingApplyResponse::export_all_to(&out).expect("export MappingApplyResponse");
+    dwh_host::commands::mapping::MappingCreateArgs::export_all_to(&out).expect("export MappingCreateArgs");
+    dwh_host::commands::mapping::MappingCreateResponse::export_all_to(&out).expect("export MappingCreateResponse");
+    dwh_host::commands::mapping::MappingCheckGateArgs::export_all_to(&out).expect("export MappingCheckGateArgs");
+    dwh_host::commands::mapping::MappingCheckGateResponse::export_all_to(&out)
+        .expect("export MappingCheckGateResponse");
+
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)
         .expect("read contracts dir")
@@ -187,6 +213,15 @@ fn main() {
         .collect();
     names.sort();
 
+    // `commands.ts`: typed command map. Types without a generated ts-rs DTO degrade to
+    // `UntypedArgs`/`JsonValue` and are listed in `UNTYPED_HOST_COMMAND_TYPES`.
+    let generated: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+    std::fs::write(
+        out.join("commands.ts"),
+        dwh_host::generate_commands_ts_with(&|t| generated.contains(t)),
+    )
+    .expect("write commands.ts");
+
     let mut index = String::from(
         "/* eslint-disable */\n/**\n * Generated from Rust via `scripts/export-ts-types.sh` (ADR-0029 / ADR-0056).\n * Do not edit by hand — regenerate instead.\n */\n",
     );
@@ -197,6 +232,10 @@ fn main() {
     for name in &names {
         index.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));
     }
+    // Typed Host command map (generated from `command_catalog`).
+    index.push_str(
+        "\nexport type {\n  HostCommandMap,\n  HostCommandName,\n  HostCommandRequest,\n  HostCommandResponse,\n  JsonValue,\n  UntypedArgs,\n} from \"./commands\";\nexport {\n  HOST_API_FINGERPRINT,\n  HOST_RPC_PROTOCOL_VERSION,\n  UNTYPED_HOST_COMMAND_TYPES,\n} from \"./commands\";\n",
+    );
     // Backward-compatible aliases for former opaque placeholders (ADR-0056 Phase 0).
     index.push_str(
         "\n/** @deprecated Use `Project`. */\nexport type { Project as WireProject } from \"./Project\";\n\

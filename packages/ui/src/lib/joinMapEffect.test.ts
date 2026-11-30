@@ -70,12 +70,12 @@ function baseWs(over: Partial<Workspace> = {}): Workspace {
 
 // --- no ApplyKeyMap on Join → not "mapped" for this node ---
 {
-  const wired = wiredMapKeyLabels(baseWs(), ctx);
+  const wired = wiredMapKeyLabels(baseWs(), ctx, []);
   assert(wired.mapId === null, "no wired map");
   assert(wired.from.size === 0, "do not hide Froms from unwired maps");
 }
 
-// --- Apply wired → expose From/To labels ---
+// --- Apply wired → expose From/To labels (wiring decision is the Rust binding index, ADR-0056) ---
 {
   const ws = baseWs();
   const host = ws.queries.find((q) => q.id === "dirty_join")!;
@@ -96,7 +96,10 @@ function baseWs(over: Partial<Workspace> = {}): Workspace {
     },
   ];
   const joinCtx = { ...ctx, joinStepIndex: 2 };
-  const wired = wiredMapKeyLabels(ws, joinCtx);
+  const wired = wiredMapKeyLabels(ws, joinCtx, [{
+    hostQueryId: "dirty_join", joinStepIndex: 2, rightQueryId: "dim_company",
+    leftOn: ["company"], rightOn: ["company_id"], mapId: "map_co",
+  }]);
   assert(wired.mapId === "map_co", "wired map_co");
   assert(wired.from.has("Cocacola") && wired.to.has("PEP"), "hide labels");
 }

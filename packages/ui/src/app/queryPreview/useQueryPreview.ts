@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { cancelRunningQuery, previewWorkspace } from "../../lib/bridge";
+import { cancelRunningQuery, graphEvidence, previewWorkspace } from "../../lib/bridge";
 import type { Project, Workspace } from "../../types/pipeline";
 import { QueryPreviewController, type QueryPreviewInput } from "./controller";
 
@@ -25,6 +25,8 @@ export function useQueryPreview(options: {
   if (!owner.current) owner.current = new QueryPreviewController({
     current: () => current.current,
     preview: previewWorkspace,
+    graphEvidence: graphEvidence.ensure,
+    peekGraphEvidence: graphEvidence.peek,
     cancel: cancelRunningQuery,
     clientError: (message) => errorPort.current(message),
   });

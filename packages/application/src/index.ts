@@ -6,28 +6,46 @@ export type { KeyMapDirtyBaseline, KeyMapDirtyDelta, KeyMapRowId } from "./mappi
 export { validFromIdentity, keyMapRowIdentityKey } from "./mappings/dirtyDelta";
 export {
   createQueryEditingService,
+  acceptQueryEditResult,
+  type QueryEditAcceptance,
   type QueryEditingService,
   type QueryEditResult,
   type QueryEditError,
+  type QueryEditOp,
   type QuerySelection,
-  appendStep,
-  applyJoin,
-  deriveQuery,
-  moveStep,
-  prepareRemoveQuery,
-  removeEdge,
-  removeQuery,
-  removeStep,
-  replaceStep,
-  directUpstreamQueryIds,
-  extractQueryPlaceholders,
+  type QueryRemovalConsequence,
+  type PrepareRemoveQueryResult,
   QUALITY_JOIN,
   resolveQueryDestination,
   type QueryDestination,
   type OpenQueryOptions,
   pairsToOn,
   type JoinKeyPair,
+  projectGraph,
+  upstreamClosure,
+  reverseClosure,
+  GraphEvidenceError,
+  createGraphEvidenceStore,
+  bindGraphEvidence,
+  isGraphEvidenceFor,
+  assertGraphEvidence,
+  upstreamOf,
+  stepEdges,
+  basisFor,
+  directUpstreamIds,
+  walkUpstreamFromProjection,
+  type GraphEvidenceRequest,
+  type GraphEvidenceStore,
 } from "./queries/index";
+
+export {
+  createMappingService,
+  acceptMappingResult,
+  STALE_MAPPING_RESULT,
+  type MappingService,
+  type AppliedMap,
+  type Refused as MappingRefusal,
+} from "./mappings/mappingHost";
 
 export { createApplication, type Application, type ApplicationOptions } from "./createApplication";
 export {
@@ -38,7 +56,9 @@ export {
   type ProjectRefContext,
   type PreviewWorkspaceOpts,
 } from "./rpc/hostOperations";
-export { createInvoker, type Invoker } from "./rpc/createInvoker";
+export { createInvoker, createDynamicInvoker, type Invoker, type DynamicInvoker } from "./rpc/createInvoker";
+export type { TypedInvoker, WireInvoke, HostCommandName, HostCommandRequest, HostCommandResponse } from "./rpc/typedInvoke";
+export { checkHostApiCompat, assertHostApiCompatible, HostApiMismatchError } from "./rpc/hostApiCompat";
 export {
   HostRpcError,
   unpackInvokeReply,
@@ -46,6 +66,8 @@ export {
   isHostRpcError,
   isHostCancelled,
   isHostConflict,
+  isHostNotFound,
+  isHostPermissionDenied,
   type InvokeReply,
 } from "./rpc/hostRpc";
 export { saveProjectArgs, keyMapWhArgs } from "./rpc/hostArgs";

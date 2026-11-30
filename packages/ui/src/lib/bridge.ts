@@ -13,7 +13,10 @@ import type {
   Workspace,
 } from "../types/pipeline";
 import { getHostPlatform } from "../platform";
-import { createHostOperations, keyMapWhArgs, projectRefArgs, type ProjectRefContext } from "@dwhforge/application";
+import {
+  checkHostApiCompat, createGraphEvidenceStore, createHostOperations, createMappingService, createQueryEditingService, keyMapWhArgs, projectRefArgs,
+  type GraphEvidenceRequest, type HostClient, type MappingService, type ProjectRefContext, type QueryEditingService,
+} from "@dwhforge/application";
 export { projectRefContext } from "@dwhforge/application";
 export type { ProjectRefContext, PreviewWorkspaceOpts } from "@dwhforge/application";
 import type {
@@ -130,9 +133,24 @@ export type {
   MatchingRetrieveRequest,
 };
 
-/** One Application client; platform resolution stays lazy for bootstrap and component tests. */
-const hostOps = createHostOperations({
+/**
+ * One Application client; platform resolution stays lazy for bootstrap and component tests.
+ * First RPC (except the handshake itself) verifies Host catalog fingerprint (ADR-0056).
+ */
+let hostApiCompat: Promise<void> | null = null;
+function ensureHostApiCompat(platform: { invoke: HostClient["invoke"] }): Promise<void> {
+  if (!hostApiCompat) {
+    hostApiCompat = checkHostApiCompat({ invoke: platform.invoke.bind(platform) } as HostClient).then(() => undefined);
+  }
+  return hostApiCompat;
+}
+
+const hostClient: HostClient = {
     async invoke<T>(command: string, args?: object): Promise<T> {
+      const platform = getHostPlatform();
+      if (command !== "host_api_info") {
+        await ensureHostApiCompat(platform);
+      }
       const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
       let e2eBridge: typeof import("./e2eBridge") | null = null;
       let previewHold: ReturnType<
@@ -149,7 +167,7 @@ const hostOps = createHostOperations({
         await previewHold?.pending;
       }
       try {
-        const decoded = await getHostPlatform().invoke<T>(command, args);
+        const decoded = await platform.invoke<T>(command, args);
         if (joinHold) {
           joinHold.start();
           await joinHold.pending;
@@ -163,8 +181,28 @@ const hostOps = createHostOperations({
         joinHold?.settle();
       }
     },
-});
-const invoke = hostOps.invoke;
+};
+const hostOps = createHostOperations(hostClient);
+/**
+ * Rust graph evidence for the current Project revision (ADR-0056). The renderer only holds
+ * Rust's answers; `require` throws when evidence is missing/stale (no local graph walk).
+ */
+const graphEvidenceStore = createGraphEvidenceStore();
+export const graphEvidence = {
+  ensure: (workspace: Workspace, request?: GraphEvidenceRequest) => graphEvidenceStore.ensure(hostClient, workspace, request),
+  peek: (workspace: Workspace, request?: GraphEvidenceRequest) => graphEvidenceStore.peek(workspace, request),
+  require: (workspace: Workspace, request?: GraphEvidenceRequest) => graphEvidenceStore.require(workspace, request),
+};
+/** Query Editing (Rust `query_edit`) bound to the UI Host client and an explicit snapshot. */
+export function queryEditingFor(project: Project): QueryEditingService {
+  return createQueryEditingService(hostClient, project);
+}
+/** Mapping domain authority (Rust `mapping_*` commands, ADR-0056) bound to the UI Host client. */
+const mappingService: MappingService = createMappingService(hostClient);
+export function mappingServiceFor(): MappingService {
+  return mappingService;
+}
+const invoke = hostOps.invokeDynamic;
 
 export type DbtTarget = "v1" | "v2";
 function datasetContext(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest) {

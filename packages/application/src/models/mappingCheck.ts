@@ -11,13 +11,5 @@ export type {
   MappingCheckProjection,
 } from "@dwhforge/contracts";
 
-/** Preview payload held until confirm (not persisted on Project). */
-export type FrozenRemapPreview = {
-  check_id: string;
-  map_id: string;
-  expected_map_revision: string;
-  /** Snapshotted at preview — confirm refuses if inputs moved (ADR-0027). */
-  expected_input_revisions: import("@dwhforge/contracts").CheckInputRevision[];
-  changes: { from: string; to: string }[];
-  previewed_at: string;
-};
+/** Rust-generated frozen remap preview (held until confirm; not persisted on Project). */
+export type { FrozenRemapPreview, FrozenRemapChange } from "@dwhforge/contracts";

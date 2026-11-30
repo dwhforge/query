@@ -10,10 +10,8 @@ reimplement graph semantics and can be called by Desktop and CLI adapters.
 
 ## Not yet switched
 
-Existing synchronous Query Editing and navigation functions still call
-`graphDeps.ts`. They must not be deleted until edit transactions and render
-consumers receive a coherent Rust projection (revision keyed and freshness
-checked). This patch intentionally makes no claims of full Phase 1c completion.
+(Historical — superseded by "Cutover complete" below.) The first slice left
+synchronous consumers on `graphDeps.ts`; it is now deleted.
 
 ## Verification
 
@@ -28,6 +26,16 @@ compilable complete graph. Missing closure keys are an explicit error in the
 Application SDK; never substitute a locally recomputed traversal. The 12k-node
 regression now exercises an actual linear chain in both directions.
 
-**Still not cut over:** Query removal and Join navigation are synchronous and
-require an explicit immutable graph-evidence contract through their edit/revision
-lifecycle. Do not delete `graphDeps.ts` until those callers use Rust evidence.
+## Cutover complete — `graphDeps.ts` deleted
+
+`GraphProjection` now carries `edges` (document order; kind FromQuery|Join|Append|
+SqlPlaceholder|QueryMap), `upstreamKeyMaps` per upstream root, and `basis` per requested
+`basisRoots` (`GraphBasisResult` ok{defs,maps} | error — xref/missing/unknown refused;
+Mapping definition fingerprints are Rust-owned, `key_map_definition_fingerprint`).
+`packages/application/src/queries/graphEvidence.ts` binds each projection to the exact
+`queries`/`key_maps` revision; readers (`upstreamOf`, `stepEdges`, `basisFor`,
+`walkUpstreamFromProjection`, `directUpstreamIds`) and consumers throw
+`GraphEvidenceError` on missing/stale evidence. There is no TS walk fallback. Async
+orchestration (`ensure`) lives at the edges (preview run, Join navigation capture, render
+debounce); render-path readers get `null` and refuse/hide explicitly.
+Mapping create/apply/check consume the same Rust basis via the `mapping_*` Host commands.

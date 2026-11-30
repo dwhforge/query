@@ -6,11 +6,15 @@
  * envelope (`{ ok, result }` / `{ ok: false, message, errorDetail }`).
  * Concrete adapters (Node HostProcess, Electron platform wrapper) unwrap
  * envelopes and surface structured failures as thrown errors.
+ *
+ * The primary API is {@link TypedInvoker}: command names and request/response
+ * types are generated from the Rust command catalog. Adapters implement the
+ * looser {@link WireInvoke} (`<T>(string, object)`), which is assignable here.
  */
+import type { TypedInvoker } from "../rpc/typedInvoke";
+
+export type { TypedInvoker, WireInvoke } from "../rpc/typedInvoke";
+
 export interface HostClient {
-  /**
-   * Args may be generated contract DTOs (SaveProjectArgs, KeyMapWhArgs, …).
-   * Adapters serialize them as JSON; prefer structured objects over erased maps.
-   */
-  invoke<T>(command: string, args?: object): Promise<T>;
+  readonly invoke: TypedInvoker;
 }

@@ -87,6 +87,8 @@ function asHostError(detail: unknown): HostError | null {
   if (
     kind === "validation" ||
     kind === "conflict" ||
+    kind === "not_found" ||
+    kind === "permission_denied" ||
     kind === "unsupported" ||
     kind === "cancelled" ||
     kind === "internal"

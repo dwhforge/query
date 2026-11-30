@@ -1,32 +1,9 @@
 import type { KeyMapDirtyDelta } from "../dirtyDelta";
-import type { ApplySide } from "../keyMap";
-import type { JoinType, KeyMapDef, Workspace } from "../../models/pipeline";
+import type { KeyMapJoinCtx } from "@dwhforge/contracts";
+import type { KeyMapDef } from "../../models/pipeline";
 
-export type KeyMapJoinCtx = {
-  hostQueryId: string;
-  joinStepIndex: number;
-  rightQueryId: string;
-  leftOn: string[];
-  rightOn: string[];
-  /** Join type at open time — LEFT→INNER during Save must abort Apply. */
-  joinType: JoinType;
-  /** Side whose unmatched key opened Add to map… */
-  probeSide?: "left" | "right";
-  /** Fact columns for ApplyKeyMap (selected Join keys, ADR-0024). */
-  applyLeftOn?: string[];
-  applyRightOn?: string[];
-  /** Output column on the left (host) ApplyKeyMap. */
-  outputColumnLeft?: string;
-  /** Output column on the right ApplyKeyMap (may differ, e.g. sku vs item_code). */
-  outputColumnRight?: string;
-  /** ADR-0037: multi-output Apply destinations for the left (host) side. */
-  outputBindingsLeft?: import("../keyMap").ApplyKeyMapOutputBinding[];
-  outputBindingsRight?: import("../keyMap").ApplyKeyMapOutputBinding[];
-  /**
-   * When set with Apply+Join, rewrite Join ON to these equals (destinations ↔ right cols).
-   */
-  joinRewrite?: { leftOn: string[]; rightOn: string[] };
-};
+/** Join identity + probe context — Rust-generated contract (ADR-0056). */
+export type { KeyMapJoinCtx };
 
 export type KeyMapTabSession = {
   map: KeyMapDef;
@@ -61,27 +38,3 @@ export type KeyMapTabSession = {
   suggestedFromParts?: string[][];
   joinCtx?: KeyMapJoinCtx;
 };
-
-/** Intent to insert ApplyKeyMap after a successful KeyMap Save. */
-export type KeyMapApplyIntent = {
-  map: KeyMapDef;
-  ctx: KeyMapJoinCtx;
-  side: ApplySide;
-  leftCols: string[];
-  rightCols: string[];
-  outputColumnLeft: string;
-  outputColumnRight: string;
-  outputBindingsLeft?: import("../keyMap").ApplyKeyMapOutputBinding[];
-  outputBindingsRight?: import("../keyMap").ApplyKeyMapOutputBinding[];
-  joinRewrite?: { leftOn: string[]; rightOn: string[] };
-  /**
-   * Revision fingerprint from resolveApplyPlan. Commit refuses when the live
-   * Project map no longer matches — does not upsert the plan's map snapshot.
-   */
-  expectedMapRevision: string;
-};
-
-export type KeyMapApplyResult =
-  | { status: "ok"; mapId: string; workspace: Workspace }
-  | { status: "join_gone"; mapId: string; reason?: string }
-  | { status: "stale"; mapId: string; reason: string };

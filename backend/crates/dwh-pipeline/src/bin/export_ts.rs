@@ -13,7 +13,7 @@ use dwh_pipeline::{
     DbtTarget, DeriveMode, ExecutionEngine, FilePathKind, ImportColumn, KeyMapAuthoringContext,
     KeyMapDef, KeyMapEntry, KeyMapRowId, KeyMapStorage, MappingCheck, MappingKeyDiagnosis, Materialization,
     ObjectKind, ObjectTarget, PgImportOutcome, PgImportPlan, PgImportRegistry, PgRelationSnapshot,
-    PlannedRelation, Project, QueryExecution, S3Params, TransformationStep, PROJECT_FORMAT_VERSION,
+    PlannedRelation, Project, QueryEditArgs, QueryEditResponse, QueryExecution, S3Params, TransformationStep, PROJECT_FORMAT_VERSION,
 };
 use ts_rs::TS;
 
@@ -104,6 +104,10 @@ fn main() {
     ObjectKind::export_all_to(&out).expect("export ObjectKind");
     ObjectTarget::export_all_to(&out).expect("export ObjectTarget");
     TransformationStep::export_all_to(&out).expect("export TransformationStep");
+
+    // ADR-0056 Phase C: Query Editing domain commands.
+    QueryEditArgs::export_all_to(&out).expect("export QueryEditArgs");
+    QueryEditResponse::export_all_to(&out).expect("export QueryEditResponse");
 
     write_constants(&out);
 

@@ -16,7 +16,7 @@ import { useJoinDiagnostics } from "./app/joinDiagnostics/useJoinDiagnostics";
 import type { JoinInput } from "./app/joinDiagnostics/controller";
 import { resetProjectSession } from "./app/projectSessionReset";
 import {
-  createQueryEditingService, type QueryEditingService, type QueryEditResult,
+  acceptQueryEditResult, queryEditingFor, type QueryEditingService, type QueryEditResult,
 } from "./app/queryEditing/service";
 import {
   captureJoinTarget, createQueryNavigation, isCurrentQueryContext, joinTargetUnavailable,
@@ -124,7 +124,7 @@ import {
 import { JoinLens } from "./components/JoinLens";
 
 import { KeyMapEditor } from "./components/KeyMapEditor";
-import { projectMatchingBaseline } from "./app/matching/relationships";
+import { projectMatchingBaseline, type MatchingBindingResolution } from "./app/matching/relationships";
 import { explainJoinKey } from "./lib/bridge";
 import { MatchingWorkspace } from "./components/MatchingWorkspace";
 import { DatasetMatchingWorkspace } from "./components/matching/DatasetMatchingWorkspace";
@@ -150,48 +150,43 @@ import {
   upsertQualityInspection,
 } from "./lib/mappingQuality";
 import {
-  keyMapRevision,
+  ensureLabCheck,
   labMappingCheck,
+  newCheckRunId,
   normalizeAttrsProjection,
   resolveInspectJoinLensTarget,
   type FrozenRemapPreview,
 } from "./lib/mappingCheck";
 import {
   isHeavyPreviewFocus,
+  previewTransportNeedsEvidence,
   workspaceForPreviewTransport,
 } from "./lib/previewTransport";
+import { graphEvidence, mappingServiceFor } from "./lib/bridge";
+import { joinBindingProbe, useJoinMapBindings } from "./lib/useJoinMapBindings";
+import { isGraphEvidenceFor, STALE_MAPPING_RESULT, type AppliedMap } from "@dwhforge/application";
+import type { GraphProjection, ApplyCommitResult, ConfirmRemapCommitResult, ConfirmRemapPlan } from "@dwhforge/contracts";
 import type {
   MappingCheck,
   MappingCheckProjection,
 } from "./types/mappingCheck";
 import {
-  allowCheckDifference,
+  aggregateCellsFromOverview,
   appendMappingCheck,
-  applyConfirmRemapOntoProject,
   confirmContextStillValid,
-  confirmFrozenCheckRemap as confirmFrozenCheckRemapSvc,
-  createMappingCheck,
+  describeRecordedRun,
   findJoinHostsForMap,
   inferCheckAttrsFromJoin,
   planCheckInspect,
-  recordCheckRun,
   resolveActiveMappingCheck,
   resolveAttrsJoinBinding,
   stageFrozenRemapChanges,
   updateMappingCheckProjection,
-  type ConfirmRemapApplyIntent,
-  type ConfirmRemapApplyResult,
   type InferredCheckAttrs,
 } from "./app/mappingChecks";
-import {
-  applyMappingCreateOntoProject,
-  type MappingCreateApplyIntent,
-  type MappingCreateApplyResult,
-  type MappingCreatePlan,
-} from "./app/mappingCreate";
+import type { MappingCreateApplyResult, MappingCreatePlan } from "./app/mappingCreate";
 import { MappingCreateWizard } from "./components/MappingCreateWizard";
 import { importWriteRefusal } from "./lib/pgImport";
-import { planBatchTupleMapping, planTupleMapping } from "./app/keyMap/tupleMapping";
 import { batchContextFingerprint, BATCH_HIGH_CONFIDENCE_SCORE, BATCH_AMBIGUITY_GAP } from "./lib/joinLensBatch";
 import { joinKeyFuzzySuggest, matchingVerifyJoinTuples, matchingAcquireJoin, matchingLookupJoinCandidates, matchingVerifyJoinCandidates, matchingAuthorizeJoinSave, matchingAuthorizeBasicSave, matchingAutoEligible, matchingBasicAutoEligible, matchingRunCacheEvict } from "./lib/bridge";
 import { acknowledgeBasicReceipt, adaptBasicReport, basicPlanCompatible, collectBasicDecisions, mergeBasicLlm, reconcileBasicContext } from "./app/matching/basic";
@@ -200,7 +195,6 @@ import { matchingWriteRefusal } from "./app/matching/executionPolicy";
 import type { TupleBatchCommitResult, TupleBatchCommitReceipt } from "./lib/joinLensBatchCommit";
 import type { LensTupleMapping } from "./lib/joinLensConfirm";
 import {
-  applyKeyMapOntoProject,
   dirtyDeltaHasChanges,
   mergeFromValuesIntoMap,
   planMapFillFromLens,
@@ -211,24 +205,16 @@ import {
   settleSeedDraftAfterSave,
   normalizeKeyMapForEditor,
   refSaveResult,
-  resolveJoinStepFromCtx,
   seedSaveResult,
   sourceSaveFailed,
   sourceSaveSkipped,
   sourceSaveSynced,
-  upsertKeyMapIntoProject,
-  intentFromApplyPlan,
-  resolveApplyPlan,
-  type KeyMapApplyIntent,
-  type KeyMapApplyResult,
   type KeyMapTabSession,
 } from "./app/keyMap";
 import { useQueryPreview } from "./app/queryPreview/useQueryPreview";
 import {
   applyNormalizeToWorkspace,
-  deleteKeyMapFromWorkspace,
   emptyKeyMap,
-  findApplyKeyMapIdForJoin,
   fromColumnsEff,
   fromPartsEff,
   outputColumnsEff,
@@ -339,26 +325,40 @@ const EMPTY_LENS_ROWS: unknown[][] = [];
 type ProjectBag = {
   project: Project;
   /** Set by apply_keymap; cleared after UI handles close/error. */
-  keyMapApplyResult: KeyMapApplyResult | null;
+  keyMapApplyResult: ApplyCommitResult | null;
   /** Set by confirm_remap; cleared after UI handles save/error. */
-  confirmRemapResult: ConfirmRemapApplyResult | null;
+  confirmRemapResult: ConfirmRemapReceipt | null;
   /** Set by create_mapping; cleared after editor handoff. */
   mappingCreateResult: MappingCreateApplyResult | null;
   queryEditResult: { result: QueryEditResult; session: number } | null;
   tupleBatchResult: { token: object; error: string | null } | null;
+  /** Receipts for `accept_project` (Host-computed Mapping edits published by CAS). */
+  projectAccepts: { token: object; accepted: boolean }[];
 };
 
+/** Confirm outcome after the Host commit gate; `applied` carries the Rust plan for the editor tab. */
+type ConfirmRemapReceipt =
+  | { status: "applied"; opId: string; mapId: string; plan: ConfirmRemapPlan }
+  | { status: "stale"; opId: string; reason: string };
+
+/**
+ * Host-computed Mapping results (ADR-0056) are published only while the project is still exactly
+ * the snapshot the Host computed from (`base`); otherwise the result is discarded as stale.
+ */
 type ProjectBagAction =
   | { type: "set"; updater: (p: Project) => Project }
-  | { type: "apply_keymap"; intent: KeyMapApplyIntent }
+  | { type: "accept_project"; base: Project; next: Project; token: object }
+  | { type: "clear_project_accepts"; tokens: object[] }
+  | { type: "apply_keymap"; base: Project; next: Project; mapId: string; result: ApplyCommitResult }
   | { type: "clear_keymap_apply_result" }
-  | { type: "confirm_remap"; intent: ConfirmRemapApplyIntent }
+  | { type: "confirm_remap"; base: Project; next: Project; opId: string; mapId: string; plan: ConfirmRemapPlan;
+      result: ConfirmRemapCommitResult }
   | { type: "clear_confirm_remap_result" }
-  | { type: "create_mapping"; intent: MappingCreateApplyIntent }
+  | { type: "create_mapping"; base: Project; next: Project; opId: string; result: MappingCreateApplyResult }
   | { type: "clear_mapping_create_result" }
   | { type: "commit_tuple_batch"; expectedProject: Project; project: Project; token: object }
   | { type: "clear_tuple_batch_result" }
-  | { type: "edit_query"; edit: (editing: QueryEditingService) => QueryEditResult;
+  | { type: "accept_query_edit"; base: Project; result: QueryEditResult;
       ownerId: string; ownerUid: string | undefined; session: number }
   | { type: "clear_query_edit_result"; receipt: NonNullable<ProjectBag["queryEditResult"]> };
 
@@ -369,30 +369,37 @@ function projectBagReducer(
   switch (action.type) {
     case "set":
       return { ...state, project: action.updater(state.project) };
+    case "accept_project": {
+      const accepted = state.project === action.base;
+      return { ...state, project: accepted ? action.next : state.project,
+        projectAccepts: [...state.projectAccepts, { token: action.token, accepted }] };
+    }
+    case "clear_project_accepts":
+      return { ...state, projectAccepts: state.projectAccepts.filter(r => !action.tokens.includes(r.token)) };
     case "apply_keymap": {
-      const { project, result } = applyKeyMapOntoProject(
-        state.project,
-        action.intent,
-      );
-      return { ...state, project, keyMapApplyResult: result };
+      if (state.project !== action.base) {
+        return { ...state, keyMapApplyResult: { status: "stale", mapId: action.mapId, reason: STALE_MAPPING_RESULT } };
+      }
+      return { ...state, project: action.next, keyMapApplyResult: action.result };
     }
     case "clear_keymap_apply_result":
       return { ...state, keyMapApplyResult: null };
     case "confirm_remap": {
-      const { project, result } = applyConfirmRemapOntoProject(
-        state.project,
-        action.intent,
-      );
-      return { ...state, project, confirmRemapResult: result };
+      if (state.project !== action.base) {
+        return { ...state, confirmRemapResult: { status: "stale", opId: action.opId, reason: STALE_MAPPING_RESULT } };
+      }
+      const receipt: ConfirmRemapReceipt = action.result.status === "applied"
+        ? { status: "applied", opId: action.opId, mapId: action.result.mapId, plan: action.plan }
+        : { status: "stale", opId: action.opId, reason: action.result.reason };
+      return { ...state, project: action.next, confirmRemapResult: receipt };
     }
     case "clear_confirm_remap_result":
       return { ...state, confirmRemapResult: null };
     case "create_mapping": {
-      const { project, result } = applyMappingCreateOntoProject(
-        state.project,
-        action.intent,
-      );
-      return { ...state, project, mappingCreateResult: result };
+      if (state.project !== action.base) {
+        return { ...state, mappingCreateResult: { status: "stale", opId: action.opId, reason: STALE_MAPPING_RESULT } };
+      }
+      return { ...state, project: action.next, mappingCreateResult: action.result };
     }
     case "clear_mapping_create_result":
       return { ...state, mappingCreateResult: null };
@@ -405,10 +412,13 @@ function projectBagReducer(
     }
     case "clear_tuple_batch_result":
       return { ...state, tupleBatchResult: null };
-    case "edit_query": {
+    case "accept_query_edit": {
       if (state.project.id !== action.ownerId || state.project.project_uid !== action.ownerUid) return state;
-      const result = action.edit(createQueryEditingService(state.project));
-      return { ...state, project: result.project, queryEditResult: { result, session: action.session } };
+      // Rust computed `action.result` from `action.base`; Application CAS decides whether it may
+      // still replace the current snapshot (ADR-0056: sequencing is Application's job).
+      const accepted = acceptQueryEditResult(state.project, action.base, action.result);
+      return { ...state, project: accepted.project,
+        queryEditResult: { result: accepted.result, session: action.session } };
     }
     case "clear_query_edit_result":
       return state.queryEditResult === action.receipt ? { ...state, queryEditResult: null } : state;
@@ -425,8 +435,11 @@ function App() {
     mappingCreateResult: null,
     queryEditResult: null,
     tupleBatchResult: null,
+    projectAccepts: [],
   });
   const project = projectBag.project;
+  /** Host Join↔Mapping binding index (Rust `joinBindings`, ADR-0056) for sync presentation readers. */
+  const joinMapBindings = useJoinMapBindings(project);
   const projectRef = useRef(project);
   projectRef.current = project;
   /** Sole UI mirror of open-file path — written only via ProjectController ports.setRootPath. */
@@ -589,7 +602,7 @@ function App() {
       setError("Add a Mapping before creating a mapping check.");
       return;
     }
-    const hosts = findJoinHostsForMap(queries, map.id);
+    const hosts = findJoinHostsForMap(queries, joinMapBindings, map.id);
     if (!hosts.length) {
       setError(
         `No Join query applies Mapping “${map.name}”. Apply the map on a Join host first, then create the check.`,
@@ -694,7 +707,7 @@ function App() {
     }
   }
 
-  function confirmMappingCheckSetup(result: {
+  async function confirmMappingCheckSetup(result: {
     leftAttrs: string[];
     rightAttrs: string[];
     sampleColumns: string[];
@@ -726,19 +739,24 @@ function App() {
       setError(null);
       return;
     }
-    const created = createMappingCheck({
-      checks: project.mapping_checks ?? [],
-      keyMaps: project.workspace.key_maps ?? [],
-      queries,
-      mapId: checkSetup.mapId,
-      hostQueryId: checkSetup.hostQueryId,
-      joinStepIndex: checkSetup.joinStepIndex,
-      leftAttrs: result.leftAttrs,
-      rightAttrs: result.rightAttrs,
-      sampleColumns: result.sampleColumns,
-    });
-    if (!created.ok) {
-      setError(created.error);
+    // Check creation (binding integrity, id minting, projection normalization) is Rust-owned.
+    const base = projectRef.current;
+    let created;
+    try {
+      created = await mappingServiceFor().check.createCheck(base, {
+        mapId: checkSetup.mapId,
+        hostQueryId: checkSetup.hostQueryId,
+        ...(checkSetup.joinStepIndex != null ? { joinStepIndex: checkSetup.joinStepIndex } : {}),
+        leftAttrs: result.leftAttrs,
+        rightAttrs: result.rightAttrs,
+        sampleColumns: result.sampleColumns,
+      });
+    } catch (e) {
+      setError(typeof e === "string" ? e : String(e));
+      return;
+    }
+    if (created.kind === "refused") {
+      setError(created.message);
       return;
     }
     setProject((p) => appendMappingCheck(p, created.check));
@@ -756,6 +774,7 @@ function App() {
     if (!activeMappingCheck) return null;
     const b = resolveAttrsJoinBinding(
       project.workspace.queries,
+      joinMapBindings,
       activeMappingCheck,
     );
     if (!b) return null;
@@ -765,7 +784,7 @@ function App() {
       leftOn: b.leftOn,
       rightOn: b.rightOn,
     };
-  }, [activeMappingCheck, project.workspace.queries]);
+  }, [activeMappingCheck, project.workspace.queries, joinMapBindings]);
 
   const [activeQueryId, setActiveQueryId] = useState<string | null>(null);
   const [selectedExternalKey, setSelectedExternalKey] = useState<string | null>(
@@ -815,8 +834,30 @@ function App() {
   /** ADR-0044 Matching workspace tabs (in-process draft only). */
   const [matchingTabs, setMatchingTabs] = useState<MatchingTabSession[]>([]);
   const baselineBindings = JSON.stringify(matchingTabs.map(s => [s.id, s.targetMapId, s.joinBinding]));
-  const matchingBaselines = useMemo(() => new Map(matchingTabs.map(s => [s.id, projectMatchingBaseline(project.workspace, s)])),
-    [project.workspace, baselineBindings]);
+  /** Host-resolved Join→Mapping bindings per Matching tab, tagged with the workspace they answer for. */
+  const [matchingBindingResolutions, setMatchingBindingResolutions] = useState<
+    Record<string, { workspace: Workspace; resolution: MatchingBindingResolution }>
+  >({});
+  useEffect(() => {
+    let live = true;
+    const workspace = project.workspace;
+    for (const tab of matchingTabs) {
+      if (!tab.joinBinding) continue;
+      const id = tab.id;
+      void resolveMatchingBinding(workspace, tab).then(resolution => {
+        if (live) setMatchingBindingResolutions(cur => ({ ...cur, [id]: { workspace, resolution } }));
+      }).catch(e => {
+        if (live) setMatchingBindingResolutions(cur => ({ ...cur, [id]: { workspace, resolution: { error: String(e) } } }));
+      });
+    }
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tabs matter only through their bindings
+  }, [project.workspace, baselineBindings]);
+  const matchingBaselines = useMemo(() => new Map(matchingTabs.map(s => {
+    const entry = matchingBindingResolutions[s.id];
+    // A resolution for another workspace revision is "resolving…" (incomplete), never reused.
+    return [s.id, projectMatchingBaseline(project.workspace, s, entry?.workspace === project.workspace ? entry.resolution : null)];
+  })), [project.workspace, baselineBindings, matchingBindingResolutions]);
   const matchingDirty = matchingTabs.some((t) => (t.decisions.length > 0));
   const matchingTabsLiveRef = useRef(matchingTabs);
   matchingTabsLiveRef.current = matchingTabs;
@@ -899,6 +940,7 @@ function App() {
   const [projectLifecycleError, setProjectLifecycleError] = useState<string | null>(null);
   const error = projectLifecycleError ?? queryError;
   const querySessionGenerationRef = useRef(0);
+  const queryEditQueueRef = useRef<Promise<void>>(Promise.resolve());
   /** Bottom dock: sample rows vs generated model SQL (H0 projection; H1 editable later). */
   const [bottomTab, setBottomTab] = useState<"data" | "model">("data");
   const queryContextRef = useRef<QueryContext | null>(null);
@@ -1025,6 +1067,29 @@ function App() {
     selectedStepIndex,
   ]);
 
+  /**
+   * Rust graph evidence for render-time readers (Join Lens availability, heavy-preview hint).
+   * The renderer only holds Rust's answer for an exact revision; until it arrives (or if the
+   * Host call fails) readers see null and refuse/hide explicitly — never a local graph walk.
+   */
+  const [graphForRender, setGraphForRender] = useState<GraphProjection | null>(null);
+  const evidenceFocusId = dataWorkspace?.focus_query_id || activeQueryId || focusQueryId;
+  useEffect(() => {
+    let cancelled = false;
+    const ws = project.workspace;
+    const timer = setTimeout(() => {
+      graphEvidence.ensure(ws, { upstreamRoots: evidenceFocusId ? [evidenceFocusId] : [] })
+        .then((graph) => { if (!cancelled) setGraphForRender(graph); })
+        .catch((e) => {
+          if (cancelled) return;
+          setGraphForRender(null);
+          console.error("Rust graph evidence unavailable:", e);
+        });
+    }, 150);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [project.workspace.queries, project.workspace.key_maps, evidenceFocusId]);
+  const renderGraphEvidence = isGraphEvidenceFor(graphForRender, project.workspace) ? graphForRender : null;
+
   const setQueries = useCallback(
     (updater: (prev: QueryDef[]) => QueryDef[]) => {
       setProject((p) => {
@@ -1140,18 +1205,19 @@ function App() {
     setModelError(null);
     const session = querySessionGenerationRef.current;
     const context = queryContextRef.current!;
-    const modelWs = workspaceForPreviewTransport({
-      ...project.workspace,
-      focus_query_id: id,
-    });
-    void previewDbtModel(
-      modelWs,
-      id,
-      projectDialect(project),
-      connections,
-      sources,
-      projectRefContext(project, projectPath),
-    )
+    const focusWs = { ...project.workspace, focus_query_id: id };
+    // Which Mapping rows the emit needs is Rust evidence; evidence is bound to this exact revision.
+    void (previewTransportNeedsEvidence(focusWs)
+      ? graphEvidence.ensure(project.workspace, { upstreamRoots: [id] })
+      : Promise.resolve(null))
+      .then((graph) => previewDbtModel(
+        workspaceForPreviewTransport(focusWs, graph),
+        id,
+        projectDialect(project),
+        connections,
+        sources,
+        projectRefContext(project, projectPath),
+      ))
       .then((m) => {
         if (!cancelled && session === querySessionGenerationRef.current && contextIsCurrent(context)) {
           setModelPreview(m);
@@ -1218,12 +1284,32 @@ function App() {
       if (map) openKeyMapEditor(map);
     },
     openMatching: (id) => setCenterTab(matchingTab(id)),
+    graph: (workspace) => graphEvidence.ensure(workspace),
   });
 
-  function openMatchingSession(session: MatchingTabSession) {
+  /** Rust-owned Join→Mapping binding (strict-attached) for a Matching tab's frozen Join. */
+  async function resolveMatchingBinding(workspace: Workspace, session: MatchingTabSession): Promise<MatchingBindingResolution> {
+    const b = session.joinBinding;
+    if (!b) return null;
+    return mappingServiceFor().tuple.resolve(workspace, { hostQueryId: b.hostQueryId, joinStepIndex: b.joinStepIndex,
+      rightQueryId: b.rightQueryId, leftOn: [...b.leftOn], rightOn: [...b.rightOn] }, true);
+  }
+
+  /** Rust graph evidence for the live project, then the Join's input-revision target. */
+  async function captureJoinTargetNow(hostQueryId: string, joinStepIndex: number) {
+    // Evidence describes one immutable workspace; retry if the project moved while Rust answered.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = projectRef.current;
+      const graph = await graphEvidence.ensure(current.workspace);
+      if (projectRef.current.workspace === current.workspace) return captureJoinTarget(current, hostQueryId, joinStepIndex, graph);
+    }
+    throw new Error("Project kept changing while reading Rust graph evidence for the Join target.");
+  }
+
+  async function openMatchingSession(session: MatchingTabSession) {
     const lensCtx = session.lensCtx;
     const bound = lensCtx && lensCtx.navigationTarget === undefined ? { ...session, lensCtx: {
-      ...lensCtx, navigationTarget: captureJoinTarget(projectRef.current, lensCtx.hostQueryId, lensCtx.joinStepIndex),
+      ...lensCtx, navigationTarget: await captureJoinTargetNow(lensCtx.hostQueryId, lensCtx.joinStepIndex),
     } } : session;
     setMatchingTabs((tabs) => [...tabs.filter((t) => t.id !== bound.id), bound]);
     queryNavigation.openMatching(bound.id);
@@ -1585,10 +1671,10 @@ function App() {
     setBottomTab("data");
     setJoinLensOn(true);
     joinController.clearSample();
-    const idx = resolveJoinStepFromCtx(ws, joinCtx);
-    if (idx != null) {
-      setSelectedStepIndex(idx);
-    }
+    // Join identity after an Apply insert shifts steps; the Host resolves the same Join (ADR-0056).
+    void mappingServiceFor().apply.joinStep({ ...projectRef.current, workspace: ws }, joinCtx).then((idx) => {
+      if (idx != null) setSelectedStepIndex(idx);
+    }).catch(() => undefined);
     // Re-enter No match (map was opened from Lens unmatched / Suggest flow).
     setForceProbeNonce((n) => n + 1);
   }
@@ -1636,8 +1722,11 @@ function App() {
     if (!receipt.error && projectBag.project === pending.project && pending.session === querySessionGenerationRef.current) {
       setTupleBatchAppliedContext(pending.receipt);
       patchKeyMapTab(pending.map.id, { map: pending.map, joinCtx: pending.joinCtx });
-      const index = resolveJoinStepFromCtx(projectBag.project.workspace, pending.joinCtx);
-      if (index != null && !pending.receipt.matchingSessionId) setSelectedStepIndex(index);
+      if (!pending.receipt.matchingSessionId) {
+        void mappingServiceFor().apply.joinStep(projectBag.project, pending.joinCtx).then((index) => {
+          if (index != null) setSelectedStepIndex(index);
+        }).catch(() => undefined);
+      }
       setExportMsg(`Applied ${pending.count} accepted tuple${pending.count === 1 ? "" : "s"} · ${pending.map.id}`);
     }
     // Resolve only after reducer acknowledgement, never inside a React updater.
@@ -1647,6 +1736,40 @@ function App() {
         : pending.receipt);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- receipt owns this prepared transaction
   }, [projectBag.tupleBatchResult]);
+
+  // Resolve `acceptProjectEdit` promises only after the reducer's CAS decision is rendered.
+  const projectAcceptWaiters = useRef(new Map<object, (accepted: boolean) => void>());
+  useEffect(() => {
+    const receipts = projectBag.projectAccepts;
+    if (!receipts.length) return;
+    dispatchProject({ type: "clear_project_accepts", tokens: receipts.map(r => r.token) });
+    for (const r of receipts) {
+      projectAcceptWaiters.current.get(r.token)?.(r.accepted);
+      projectAcceptWaiters.current.delete(r.token);
+    }
+  }, [projectBag.projectAccepts]);
+
+  /** orchestration: CAS-publish a Host-computed project (Rust computes, Application sequences). */
+  function acceptProjectEdit(base: Project, next: Project): Promise<boolean> {
+    const token = {};
+    return new Promise((resolve) => {
+      projectAcceptWaiters.current.set(token, resolve);
+      dispatchProject({ type: "accept_project", base, next, token });
+    });
+  }
+
+  /**
+   * orchestration: run a Host Mapping edit against the latest project and publish it by CAS,
+   * retrying on a concurrent edit (never overwrites newer state).
+   */
+  async function commitMappingEdit(compute: (base: Project) => Promise<Project>): Promise<Project> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const base = projectRef.current;
+      const next = await compute(base);
+      if (await acceptProjectEdit(base, next)) return next;
+    }
+    throw new Error(STALE_MAPPING_RESULT);
+  }
 
   // After apply_keymap commits into projectBag — close tab or show error (never
   // read apply outcome from impure setProject locals).
@@ -1668,7 +1791,7 @@ function App() {
       );
       return;
     }
-    closeKeyMapTab(result.mapId, result.workspace);
+    closeKeyMapTab(result.mapId, projectBag.project.workspace);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- closeKeyMapTab closes over latest tabs/project
   }, [projectBag.keyMapApplyResult]);
 
@@ -1687,19 +1810,18 @@ function App() {
       setError(result.reason);
       return;
     }
+    const { nextMap, dirtyDelta, message } = result.plan;
     patchKeyMapTab(result.mapId, (s) => ({
       ...s,
-      map: { ...result.nextMap, id: s.map.id },
-      dirtyDelta: result.dirtyDelta,
+      map: { ...nextMap, id: s.map.id },
+      dirtyDelta,
       localDraft: true,
     }));
     setFrozenRemap(null);
-    setExportMsg(result.message);
+    setExportMsg(message);
     setCenterTab(QUALITY_WORKSPACE_TAB);
     lastCheckRunFingerprint.current = null;
-    void saveKeyMapToProject(result.nextMap, {
-      dirtyDelta: result.dirtyDelta,
-    });
+    void saveKeyMapToProject(nextMap, { dirtyDelta });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- save/patch close over latest handlers
   }, [projectBag.confirmRemapResult]);
 
@@ -2304,10 +2426,30 @@ function App() {
     await lifecycle.loadLab(id);
   }
 
-  function commitQueryEdit(edit: (editing: QueryEditingService) => QueryEditResult) {
-    const owner = projectRef.current;
-    dispatchProject({ type: "edit_query", edit, ownerId: owner.id,
-      ownerUid: owner.project_uid, session: querySessionGenerationRef.current });
+  /**
+   * Run one Query edit through Host `query_edit` (Rust authority). Edits are serialized so each
+   * binds to the latest accepted snapshot; the reducer CAS still refuses any result whose base
+   * is no longer current (e.g. project replaced or another mutation committed meanwhile).
+   */
+  function commitQueryEdit(edit: (editing: QueryEditingService) => Promise<QueryEditResult>): Promise<void> {
+    const run = async () => {
+      const owner = projectRef.current;
+      const session = querySessionGenerationRef.current;
+      let result: QueryEditResult;
+      try {
+        result = await edit(queryEditingFor(owner));
+      } catch (e) {
+        if (session === querySessionGenerationRef.current) setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      dispatchProject({ type: "accept_query_edit", base: owner, result, ownerId: owner.id,
+        ownerUid: owner.project_uid, session });
+      // Let React commit the accepted snapshot before the next queued edit binds to it.
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    };
+    const next = queryEditQueueRef.current.then(run, run);
+    queryEditQueueRef.current = next;
+    return next;
   }
 
   function applyJoinTo(
@@ -2460,8 +2602,14 @@ function App() {
   }
 
   /** Drop a query node: remove from workspace, scrub Join/Append refs, fix focus. */
-  function removeQueryOnCanvas(queryId: string) {
-    const prepared = createQueryEditingService(projectRef.current).prepareRemoveQuery({ queryId });
+  async function removeQueryOnCanvas(queryId: string) {
+    let prepared;
+    try {
+      prepared = await queryEditingFor(projectRef.current).prepareRemoveQuery({ queryId });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
     if (!prepared.ok) {
       setError(prepared.error.message);
       return;
@@ -2584,12 +2732,12 @@ function App() {
     if (activeQueryId) queryNavigation.openQuery(activeQueryId, { stepIndex: index });
   }
 
-  function showReconLabStart() {
+  async function showReconLabStart() {
     if (!activeLabTask) return;
     const target = reconJoinTarget(project.workspace);
     if (!target) return;
     setLabTask((task) => task ? { ...task, hints: true, completed: false } : null);
-    queryNavigation.inspectJoin(captureJoinTarget(projectRef.current, target.queryId, target.stepIndex));
+    void queryNavigation.inspectJoin(await captureJoinTargetNow(target.queryId, target.stepIndex));
   }
 
   function navigateReconView(view: ReconView) {
@@ -2751,8 +2899,15 @@ function App() {
         return result;
       }
     }
-    // Persist to project AST first (local). External sync reports separately.
-    setProject((p) => upsertKeyMapIntoProject(p, map));
+    // Persist to project AST first (local; Rust owns the AST form + Apply snapshot sync).
+    // External sync reports separately.
+    try {
+      await commitMappingEdit((base) => mappingServiceFor().apply.upsert(base, map));
+    } catch (e) {
+      const result = sourceSaveSkipped(String(e instanceof Error ? e.message : e));
+      setError(result.message);
+      return result;
+    }
     setSelectedKeyMapId(map.id);
     const kind = map.storage?.kind ?? "seed";
     if (kind === "seed") {
@@ -2926,15 +3081,21 @@ function App() {
     setTreeExpanded((e) => ({ ...e, keyMaps: true }));
   }
 
-  function handleMappingCreateConfirm(plan: MappingCreatePlan) {
+  async function handleMappingCreateConfirm(plan: MappingCreatePlan) {
     const opId = `create_${Date.now().toString(36)}_${Math.random()
       .toString(36)
       .slice(2, 8)}`;
+    // Rust re-validates the plan (freshness, identity, collisions) against the LATEST project
+    // and returns the folded project; the reducer publishes it only if nothing moved meanwhile.
+    const base = projectRef.current;
     pendingMappingCreateOpIdRef.current = opId;
-    dispatchProject({
-      type: "create_mapping",
-      intent: { opId, plan },
-    });
+    try {
+      const { project: next, result } = await mappingServiceFor().create.commit(base, opId, plan);
+      dispatchProject({ type: "create_mapping", base, next, opId, result });
+    } catch (e) {
+      pendingMappingCreateOpIdRef.current = null;
+      setError(`Mapping create failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   function handleRenameKeyMap(mapId: string, name: string) {
@@ -2955,10 +3116,9 @@ function App() {
     const isSeed =
       !map?.storage || map.storage.kind === "seed";
 
-    setProject((p) => {
-      const { workspace } = deleteKeyMapFromWorkspace(p.workspace, mapId);
-      return { ...p, workspace };
-    });
+    // Removal (map + every ApplyKeyMap step referencing it) is a Rust graph mutation.
+    void commitMappingEdit(async (base) => (await mappingServiceFor().apply.remove(base, mapId)).project)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     if (selectedKeyMapId === mapId) setSelectedKeyMapId(null);
     closeKeyMapTab(mapId);
 
@@ -3017,7 +3177,8 @@ function App() {
       cellPatches,
     });
     // Persist into the project so Join Lens can hide mapped unmatched keys immediately.
-    setProject((p) => upsertKeyMapIntoProject(p, merged));
+    void commitMappingEdit((base) => mappingServiceFor().apply.upsert(base, merged))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     openKeyMapEditor(merged, {
       suggestedFrom: fromValues,
       suggestedFromParts: fromParts,
@@ -3039,10 +3200,14 @@ function App() {
     }
     const projectIdAtStart = projectAtStart.id;
     const bindingAtStart = keyMapBindingFingerprint(mapAtStart);
-    const revisionAtStart = keyMapRevision(
-      mapAtStart,
-      projectAtStart.workspace,
-    );
+    // Rust-minted map revision at the moment of Confirm; compared only Rust-to-Rust.
+    let revisionAtStart: string;
+    try {
+      revisionAtStart = await mappingServiceFor().check.mapRevision(projectAtStart, mapAtStart.id);
+    } catch (e) {
+      setError(typeof e === "string" ? e : String(e));
+      return;
+    }
 
     confirmRemapInFlightRef.current = true;
     setConfirmRemapBusy(true);
@@ -3111,6 +3276,15 @@ function App() {
       const liveMap = (liveProject.workspace.key_maps ?? []).find(
         (m) => m.id === frozenAtStart.map_id,
       );
+      let liveMapRevision: string;
+      try {
+        liveMapRevision = liveMap
+          ? await mappingServiceFor().check.mapRevision(liveProject, liveMap.id)
+          : "missing_map";
+      } catch (e) {
+        setError(typeof e === "string" ? e : String(e));
+        return;
+      }
       const stale = confirmContextStillValid({
         frozenAtStart,
         liveFrozen,
@@ -3119,13 +3293,13 @@ function App() {
         bindingAtStart,
         liveMap,
         bindingOf: keyMapBindingFingerprint,
-        workspace: liveProject.workspace,
+        liveMapRevision,
       });
       if (stale) {
         setError(stale);
         return;
       }
-      if (keyMapRevision(liveMap!, liveProject.workspace) !== revisionAtStart) {
+      if (liveMapRevision !== revisionAtStart) {
         setError(
           "Mapping changed while reading baselines — refresh the remap preview.",
         );
@@ -3135,36 +3309,45 @@ function App() {
       const openTab = keyMapTabsLiveRef.current.find(
         (t) => t.map.id === frozenAtStart.map_id,
       );
-      const result = confirmFrozenCheckRemapSvc({
-        frozen: liveFrozen!,
-        workspace: liveProject.workspace,
-        checks: liveProject.mapping_checks ?? [],
-        priorEntries,
-        openTabDirty: openTab?.dirtyDelta,
-        openTabLocalDraft: openTab?.localDraft,
+      // Confirm gates (input/map revisions, unrelated drafts, SCD refusal, next map + dirty delta)
+      // are Rust-owned; the lab check bootstrap is orchestration seeding.
+      const checks = ensureLabCheck(liveProject.mapping_checks ?? []);
+      const mapping = mappingServiceFor();
+      const plan = await mapping.check.confirm(liveProject, liveFrozen!, checks, {
+        ...(priorEntries ? { priorEntries } : {}),
+        openTab: {
+          ...(openTab?.dirtyDelta ? { dirtyDelta: openTab.dirtyDelta } : {}),
+          ...(openTab?.localDraft ? { localDraft: true } : {}),
+        },
       });
-      if (!result.ok) {
-        setError(result.error);
+      if ("error" in plan) {
+        setError(plan.error);
         return;
       }
 
-      // Commit via reducer (like apply_keymap) — effects run only on applied.
+      // Commit gate: Rust re-checks identity/binding/revision against the project it is given;
+      // the reducer publishes the result only if the project is still that exact snapshot.
       const opId = `confirm_${Date.now().toString(36)}_${Math.random()
         .toString(36)
         .slice(2, 8)}`;
+      const base = projectRef.current;
       pendingConfirmOpIdRef.current = opId;
-      dispatchProject({
-        type: "confirm_remap",
-        intent: {
+      try {
+        const committed = await mapping.check.commitConfirm(base, {
           opId,
-          nextMap: result.nextMap,
-          dirtyDelta: result.dirtyDelta,
-          message: result.message,
+          nextMap: plan.nextMap,
           projectIdAtStart,
           bindingAtStart,
           expectedMapRevision: frozenAtStart.expected_map_revision,
-        },
-      });
+        });
+        dispatchProject({
+          type: "confirm_remap", base, next: committed.project, opId,
+          mapId: frozenAtStart.map_id, plan, result: committed.result,
+        });
+      } catch (e) {
+        pendingConfirmOpIdRef.current = null;
+        setError(typeof e === "string" ? e : String(e));
+      }
       // Busy/in-flight cleared by confirmRemapResult effect (or finally if no dispatch).
       return;
     } finally {
@@ -3179,7 +3362,7 @@ function App() {
    * ADR-0042: Apply accepted from Join Lens Auto — merge into KeyMap + ApplyKeyMap
    * without opening the Mapping tab (confirm stays in Lens).
    */
-  function handleApplyAcceptedFromLens(
+  async function handleApplyAcceptedFromLens(
     fromValues: string[],
     toValues: string[],
     opts?: {
@@ -3226,10 +3409,8 @@ function App() {
     const applyLeftOn = joinCtx.applyLeftOn ?? [
       joinCtx.leftOn[0] ?? "key",
     ];
-    const preferredId = findApplyKeyMapIdForJoin(
-      project.workspace,
-      joinCtx,
-    );
+    const mapping = mappingServiceFor();
+    const preferredId = await mapping.apply.joinBinding(project, joinBindingProbe(joinCtx));
     const preferred = preferredId
       ? maps.find((m) => m.id === preferredId)
       : undefined;
@@ -3298,43 +3479,45 @@ function App() {
         }),
       };
     }
-    const withMap = upsertKeyMapIntoProject(project, merged);
-    const liveMap =
-      (withMap.workspace.key_maps ?? []).find((m) => m.id === merged.id) ??
-      merged;
-    const plan = resolveApplyPlan(
-      liveMap,
-      joinCtx,
-      "left",
-      undefined,
-      withMap.workspace,
-    );
-    if ("error" in plan) {
-      setProject(() => withMap);
-      setError(plan.error);
+    // One atomic Host transaction: upsert Mapping → resolve ApplyPlan → fold into the Join.
+    // Rust refuses without publishing the fold; the scalar path still keeps the mapping rows.
+    let outcome: AppliedMap | null = null;
+    let publishError: string | null = null;
+    try {
+      await commitMappingEdit(async (base) => {
+        outcome = await mapping.apply.applyMap(base, merged, joinCtx, "left");
+        return outcome.status === "applied" ? outcome.project : (outcome.project ?? base);
+      });
+    } catch (e) {
+      publishError = e instanceof Error ? e.message : String(e);
+    }
+    const done = outcome as AppliedMap | null;
+    if (publishError || !done) {
+      setError(publishError ?? "Apply could not be prepared.");
       return;
     }
-    const fold = applyKeyMapOntoProject(withMap, intentFromApplyPlan(plan));
-    setProject(() => fold.project);
-    if (fold.result.status === "ok") {
+    if (done.status === "refused") {
+      setError(done.error);
+      return;
+    }
+    if (done.result.status === "ok") {
+      const mapId = done.result.mapId;
       setExportMsg(
-        `Applied ${fromValues.length} accepted alias${fromValues.length === 1 ? "" : "es"} · ${fold.result.mapId}`,
+        `Applied ${fromValues.length} accepted alias${fromValues.length === 1 ? "" : "es"} · ${mapId}`,
       );
-      patchKeyMapTab(fold.result.mapId, (s) => {
+      patchKeyMapTab(mapId, (s) => {
         const nextMap =
-          (fold.project.workspace.key_maps ?? []).find(
-            (m) => m.id === fold.result.mapId,
-          ) ?? s.map;
+          (done.project.workspace.key_maps ?? []).find((m) => m.id === mapId) ?? s.map;
         return { ...s, map: nextMap, joinCtx };
       });
-    } else if (fold.result.status === "stale") {
+    } else if (done.result.status === "stale") {
       setError(
-        fold.result.reason ||
+        done.result.reason ||
           "Mapping changed while applying — review Auto and Apply accepted again.",
       );
     } else {
       setError(
-        fold.result.reason?.trim() ||
+        done.result.reason?.trim() ||
           "Join changed while applying — mapping rows were saved; re-open Apply.",
       );
     }
@@ -3359,7 +3542,12 @@ function App() {
     const fingerprint = batchContextFingerprint(atStart.workspace, target.hostQueryId, target.joinStepIndex,
       atStart.connections ?? [], atStart.sources ?? [], projectRefContext(atStart, projectPath));
     if (fingerprint !== contextFingerprint) return { status: "error", error: "Join context changed. Reopen Find Matches and review the batch again." };
-    const planned = planBatchTupleMapping(atStart.workspace, { ...target, probeSide: "left" }, selections, matchingOwner?.mergeItems);
+    const mapping = mappingServiceFor();
+    let planned;
+    try {
+      planned = await mapping.tuple.plan(atStart.workspace, { ...target, probeSide: "left" }, selections,
+        { batch: true, ...(matchingOwner?.mergeItems ? { authorized: matchingOwner.mergeItems } : {}) });
+    } catch (e) { return { status: "error", error: `Tuple plan unavailable: ${String(e)}. No batch changes were applied.` }; }
     if ("error" in planned) return { status: "error", error: planned.error };
     const writeRefusal = importWriteRefusal(atStart.pg_import, planned.map.id);
     if (writeRefusal) return { status: "error", error: writeRefusal };
@@ -3369,21 +3557,24 @@ function App() {
       return { status: "error", error: "This Mapping has unsaved edits or a Save in progress. Save or discard those edits before applying a batch." };
     }
     // Prepare privately. Neither Mapping rows nor graph changes are published
-    // unless all output bindings resolve and the established Apply fold succeeds.
-    const withMap = upsertKeyMapIntoProject(atStart, planned.map);
-    const plan = resolveApplyPlan(planned.map, planned.joinCtx, "left", {
-      side: "left", bindings: planned.joinCtx.outputBindingsLeft!,
-    }, withMap.workspace);
-    if ("error" in plan) return { status: "error", error: plan.error };
-    const folded = applyKeyMapOntoProject(withMap, intentFromApplyPlan(plan));
+    // unless all output bindings resolve and the established Apply fold succeeds (Rust, atomic).
+    let applied: AppliedMap;
+    try {
+      applied = await mapping.apply.applyMap(atStart, planned.map, planned.joinCtx, "left",
+        { side: "left", bindings: planned.joinCtx.outputBindingsLeft ?? [] });
+    } catch (e) { return { status: "error", error: `Apply unavailable: ${String(e)}. No batch changes were applied.` }; }
     if (String(import.meta.env.DWH_E2E ?? "") === "1" && (window as unknown as { __dwhE2eFailTupleApply?: boolean }).__dwhE2eFailTupleApply) {
       delete (window as unknown as { __dwhE2eFailTupleApply?: boolean }).__dwhE2eFailTupleApply;
-      // E2E-only fault after real private fold, before the common failure/publication gate.
-      folded.result = { status: "join_gone", mapId: planned.map.id, reason: "Injected Apply preparation failure" };
+      // E2E-only fault after the real private fold, before the common failure/publication gate.
+      return { status: "error", error: "Injected Apply preparation failure" };
     }
-    if (folded.result.status !== "ok") return { status: "error", error: folded.result.reason || "Join changed. No batch changes were applied." };
+    if (applied.status === "refused") return { status: "error", error: applied.error || "Join changed. No batch changes were applied." };
+    if (applied.result.status !== "ok") {
+      return { status: "error", error: ("reason" in applied.result ? applied.result.reason : undefined) || "Join changed. No batch changes were applied." };
+    }
+    const folded = { project: applied.project };
     const token = {};
-    const resultingIndex = resolveJoinStepFromCtx(folded.project.workspace, planned.joinCtx);
+    const resultingIndex = await mapping.apply.joinStep(folded.project, planned.joinCtx);
     if (resultingIndex == null) return { status: "error", error: "Cannot locate the resulting Join. No batch changes were applied." };
     const receipt: TupleBatchCommitReceipt = { status: "applied", appliedCount: selections.length,
       matchingSessionId: matchingOwner?.sessionId, matchingRunId: matchingOwner?.runId,
@@ -3445,8 +3636,9 @@ function App() {
   }
 
   /** The authorized rows and Apply use the same current document, never a review-state copy. */
-  function matchingMapSnapshotsForSave(session: MatchingTabSession) {
-    return matchingMapRows(projectMatchingBaseline(projectRef.current.workspace, session));
+  async function matchingMapSnapshotsForSave(session: MatchingTabSession) {
+    const workspace = projectRef.current.workspace;
+    return matchingMapRows(projectMatchingBaseline(workspace, session, await resolveMatchingBinding(workspace, session)));
   }
 
   function applyMatchingMaterialized(session: MatchingTabSession, materialized: Pick<MatchingJoinMaterialized, "sourceParts" | "outputValues">[], mergeItems: MatchingMergeItem[]): Promise<TupleBatchCommitResult> {
@@ -3475,7 +3667,7 @@ function App() {
     };
     mapWritesInFlight.current++;
     try {
-      const authorization = matchingAuthorizationRequest(session, projectRefContext(before, projectPathRef.current), matchingMapSnapshotsForSave(session));
+      const authorization = matchingAuthorizationRequest(session, projectRefContext(before, projectPathRef.current), await matchingMapSnapshotsForSave(session));
       if (authorization.producer !== "basic") return refused("Basic run is unavailable.");
       const authorized = await matchingAuthorizeBasicSave(authorization.args);
       if (!authorizationMatchesReview(session, authorized)) return refused("Host authorize returned mismatched evidence. Draft retained.");
@@ -3493,13 +3685,14 @@ function App() {
         || !verificationMatchesAuthorization(authorized, verified)) return refused("Context changed during live verification. Draft retained.");
       const result = await applyMatchingMaterialized(session, verified.materialized, authorized.mergeItems);
       if (result.status === "error") return { status: "error", message: result.error };
+      const navigationTarget = await captureJoinTargetNow(b.hostQueryId, result.joinStepIndex);
       const current = projectRef.current;
       const latest = matchingTabsLiveRef.current.find(s => s.id === session.id);
       if (!latest) return refused("Matching session was closed before acknowledgement. Inspect the project.");
       if (matchingSaveRevision(latest) !== revision) return refused("Matching review changed before acknowledgement. Inspect the project; the current draft was not cleared.");
       const acknowledged = acknowledgeBasicReceipt(latest, result, `${current.project_uid}:${querySessionGenerationRef.current}`,
         batchContextFingerprint(current.workspace, b.hostQueryId, result.joinStepIndex, current.connections ?? [], current.sources ?? [], projectRefContext(current, projectPathRef.current)),
-        captureJoinTarget(current, b.hostQueryId, result.joinStepIndex));
+        navigationTarget);
       if ("error" in acknowledged) return refused(acknowledged.error);
       return { status: "saved", message: `Applied ${result.appliedCount} complete tuple mappings. Save the project file separately.`, session: acknowledged };
     } catch (e) { return { status: "error", message: String(e) }; }
@@ -3559,7 +3752,7 @@ function App() {
     mapWritesInFlight.current++;
     try {
       let appliedReceipt: TupleBatchCommitReceipt | null = null;
-      const mapRows = matchingMapSnapshotsForSave(session);
+      const mapRows = await matchingMapSnapshotsForSave(session);
       const outcome = await commitAdvancedMatchingSvc(session, {
         execution: advancedExecutionContext(), mapRows,
         isContextCurrent: (s) => {
@@ -3582,7 +3775,7 @@ function App() {
         },
         navigationTarget: () => {
           const index = appliedReceipt?.joinStepIndex ?? b.joinStepIndex;
-          return captureJoinTarget(projectRef.current, b.hostQueryId, index);
+          return captureJoinTargetNow(b.hostQueryId, index);
         },
         latest: () => matchingTabsLiveRef.current.find(s => s.id === session.id),
       });
@@ -3614,18 +3807,24 @@ function App() {
         setError("Full tuple Mapping is unavailable in frozen Check remap. Open the live Join to map all fields.");
         return;
       }
-      const planned = planTupleMapping(project.workspace, {
-        ...joinLensTarget,
-        probeSide: "left",
-      }, opts.tupleMapping);
-      if ("error" in planned) { setError(planned.error); return; }
-      const session = keyMapTabsLiveRef.current.find((tab) => tab.map.id === planned.map.id);
-      if (session?.localDraft || session?.saveInFlight) {
-        setError("This Mapping has unsaved edits or a Save in progress. Save or discard those edits before adding a tuple.");
-        return;
-      }
-      setProject((p) => upsertKeyMapIntoProject(p, planned.map));
-      openKeyMapEditor(planned.map, { joinCtx: planned.joinCtx });
+      const mapping = mappingServiceFor();
+      const baseProject = projectRef.current;
+      void (async () => {
+        let planned;
+        try {
+          planned = await mapping.tuple.plan(baseProject.workspace, { ...joinLensTarget, probeSide: "left" }, [opts.tupleMapping!]);
+        } catch (e) { setError(`Tuple plan unavailable: ${String(e)}`); return; }
+        if ("error" in planned) { setError(planned.error); return; }
+        const session = keyMapTabsLiveRef.current.find((tab) => tab.map.id === planned.map.id);
+        if (session?.localDraft || session?.saveInFlight) {
+          setError("This Mapping has unsaved edits or a Save in progress. Save or discard those edits before adding a tuple.");
+          return;
+        }
+        try {
+          await commitMappingEdit((base) => mapping.apply.upsert(base, planned.map));
+        } catch (e) { setError(e instanceof Error ? e.message : String(e)); return; }
+        openKeyMapEditor(planned.map, { joinCtx: planned.joinCtx });
+      })();
       setMapSwitchOffer(null);
       return;
     }
@@ -3708,46 +3907,52 @@ function App() {
     }
 
     // Most common: Join already has ApplyKeyMap → open that map directly.
-    const preferredId = findApplyKeyMapIdForJoin(
-      project.workspace,
-      joinCtx,
-    );
-    const preferred = preferredId
-      ? maps.find((m) => m.id === preferredId)
-      : undefined;
-    if (preferred) {
-      openMapWithFromValues(
-        preferred,
-        fromValues,
-        joinCtx,
-        toValues,
-        fromParts,
-        cellPatches,
-      );
-      setMapSwitchOffer({
-        fromValues,
-        toValues,
-        fromParts,
-        joinCtx,
-        preferredMapId: preferred.id,
-      });
-      return;
-    }
+    // The Join→Mapping binding is Rust-owned (`joinBinding`); open the wired map when one exists.
+    void (async () => {
+      let preferredId: string | undefined;
+      try {
+        preferredId = await mappingServiceFor().apply.joinBinding(projectRef.current, joinBindingProbe(joinCtx));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      const preferred = preferredId
+        ? maps.find((m) => m.id === preferredId)
+        : undefined;
+      if (preferred) {
+        openMapWithFromValues(
+          preferred,
+          fromValues,
+          joinCtx,
+          toValues,
+          fromParts,
+          cellPatches,
+        );
+        setMapSwitchOffer({
+          fromValues,
+          toValues,
+          fromParts,
+          joinCtx,
+          preferredMapId: preferred.id,
+        });
+        return;
+      }
 
-    // No ApplyKeyMap yet — pick target (create new still available).
-    const colHint = (joinCtx.leftOn[0] ?? joinCtx.rightOn[0] ?? "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "");
-    const suggested =
-      (colHint
-        ? maps.find((m) => {
-            const hay = `${m.id} ${m.name}`.toLowerCase();
-            return colHint.length >= 3 && hay.includes(colHint);
-          })
-        : undefined) ?? maps[0]!;
-    setMapPickChoice(suggested.id);
-    setMapPickPending({ fromValues, toValues, fromParts, joinCtx });
-    setMapSwitchOffer(null);
+      // No ApplyKeyMap yet — pick target (create new still available).
+      const colHint = (joinCtx.leftOn[0] ?? joinCtx.rightOn[0] ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "");
+      const suggested =
+        (colHint
+          ? maps.find((m) => {
+              const hay = `${m.id} ${m.name}`.toLowerCase();
+              return colHint.length >= 3 && hay.includes(colHint);
+            })
+          : undefined) ?? maps[0]!;
+      setMapPickChoice(suggested.id);
+      setMapPickPending({ fromValues, toValues, fromParts, joinCtx });
+      setMapSwitchOffer(null);
+    })();
   }
 
   function openMapPickerFromSwitchOffer() {
@@ -5440,7 +5645,7 @@ function App() {
                   onCanvas={() => openMappingQualityCanvas()}
                   deltaNote={checkDeltaNote}
                   allowNote={checkAllowNote}
-                  onCheckRun={({
+                  onCheckRun={async ({
                     cells,
                     totalPositions,
                     cellsIncomplete,
@@ -5449,44 +5654,57 @@ function App() {
                     unmappedPositions,
                   }) => {
                     const check = activeMappingCheck ?? labMappingCheck();
-                    const recorded = recordCheckRun({
-                      project,
-                      check,
-                      cells,
-                      totalPositions,
-                      cellsIncomplete,
-                      groupCount,
-                      coveredPositions,
-                      unmappedPositions,
-                    });
-                    setCheckDeltaNote(recorded.deltaNote);
+                    // CheckRun building (input revisions, comparability, attribution) is Rust-owned;
+                    // Application supplies only the clock and run id.
+                    let recorded;
+                    try {
+                      recorded = await mappingServiceFor().check.recordRun(project, check, {
+                        runId: newCheckRunId(),
+                        now: new Date().toISOString(),
+                        cells: aggregateCellsFromOverview(cells),
+                        totalPositions,
+                        cellsIncomplete: Boolean(cellsIncomplete),
+                        ...(groupCount != null ? { groupCount } : {}),
+                        ...(coveredPositions != null ? { coveredPositions } : {}),
+                        ...(unmappedPositions != null ? { unmappedPositions } : {}),
+                      });
+                    } catch (e) {
+                      setError(`Check run not recorded: ${e instanceof Error ? e.message : String(e)}`);
+                      return;
+                    }
+                    setCheckDeltaNote(describeRecordedRun(recorded));
                     lastCheckRunFingerprint.current = recorded.run.id;
                     setProject((p) => ({
                       ...p,
-                      mapping_checks: recorded.mapping_checks,
-                      mapping_check_runs: recorded.mapping_check_runs,
+                      mapping_checks: recorded.mappingChecks,
+                      mapping_check_runs: recorded.mappingCheckRuns,
                     }));
                   }}
-                  onAllowDifference={(groupKey, explanation) => {
+                  onAllowDifference={async (groupKey, explanation) => {
                     const checkId =
                       activeMappingCheck?.id ?? "check_lab_quality";
-                    const allowed = allowCheckDifference({
-                      checks: project.mapping_checks ?? [],
-                      checkId,
-                      groupKey,
-                      explanation,
-                    });
-                    if (!allowed.ok) {
-                      setError(allowed.error);
+                    const check = ensureLabCheck(project.mapping_checks ?? []).find((c) => c.id === checkId);
+                    if (!check) {
+                      setError(`Check “${checkId}” not found.`);
                       return;
                     }
-                    setProject((p) => ({
-                      ...p,
-                      mapping_checks: allowed.mapping_checks,
-                    }));
-                    setCheckAllowNote(allowed.allowNote);
+                    try {
+                      const allowed = await mappingServiceFor().check.allow(
+                        project, check, groupKey, explanation, new Date().toISOString());
+                      if ("error" in allowed) {
+                        setError(allowed.error);
+                        return;
+                      }
+                      setProject((p) => ({
+                        ...p,
+                        mapping_checks: ensureLabCheck(p.mapping_checks ?? []).map((c) => (c.id === allowed.id ? allowed : c)),
+                      }));
+                      setCheckAllowNote(`Allowed · ${groupKey}`);
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : String(e));
+                    }
                   }}
-                  onInspect={(payload) => {
+                  onInspect={async (payload) => {
                     try {
                       const check = activeMappingCheck ?? labMappingCheck();
                       const plan = planCheckInspect({
@@ -5494,6 +5712,14 @@ function App() {
                         check,
                         payload,
                       });
+                      // Frozen remap (map + input revisions) is minted by Rust for exactly this project.
+                      let frozenRemapNext: FrozenRemapPreview | null = null;
+                      if ((project.workspace.key_maps ?? []).some((m) => m.id === check.map_id)) {
+                        const frozen = await mappingServiceFor().check.freeze(
+                          project, plan.checkWithPredicate, new Date().toISOString());
+                        if ("error" in frozen) throw new Error(frozen.error);
+                        frozenRemapNext = frozen;
+                      }
                       setProject((p) => ({
                         ...p,
                         mapping_checks: plan.mapping_checks,
@@ -5520,7 +5746,7 @@ function App() {
                           ? { column: plan.sampleColumn, value: focusValue }
                           : null,
                       );
-                      if (plan.frozenRemap) setFrozenRemap(plan.frozenRemap);
+                      if (frozenRemapNext) setFrozenRemap(frozenRemapNext);
                       setOpProgress({
                         kind: "quality",
                         phase: plan.progressPhase,
@@ -5664,9 +5890,9 @@ function App() {
                         tabs.map((t) => (t.id === next.id ? next : t)),
                       )
                     }
-                    lensUnavailableReason={joinTargetUnavailable(project, tab.lensCtx?.navigationTarget)}
+                    lensUnavailableReason={joinTargetUnavailable(project, tab.lensCtx?.navigationTarget, renderGraphEvidence)}
                     onOpenLens={() => {
-                      queryNavigation.inspectJoin(tab.lensCtx?.navigationTarget, { focusLens: true });
+                      void queryNavigation.inspectJoin(tab.lensCtx?.navigationTarget, { focusLens: true });
                     }}
                     writeAllowed={
                       !tab.targetMapId ||
@@ -5917,7 +6143,7 @@ function App() {
                       ? (side, choice) => {
                           const ctx = keyMapEditor.joinCtx!;
                           const map = keyMapEditor.map;
-                          void saveKeyMapToProject(map).then((result) => {
+                          void saveKeyMapToProject(map).then(async (result) => {
                             if (
                               result.external === "conflict" ||
                               result.external === "error"
@@ -5937,28 +6163,35 @@ function App() {
                               );
                               return;
                             }
-                            // ADR-0038: one resolve → ApplyPlan; App does not invent bindings.
-                            const plan = resolveApplyPlan(
-                              map,
-                              ctx,
-                              side,
-                              choice
-                                ? {
-                                    side,
-                                    bindings: choice.bindings,
-                                    joinRewrite: choice.joinRewrite,
-                                  }
-                                : undefined,
-                              project.workspace,
-                            );
-                            if ("error" in plan) {
-                              setError(plan.error);
-                              return;
+                            // ADR-0038 / ADR-0056: Rust resolves the ApplyPlan and folds it; App sequences only.
+                            try {
+                              const mapping = mappingServiceFor();
+                              const plan = await mapping.apply.resolve(
+                                projectRef.current,
+                                map,
+                                ctx,
+                                side,
+                                choice
+                                  ? { side, bindings: choice.bindings, joinRewrite: choice.joinRewrite }
+                                  : undefined,
+                              );
+                              if ("error" in plan) {
+                                setError(plan.error);
+                                return;
+                              }
+                              // Commit gate re-checks the LATEST project; the reducer publishes by CAS.
+                              const latest = projectRef.current;
+                              const committed = await mapping.apply.commit(latest, plan);
+                              dispatchProject({
+                                type: "apply_keymap",
+                                base: latest,
+                                next: committed.project,
+                                mapId: map.id,
+                                result: committed.result,
+                              });
+                            } catch (e) {
+                              setError(`Apply refused: ${e instanceof Error ? e.message : String(e)}`);
                             }
-                            dispatchProject({
-                              type: "apply_keymap",
-                              intent: intentFromApplyPlan(plan),
-                            });
                           });
                         }
                       : undefined
@@ -6055,7 +6288,7 @@ function App() {
                 contextLabel: previewScopeLabel(dataWorkspace, activeQueryId || focusQueryId, selectedStepIndex),
                 modelContextLabel: `${activeQuery?.name ?? "Select a query"} · final model`,
                 preview: { result: preview, phase: previewPhase, mode: previewMode, loading,
-                  available: !!dataWorkspace, heavy: isHeavyPreviewFocus(project.workspace, dataWorkspace?.focus_query_id || activeQueryId || focusQueryId),
+                  available: !!dataWorkspace, heavy: renderGraphEvidence ? isHeavyPreviewFocus(project.workspace, evidenceFocusId, renderGraphEvidence) : false,
                   refresh: recomputeCurrentPreview, run: mode => { if (dataWorkspace) void previewController.run(mode); } },
                 join: { sample: diagView, prepareLoading: joinPrepareLoading, diagnosticsLoading: joinDiagLoading,
                   lensBusy: lensPrepareBusy, available: !!joinLensTarget, lensOn: joinLensOn,
@@ -6073,6 +6306,7 @@ function App() {
                           !overlayOpen &&
                           centerTab.kind === "query"
                         }
+                        joinMapBindings={joinMapBindings}
                         workspace={project.workspace}
                         hostQueryId={joinLensTarget.hostQueryId}
                         joinStepIndex={joinLensTarget.joinStepIndex}

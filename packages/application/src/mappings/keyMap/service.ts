@@ -1,34 +1,23 @@
 /**
  * KeyMap editing application use-cases (ADR-0020/0022 / ADR-0032).
  */
-import { dirtyDeltaHasChanges, keyMapRowIdentityKey, validFromIdentity, type KeyMapDirtyDelta } from "../dirtyDelta";
+import { dirtyDeltaHasChanges, keyMapRowIdentityKey, validFromIdentity } from "../dirtyDelta";
 export { dirtyDeltaHasChanges };
 import type { KeyMapSaveResult } from "../../matching/hostTypes";
 import {
-  applyKeyMapToWorkspace,
   fromColumnsEff,
   fromPartsEff,
   mergeLensOutputCells,
   keyMapEntrySnapshotKey,
   outputColumnsEff,
   outputValuesEff,
-  syncApplyKeyMapEntries,
-  tupleKey,
-  upsertKeyMapList,
   type LensOutputCell,
 } from "../keyMap";
 import type {
   KeyMapDef,
   KeyMapEntry,
-  Project,
-  TransformationStep,
-  Workspace,
 } from "../../models/pipeline";
-import { targetKey } from "../../models/pipeline";
-import { keyMapRevisionFingerprint } from "./applyPlan";
 import type {
-  KeyMapApplyIntent,
-  KeyMapApplyResult,
   KeyMapJoinCtx,
   KeyMapTabSession,
 } from "./types";
@@ -95,113 +84,6 @@ export function applyKeyMapTabMapChange(
       totalCount: undefined,
       // Invalidate capture/confirm wired to the previous binding's store.
       saveApi: undefined,
-    },
-  };
-}
-
-/** After ApplyKeyMap insert, Join may shift; find the same Join by right + ON + type. */
-export function resolveJoinStepFromCtx(
-  ws: Workspace,
-  ctx: KeyMapJoinCtx,
-): number | null {
-  const q = ws.queries.find((x) => x.id === ctx.hostQueryId);
-  if (!q) return null;
-  const leftKey = ctx.leftOn.join("\0");
-  const rightKey = ctx.rightOn.join("\0");
-  const matches = (
-    s: TransformationStep | undefined,
-  ): s is TransformationStep & { type: "Join" } =>
-    s?.type === "Join" &&
-    targetKey(s.payload.right_query_id) === ctx.rightQueryId &&
-    s.payload.left_on.join("\0") === leftKey &&
-    s.payload.right_on.join("\0") === rightKey &&
-    s.payload.join_type === ctx.joinType;
-  const at = q.steps[ctx.joinStepIndex];
-  if (matches(at)) return ctx.joinStepIndex;
-  for (let i = 0; i < q.steps.length; i++) {
-    if (matches(q.steps[i])) return i;
-  }
-  return null;
-}
-
-/** Pure: fold ApplyKeyMap into the latest project workspace. */
-export function applyKeyMapOntoProject(
-  project: Project,
-  intent: KeyMapApplyIntent,
-): { project: Project; result: KeyMapApplyResult } {
-  const liveMap = (project.workspace.key_maps ?? []).find(
-    (m) => m.id === intent.map.id,
-  );
-  if (!liveMap) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        mapId: intent.map.id,
-        reason: `Mapping '${intent.map.id}' is missing from the project — re-open Apply.`,
-      },
-    };
-  }
-  const liveRevision = keyMapRevisionFingerprint(liveMap, project.workspace);
-  if (liveRevision !== intent.expectedMapRevision) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        mapId: intent.map.id,
-        reason:
-          "Mapping changed since Apply was prepared — re-open the map and Apply again.",
-      },
-    };
-  }
-  const joinIdx = resolveJoinStepFromCtx(project.workspace, intent.ctx);
-  if (joinIdx == null) {
-    return {
-      project,
-      result: { status: "join_gone", mapId: intent.map.id },
-    };
-  }
-  const joinRewrite = intent.joinRewrite ?? intent.ctx.joinRewrite;
-  // Use the live Project map — never replace R2 with a stale plan snapshot.
-  const applied = applyKeyMapToWorkspace(
-    project.workspace,
-    intent.ctx.hostQueryId,
-    joinIdx,
-    intent.ctx.rightQueryId,
-    intent.side,
-    intent.leftCols[0]!,
-    intent.rightCols[0]!,
-    liveMap,
-    intent.leftCols,
-    intent.rightCols,
-    intent.outputColumnLeft,
-    intent.outputColumnRight,
-    intent.outputBindingsLeft ?? intent.ctx.outputBindingsLeft,
-    intent.outputBindingsRight ?? intent.ctx.outputBindingsRight,
-    joinRewrite,
-    {
-      rightQueryId: intent.ctx.rightQueryId,
-      leftOn: intent.ctx.leftOn,
-      rightOn: intent.ctx.rightOn,
-      joinType: intent.ctx.joinType,
-    },
-  );
-  if (!applied.ok) {
-    return {
-      project,
-      result: {
-        status: "join_gone",
-        mapId: intent.map.id,
-        reason: applied.error,
-      },
-    };
-  }
-  return {
-    project: { ...project, workspace: applied.workspace },
-    result: {
-      status: "ok",
-      mapId: intent.map.id,
-      workspace: applied.workspace,
     },
   };
 }
@@ -350,26 +232,6 @@ export function keyMapBindingFingerprint(map: KeyMapDef): string {
   if (storage.kind === "ref") return JSON.stringify(["ref", storage.model]);
   if (storage.kind === "query") return JSON.stringify(["query", storage.query_id]);
   return JSON.stringify(["source", storage.connection_id ?? "", storage.source, storage.table, storage.db_schema ?? ""]);
-}
-
-/**
- * AST form for project document (ADR-0022): source maps must not stash row bodies.
- */
-export function mapForProjectAst(map: KeyMapDef): KeyMapDef {
-  return map.storage?.kind === "source" ? { ...map, entries: [] } : map;
-}
-
-export function upsertKeyMapIntoProject(
-  project: Project,
-  map: KeyMapDef,
-): Project {
-  const forAst = mapForProjectAst(map);
-  const key_maps = upsertKeyMapList(project.workspace.key_maps ?? [], forAst);
-  const queries = syncApplyKeyMapEntries(project.workspace.queries, forAst);
-  return {
-    ...project,
-    workspace: { ...project.workspace, key_maps, queries },
-  };
 }
 
 export function isSyncConflictMessage(msg: string): boolean {

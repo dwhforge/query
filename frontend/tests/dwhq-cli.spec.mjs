@@ -38,6 +38,20 @@ const server = net.createServer(socket => {
           result = {columns: [{name: 'contract_id', type: 'VARCHAR'}], rows: [['secret-row']], sql: 'SELECT 1'};
         } else if (msg.cmd === 'join_diagnostics') {
           result = {left_count: 5, right_count: 4, unmatched_left_count: 1, unmatched_left: {rows: [['secret-join-row']]}, unmatched_right: {rows: []}, fanout_pairs: {rows: []}, right_dup_keys: {rows: []}, sql_counts: ''};
+        } else if (msg.cmd === 'host_api_info') {
+          // Fingerprint comes from the generated contracts, like a Host built from the same catalog.
+          const gen = fs.readFileSync(process.env.DWHQ_TEST_COMMANDS_TS, 'utf8');
+          result = {rpcProtocolVersion: 1, apiFingerprint: /HOST_API_FINGERPRINT = "([^"]+)"/.exec(gen)[1],
+            projectFormatVersion: 6, commands: ['host_api_info', 'query_edit']};
+        } else if (msg.cmd === 'query_edit') {
+          // Wire stub only: edit semantics are Rust-owned and tested in dwh-pipeline (ADR-0056).
+          const {project, op} = msg.args;
+          const step = op.op === 'applyJoin'
+            ? {type: 'Join', payload: {right_query_id: op.right, join_type: op.joinType || 'inner',
+                left_on: op.pairs.map(p => p.left), right_on: op.pairs.map(p => p.right)}}
+            : op.step;
+          const queries = project.workspace.queries.map(q => q.id === op.queryId ? {...q, steps: [...q.steps, step]} : q);
+          result = {kind: 'edit', ok: true, changed: true, project: {...project, workspace: {...project.workspace, queries}}};
         } else if (msg.cmd === 'export_dbt') {
           result = {path: msg.args.outputDir + '/example', files: ['dbt_project.yml']};
         } else throw Error('Unsupported mock command ' + msg.cmd);
@@ -56,7 +70,7 @@ server.listen(0, '127.0.0.1', () => console.log('DWH_HOST_READY tcp ' + server.a
 `;
 
 function invokeWithEnv(host, overrides, ...args) {
-  const result = spawnSync(process.execPath, [cli, ...args], {encoding: "utf8", env: {...process.env, DWHQ_HOST_BIN: host, ...overrides}, timeout: 20_000});
+  const result = spawnSync(process.execPath, [cli, ...args], {encoding: "utf8", env: {...process.env, DWHQ_HOST_BIN: host, DWHQ_TEST_COMMANDS_TS: resolve(repoRoot, "packages/contracts/commands.ts"), ...overrides}, timeout: 20_000});
   const output = JSON.parse(result.stdout.trim());
   return {status: result.status, output};
 }

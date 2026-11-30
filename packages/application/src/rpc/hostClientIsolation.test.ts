@@ -44,6 +44,12 @@ class FakeHost implements HostClient {
     if (command === "describe_workspace" || command === "preview_workspace") {
       return { columns: [{ name: "id", type: "VARCHAR" }], rows: [], sql: "" } as T;
     }
+    if (command === "query_edit") {
+      // Scripted Host refusal; edit semantics are Rust-owned (no TS reducer here).
+      const project = args?.project as Project;
+      return { kind: "edit", ok: false, project,
+        error: { code: "query_not_found", message: `${this.label}: query not found` } } as T;
+    }
     if (command === "join_diagnostics") {
       return { left_count: 1, right_count: 1 } as T;
     }
@@ -78,14 +84,14 @@ hostB.projects.set(pathB, projectB);
 }
 
 {
-  const edited = appA.queries.edit(projectA).deriveQuery({ queryId: "missing" });
+  const edited = await appA.queries.edit(projectA).deriveQuery({ queryId: "missing" });
   assert(!edited.ok, "A edit refusal");
-  const editedB = appB.queries.edit(projectB).appendStep({
+  const editedB = await appB.queries.edit(projectB).appendStep({
     queryId: "nope",
     step: { type: "Limit", payload: { n: 1 } },
   });
   assert(!editedB.ok, "B edit refusal");
-  assert(edited.error.code !== undefined && editedB.error.code !== undefined, "errors isolated");
+  assert(edited.error.message.startsWith("A:") && editedB.error.message.startsWith("B:"), "errors isolated per Host");
 }
 
 {

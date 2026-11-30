@@ -110,6 +110,7 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Domain ownership | Host-shaped fields → contracts. Filter/paging/selection/evidence note strings → TS |
 | Recommendation | **ELIMINATE** parallel Host-shaped fields over time; **RETAIN** pure UI; **MOVE** FinalDiff authority onto Host merge items (Phase 1b) |
 | Acceptance | No second ProposalState; commit uses `requireStringTuple` + generated Args; fixture never silent-weakens domain |
+| Phase E audit status | **PARTIAL** — Host-shaped identity/revision fields are contract types; remaining View-only derivations are tracked as X-034 / X-036 / X-037 (see [final audit](rust-domain-authority-matching-final-audit.md)). FinalDiff / merge outcome now Host-authored (`MatchingAuthorizeJoinSaveResult.finalDiff`, `mergeItems`) |
 
 ### X-017 — Fixture provenance boundary
 
@@ -142,6 +143,65 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | | **Run / revision binding** — runId/evidenceRevision stamping, binding asserts → Host validates; TS may re-assert defensively until 1b |
 | Recommendation | **MOVE** domain slices above into Rust Phase **1b** (not mere RPC batching). **RETAIN** pure presentation. `planToWire` clones already eliminated |
 | Acceptance | Phase 1b plan lists each domain slice; adapt/enrichment shrink to UI install after Host returns review-ready projections |
+| Phase E audit status | **PARTIAL** ([final audit](rust-domain-authority-matching-final-audit.md)). **Closed:** candidate eligibility / auto eligibility / manual-vs-automatic matrix / merge classify / outputs materialization → Rust (`matching_authorize_*`, `matching_*auto_eligible`); TS-fabricated `proposedCandidateId` and `no_candidates → proposed` removed from `applyProposalEnrichment` (F-01); dead TS auto-accept/collect (`acceptHighConfidenceTupleBatch`, `collectTupleBatch`) deleted (F-02/F-03). **Residual (non-authorizing; Host re-derives):** Basic suggestion-state + coverage classification in `adaptBasicReport`/`tupleBatchHighConfidenceTarget` (F-04, → X-034); TS policy constants sent to Host (F-05, → X-035); post-LLM-expand state/`searchIncomplete` transition in `applyAllowlistToProposals` (F-06, → X-036); Advanced `coverage` counts + `searchIncomplete = !complete \|\| …` display projection (F-12) |
+
+### X-034 — Basic suggestion-state classification in TS
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/matching/basic.ts` `adaptBasicReport`; `packages/application/src/lib/joinLensBatch.ts` `tupleBatchHighConfidenceTarget`, `tupleBatchProposals` |
+| Semantic difference | TS decides `proposed` / `ambiguous` / `below_threshold` / `incomplete_search` / `no_candidates` and per-source coverage from `JoinTupleReport`; Rust owns the same matrix (`key_match`, `advanced_auto_eligible_proposal_ids`, `matching_basic_auto_eligible`) |
+| Domain ownership | **Rust** (matching decision eligibility, semantic metrics) |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** — Host returns classified Basic proposals + coverage; delete TS classifier |
+| Status | **OPEN (VIOLATION, non-authorizing)** — marked advisory in code (F-04). Host authorize/auto-eligible never trust TS state |
+| Acceptance | `tupleBatchHighConfidenceTarget` deleted; `adaptBasicReport` installs Host state verbatim |
+
+### X-035 — Matching score/gap policy constants in TS
+
+| Field | Content |
+|-------|---------|
+| Location | `joinLensBatch.ts` `BATCH_HIGH_CONFIDENCE_SCORE` (0.88) / `BATCH_AMBIGUITY_GAP` (0.03); `App.tsx` auto-eligible calls; generated `MatchingAutoEligibleArgs` / `MatchingBasicAutoEligibleArgs` (`scoreCutoff` / `gapThreshold` required) |
+| Domain ownership | **Rust** (`MATCHING_HIGH_CONFIDENCE_SCORE`, `MATCHING_AMBIGUITY_GAP`, `default_score_cutoff`) |
+| Recommendation | **GENERATE** — make args optional in Rust (`#[ts(optional)]`), regenerate contracts, stop sending; delete constants with X-034 |
+| Status | **OPEN (low)** |
+
+### X-036 — Post-LLM-expand proposal state transition in TS
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/matching/semanticExpand.ts` `applyAllowlistToProposals` (`no_candidates`/`incomplete_search → ambiguous`, `searchIncomplete=false`) |
+| Semantic difference | Host `matching_register_run_candidates` appends alternatives only; Host-cached `state`/`search_incomplete` unchanged → TS view can drift from Host snapshot (Host automatic gate still correct) |
+| Domain ownership | **Rust** (proposal state transitions) |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** — register result returns updated proposal projections |
+| Status | **OPEN (VIOLATION, non-authorizing)** |
+
+### X-037 — Draft-gate mirrors of Rust tuple/ledger rules
+
+| Field | Content |
+|-------|---------|
+| Location | `joinLensTuple.ts` `tupleMappingBlock`, `joinLensConfirm.ts` `confirmTupleMapping` (callers: `reviewLogic`, `basic.ts`, `joinLensBatch.ts`, `FindRightDialog`, `RelationshipInspector`); `reviewLogic` `previewBulkConfirm` / `previewReviewedConfirm` / `deriveMatchingReview` stale + conflict gating |
+| Semantic difference | Duplicates Rust `mapping_tuple_plan::{tuple_mapping_block, confirm_tuple_mapping}`, `detect_proposal_conflicts`, `accept_draft_decision` staleness for **draft** UX |
+| Domain ownership | Durable validity → **Rust** (final at `matching_authorize_*` + `plan_batch_tuple_mapping`); draft validity → UI |
+| Recommendation | **RETAIN WITH JUSTIFICATION** (advisory draft gating); optional later **MOVE** via Host preflight RPC |
+| Status | **RETAINED** — not deletable without behavior change / new RPC. Must never be the sole gate (verified: Host refuses independently) |
+
+### X-038 — Dataset Save overwrite policy / delta construction in TS
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/matching/saveDatasetMapping.ts` (`checkNotReplacing`, `buildSeedDraft`, `buildSourceDelta`, `loadApprovedPairs`) |
+| Domain ownership | **Rust** (`classify_merge`, `merge_items_to_dirty_delta`, `matching_plan_commit`) |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** |
+| Status | **OPEN / DEFERRED** (Phase 1b invariant audit item 3); durable write still passes Host KeyMap persist validation. `bridge.matchingPlanCommit` is the intended target (currently no production caller) |
+
+### X-039 — Acquired-set evaluation / sampling in TS
+
+| Field | Content |
+|-------|---------|
+| Location | `matching/setEvaluation.ts`, `sessionEvaluation.ts`, `estimateSampling.ts` |
+| Domain ownership | Semantic metrics → **Rust** |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** (Phase 2) |
+| Status | **OPEN / DEFERRED** — read-only, no write/authorization authority |
 
 ### X-020 — JOIN tuple commit receipt (handwritten)
 
@@ -304,6 +364,56 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Recommendation | **DOCUMENT** now; **ELIMINATE** after Host/document always returns normalized shapes (post–Phase 1a edge) |
 | Acceptance | No dual IR; helpers shrink as Rust load guarantees stabilize |
 | Phase 1a status | **PARTIAL (defaults only)** — dual soft-reads removed; `*Eff` are empty-default wrappers over canonical fields. Delete/rename when UI/Application call sites use `from_columns` / `from_parts` / `output_*` directly. Rust `valid_*_col_eff` are SCD column defaulting helpers (not dual IR) — rename optional. Draft `validateKeyMapEntries` removal conditions documented on the function + Phase 1a verification. |
+
+### X-024 — `UntypedArgs` / `JsonValue` command types (typed Host client)
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/contracts/commands.ts` (generated): `UNTYPED_HOST_COMMAND_TYPES`; `packages/application/src/rpc/createInvoker.ts` `DynamicInvoker`; `packages/ui/src/lib/bridge.ts` (`hostOps.invokeDynamic`) |
+| Semantic difference | Catalog request/response DTOs without a ts-rs type degrade to `UntypedArgs`(= `object`) / `JsonValue`(= `unknown`). Legacy UI bridge call sites still use `invoke<T>(string, object)` with UI-local `T`. |
+| Recommendation | **GENERATE** — derive `#[ts]` DTOs for each listed command (JoinDiagArgs, PreviewArgs, AppSettingsDto, …), then delete the entry; remove `DynamicInvoker` when `bridge.ts` migrates. |
+| Acceptance | `UNTYPED_HOST_COMMAND_TYPES` empty; no `invokeDynamic` callers. |
+
+### X-025 — Untyped Host error message fallbacks (`hostRpc.ts`)
+
+| Field | Content |
+|-------|---------|
+| Location | `packages/application/src/rpc/hostRpc.ts` `LEGACY_CANCELLED_MESSAGE`, `LEGACY_CONFLICT_MESSAGE` |
+| Semantic difference | Typed failures use only `errorDetail.kind`. Regexes apply **only** when `kind === null` (bare-string `RpcError::Message` from not-yet-migrated commands, or non-Host errors). |
+| Recommendation | **ELIMINATE** when every Host command returns `HostError`. |
+| Acceptance | Regexes deleted; stale-revision is `HostError::Conflict` (no `StaleRevision` kind — documented in `error.rs`); `NotFound` / `PermissionDenied` added. |
+
+### X-026 — Synchronous TS authoring-graph consumers (`queries/graphDeps.ts`) — **CLOSED (deleted)**
+
+Replaced by Host `graph_project` evidence + `graphEvidence.ts` revision-bound cache. Remaining sync readers throw on missing/stale evidence (no local walk fallback). Historical record of the retired exception follows.
+
+| Field | Content |
+|-------|---------|
+| Location | `queryNavigation.ts` (Join input revision), `previewTransport.ts` (focus key-map closure), `mappingCheck.ts` (input revisions), `mappingCreate/service.ts` + `keyMap/applyPlan.ts` (basis fingerprints) |
+| Semantic difference | Same edge extraction as Rust `graph_authoring`, reimplemented in TS for sync render/reducer call paths. Query Editing no longer uses it (Rust `query_edit`). |
+| Recommendation | **MOVE DOMAIN OPERATION TO RUST** — consume `graph_project` evidence (`GraphProjection`) via an async/renderer-cache path, then delete `graphDeps.ts`. |
+| Acceptance | `graphDeps.ts` deleted; no TS hashing of basis; Phase 1c deletion inventory complete. |
+
+### X-027 — Phase D Mapping domain moved to Rust (`mapping_*` Host commands)
+
+Domain algorithms deleted from TS (`tupleMapping.ts`, `keyMap/applyPlan.ts`, planning/validation of `mappingCreate/service.ts`, gates of `mappingCheck.ts` / `mappingChecks/service.ts`, domain half of `keyMap.ts`). Owners: `dwh-pipeline::{mapping_apply,mapping_create,mapping_check}`, `dwh-engine::{mapping_tuple_plan,mapping_check_remap}`; Host commands `mapping_tuple_plan`, `mapping_apply_plan`, `mapping_create_plan`, `mapping_check_gate` (db-free, tagged `op`, ts-rs DTOs). Application: `mappings/mappingHost.ts` (`createMappingService`, CAS `acceptMappingResult`).
+
+Retained TS (each carries a source comment). Class: **P** presentation · **O** orchestration · **D** draft · **V** VIOLATION.
+
+| Function / module | Class | Justification |
+|---|---|---|
+| `validateKeyMapEntries`, `buildApplyReviewState`, `confirmApplyReview`, `parseFromToPaste`, `emptyKeyMap`, `mergeKeyMapProposals`, `mergeLensOutputCells`, `mergeFromValuesIntoMap`, `planMapFillFromLens`, `keyMapEntrySnapshotKey` (`keyMap.ts`) | D | Editor draft / review-grid state; durable validity is Rust (`KeyMapDef::validate`, `mapping_apply_plan`). |
+| `inferCheckAttrsFromJoin`, `restoresForPair` | D | Wizard/editor defaults; Rust re-validates on commit. |
+| `joinLensTuple` `tupleMappingBlock` mirror | D | Draft display of Rust refusal; no eligibility rules. |
+| Tab-session merge, save results, `resolveKeyMapConnection` | O | Sequencing / context composition. |
+| `frozenRemapFingerprint`, `confirmContextStillValid`, `stageFrozenRemapChanges` | O | Staleness bookkeeping around Rust `confirm`; `liveMapRevision` is a Rust-minted opaque token. |
+| `labMappingCheck`, `ensureLabCheck`, `newCheckRunId`, `appendMappingCheck` | O | Seeding + id/clock supply (Rust is deterministic). |
+| `useJoinMapBindings`, `commitMappingEdit`, `acceptProjectEdit` (`App.tsx`) | O | Debounced Host index fetch + reducer CAS publication (`STALE_MAPPING_RESULT`). |
+| Cohort predicate / SQL builders, `deltaLabel`, `summarizeCellDeltas`, `describeRecordedRun`, `aggregateCellsFromOverview`, `cellsFromQualitySummary` | P | Rendering / SQL text for inspection. |
+| `listLocalQueries`, `isLocalQueryId`, `selectableOutputColumns`, `plannedOutputColumns`, `excludedByLastFields`, `workspaceQueryDefsFingerprint` | P | Wizard presentation helpers. |
+| `findJoinHostsForMap`, `resolveAttrsJoinBinding`, `resolveActiveMappingCheck`, `planCheckInspect`, `wiredMapKeyLabels`, `projectMatchingBaseline` | P | Filters over Host-supplied binding index / resolution. |
+| `normalizeAttrsProjection`, `updateMappingCheckProjection` (`mappingCheck.ts`, `mappingChecks/service.ts`) | **V** | Duplicates Rust `mapping_check::normalize_attrs`; the check-edit path should become a Host op. |
+| `applyNormalizeToWorkspace`, `upsertNormalizeBeforeJoin` (`keyMap.ts`, used by `App.tsx handleApplyNearMiss`) | **V** | NormalizeKey graph mutation not yet migrated (outside Phase D). |
 
 ---
 

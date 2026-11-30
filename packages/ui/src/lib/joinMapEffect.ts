@@ -7,7 +7,8 @@
  * full right-key universe).
  */
 import type { Workspace } from "../types/pipeline";
-import { findApplyKeyMapIdForJoin, primaryTo } from "./keyMap";
+import { primaryTo } from "./keyMap";
+import type { JoinMapBinding } from "@dwhforge/contracts";
 
 export type JoinMapEffectCtx = {
   hostQueryId: string;
@@ -74,14 +75,19 @@ export function keyLabelsFromRows(
   return keyLabelsFromSample({ columns, rows }, keyCols);
 }
 
-/** From/To labels from the ApplyKeyMap wired to this Join (if any). */
+/**
+ * presentation: From/To labels from the ApplyKeyMap wired to this Join (if any). The Join↔Mapping
+ * wiring is Rust-owned; `bindings` is the Host `joinBindings` index (ADR-0056).
+ */
 export function wiredMapKeyLabels(
   workspace: Workspace,
   ctx: JoinMapEffectCtx,
+  bindings: readonly JoinMapBinding[],
 ): { from: Set<string>; to: Set<string>; mapId: string | null } {
   const from = new Set<string>();
   const to = new Set<string>();
-  const mapId = findApplyKeyMapIdForJoin(workspace, ctx);
+  const mapId = bindings.find(b => b.hostQueryId === ctx.hostQueryId && b.joinStepIndex === ctx.joinStepIndex
+    && b.rightQueryId === ctx.rightQueryId)?.mapId ?? null;
   if (!mapId) return { from, to, mapId: null };
   const map = (workspace.key_maps ?? []).find((m) => m.id === mapId);
   if (!map) return { from, to, mapId };

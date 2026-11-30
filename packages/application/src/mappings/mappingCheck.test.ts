@@ -1,29 +1,20 @@
 import {
   attrsSummarySql,
   attrsJoinAnchoredSummarySql,
-  applyFrozenRemapToMap,
-  assertRemapConfirmable,
-  attributeDelta,
-  buildCheckRun,
-  checkDefinitionRevision,
   CHECK_LEFT_QUERY_ID,
   CHECK_SUMMARY_QUERY_ID,
   cohortInspectionQuery,
   cohortPredicateForTarget,
   cohortPredicateFromAttrCells,
   cohortPredicateFromCells,
-  collectInputRevisions,
   deltaLabel,
-  inputRevisionForQuery,
-  keyMapRevision,
   labMappingCheck,
   normalizeAttrsProjection,
   resolveInspectJoinLensTarget,
-  upsertAllowDecision,
   workspaceForJoinAnchoredAttrsOverview,
 } from "./mappingCheck";
 import { QUALITY_JOIN } from "./mappingQuality";
-import type { CheckRun, MappingCheck } from "../models/mappingCheck";
+import type { MappingCheck } from "../models/mappingCheck";
 import type { KeyMapDef, Workspace } from "../models/pipeline";
 import { parseQualitySummary, SIGNALS } from "./mappingQuality";
 import { validateKeyMapEntries } from "./keyMap";
@@ -41,22 +32,6 @@ const map: KeyMapDef = {
     { from_parts: ["b"], output_values: ["2"] },
   ],
 };
-
-const r1 = keyMapRevision(map);
-const r2 = keyMapRevision({
-  ...map,
-  entries: [
-    { from_parts: ["a"], output_values: ["9"] },
-    { from_parts: ["b"], output_values: ["2"] },
-  ],
-});
-assert(r1 !== r2, "map revision changes when links change");
-
-const rAttrs = keyMapRevision({
-  ...map,
-  entries: [{ from_parts: ["a"], output_values: ["1"], attrs: { reason: "x" } }, { from_parts: ["b"], output_values: ["2"] }],
-});
-assert(rAttrs !== r1, "map revision changes when attrs change");
 
 const check = labMappingCheck();
 const ws: Workspace = {
@@ -92,124 +67,7 @@ const ws: Workspace = {
   ],
 };
 
-const fileRev = inputRevisionForQuery(ws, "quality_commercial");
-assert(fileRev.revision == null, "CSV path-only → unknown revision");
-assert(
-  collectInputRevisions(ws, check).some((r) => r.revision == null),
-  "lab inputs limited",
-);
-
-const runA = buildCheckRun({
-  check,
-  workspace: ws,
-  map,
-  cells: [
-    {
-      row: "Urea",
-      column: "Urea",
-      signal: "aligned_attributes",
-      positions: 10,
-      revenue: 0,
-      samples: ["a"],
-    },
-  ],
-  totalPositions: 10,
-});
-assert(runA.comparability.kind === "limited", "file loads → limited comparability");
-
-const runB: CheckRun = {
-  ...buildCheckRun({
-    check,
-    workspace: ws,
-    map: { ...map, entries: [{ from_parts: ["a"], output_values: ["9"] }, { from_parts: ["b"], output_values: ["2"] }] },
-    cells: runA.cells,
-    totalPositions: 10,
-  }),
-  input_revisions: runA.input_revisions,
-  comparability: { kind: "full" },
-};
-// With limited runs, Δ is limited
-assert(attributeDelta(runA, runB) === "limited", "limited Δ when comparability limited");
-
-const runFullA: CheckRun = { ...runA, comparability: { kind: "full" } };
-const runFullB: CheckRun = {
-  ...runB,
-  comparability: { kind: "full" },
-  check_definition_revision: runA.check_definition_revision,
-};
-assert(attributeDelta(runFullA, runFullB) === "mapping_changed", "Δ maps to mapping");
-
-const check2 = { ...check, cohort_predicate: `"source_family" = 'X'` };
-assert(
-  checkDefinitionRevision(check) !== checkDefinitionRevision(check2),
-  "cohort in definition revision",
-);
-const runDef: CheckRun = {
-  ...runFullB,
-  map_revision: runFullA.map_revision,
-  input_revisions: runFullA.input_revisions,
-  check_definition_revision: checkDefinitionRevision(check2),
-};
-assert(
-  attributeDelta(runFullA, runDef) === "definition_changed",
-  "definition change attributed",
-);
 assert(deltaLabel("definition_changed").includes("definition"), "definition label");
-
-const freeze = {
-  check_id: check.id,
-  map_id: map.id,
-  expected_map_revision: r1,
-  expected_input_revisions: collectInputRevisions(ws, check),
-  changes: [{ from: "a", to: "9" }],
-  previewed_at: new Date().toISOString(),
-};
-assertRemapConfirmable(freeze, map, ws, check);
-try {
-  assertRemapConfirmable(
-    { ...freeze, expected_map_revision: "stale" },
-    map,
-  );
-  throw new Error("stale should refuse");
-} catch (e) {
-  assert(String(e).includes("preview"), "stale remap refused");
-}
-const next = applyFrozenRemapToMap(map, freeze, ws, check);
-assert(
-  next.entries.find((e) => e.from_parts?.[0] === "a")?.output_values?.[0] === "9",
-  "remap applied",
-);
-
-const scdMap: KeyMapDef = {
-  ...map,
-  time_mode: "range_scd",
-  entries: [
-    { from_parts: ["a"], output_values: ["1"], attrs: { valid_from: "2024-01-01", valid_to: "2024-06-01" },
-    },
-  ],
-};
-{
-  let refused = false;
-  try {
-    applyFrozenRemapToMap(scdMap, {
-      ...freeze,
-      map_id: scdMap.id,
-      expected_map_revision: keyMapRevision(scdMap),
-    });
-  } catch (e) {
-    refused = /static arity-1|not composite \/ range SCD/i.test(String(e));
-  }
-  assert(refused, "SCD batch remap refused by applyFrozenRemapToMap");
-}
-
-const allowed = upsertAllowDecision(check, '["Urea","Sulfur"]', "intentional");
-assert(allowed.allow_decisions.length === 1, "allow on check");
-try {
-  upsertAllowDecision(check, "x", "  ");
-  throw new Error("empty explanation must fail");
-} catch (e) {
-  assert(String(e).includes("explanation"), "allow needs explanation");
-}
 
 const pred = cohortPredicateFromCells([
   {
@@ -281,37 +139,6 @@ assert(parseScdBound("2026-11-03T10:00:00.100Z") == null, "reject fractional v1"
 const t0 = parseScdBound("2026-11-03T10:00:00")!;
 const t1 = parseScdBound("2026-11-03T11:00:00")!;
 assert(t1 - t0 === 3600_000, "timestamp keeps hour precision");
-
-const up: Workspace = {
-  focus_query_id: "down",
-  key_maps: [],
-  queries: [
-    {
-      id: "up",
-      name: "up",
-      steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 1 AS k" } }],
-    },
-    {
-      id: "down",
-      name: "down",
-      steps: [{ type: "FromQuery", payload: { query_id: "up" } }],
-    },
-  ],
-};
-const d1 = inputRevisionForQuery(up, "down");
-const up2: Workspace = {
-  ...up,
-  queries: [
-    {
-      id: "up",
-      name: "up",
-      steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 2 AS k" } }],
-    },
-    up.queries[1]!,
-  ],
-};
-const d2 = inputRevisionForQuery(up2, "down");
-assert(d1.revision && d2.revision && d1.revision !== d2.revision, "upstream in digest");
 
 assert(
   cohortPredicateForTarget("SKU-1").includes("canonical_key"),
@@ -534,51 +361,3 @@ assert(
 
 console.log("mappingCheck.test.ts: ok");
 
-// Canonical row encoding: neither delimiter content nor whitespace can alias another row.
-{
-  const make = (value: string, attrs: Record<string, string>): KeyMapDef => ({
-    ...map, entries: [{ from_parts: ["a"], output_values: [value], attrs }],
-  });
-  assert(keyMapRevision(make("x", { a: "b;c=d" })) !== keyMapRevision(make("x", { a: "b", c: "d" })),
-    "attribute delimiters cannot alias a different map");
-  assert(keyMapRevision(make("x", {})) !== keyMapRevision(make(" x ", {})), "output whitespace is semantic");
-  assert(keyMapRevision(make("x", { a: "b", c: "d" })) === keyMapRevision(make("x", { c: "d", a: "b" })), "attribute order is irrelevant");
-  assert(keyMapRevision(map) === keyMapRevision({ ...map, entries: [...map.entries].reverse() }), "row order is irrelevant");
-  assert(attributeDelta({ ...runFullA, map_revision: "map:old:n=2:h=42" }, runFullB) === "limited", "revision encoding change is not a data change");
-}
-
-// Shared ancestors are not cycles. Cycles and unknown inputs are never full evidence.
-{
-  const graph: Workspace = { focus_query_id: "root", key_maps: [], queries: [
-    { id: "leaf", name: "leaf", steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 1" } }] },
-    { id: "left", name: "left", steps: [{ type: "FromQuery", payload: { query_id: "leaf" } }] },
-    { id: "right", name: "right", steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT * FROM {{query:leaf}}" } }] },
-    { id: "root", name: "root", steps: [{ type: "FromQuery", payload: { query_id: "left" } }, { type: "Append", payload: { other_query_ids: ["right"] } }] },
-  ] };
-  const r = inputRevisionForQuery(graph, "root");
-  assert(r.revision !== null, "diamond graph is not a cycle");
-  const changed: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "leaf" ? { ...q, steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT 2" } }] } : q) };
-  assert(inputRevisionForQuery(changed, "root").revision !== r.revision, "shared dependency changes propagate");
-  const cyclic: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "leaf" ? { ...q, steps: [{ type: "FromQuery", payload: { query_id: "root" } }] } : q) };
-  assert(inputRevisionForQuery(cyclic, "root").revision === null, "cycle has unknown revision");
-  const unresolved: Workspace = { ...graph, queries: graph.queries.map(q => q.id === "right" ? { ...q, steps: [{ type: "SqlModel", payload: { raw_sql: "SELECT * FROM {{query:leaf}}, {{xref:unknown}}" } }] } : q) };
-  assert(inputRevisionForQuery(unresolved, "root").revision === null, "mixed unsupported placeholders remain limited");
-}
-
-// Scalar remap must not silently discard the other outputs of a tuple map.
-{
-  const multi: KeyMapDef = { ...map, output_columns: ["id", "region"], entries: [{ from_parts: ["a"], output_values: ["1", "US"] }] };
-  let refused = false;
-  try { applyFrozenRemapToMap(multi, { ...freeze, expected_map_revision: keyMapRevision(multi) }); }
-  catch (e) { refused = /single-output/.test(String(e)); }
-  assert(refused, "scalar frozen remap refuses multi-output map");
-}
-
-// Query steps alone are not a content revision for applied Mapping rows.
-{
-  const graph: Workspace = { focus_query_id: "mapped", key_maps: [map], queries: [{ id: "mapped", name: "mapped", steps: [
-    { type: "SqlModel", payload: { raw_sql: "SELECT 1" } },
-    { type: "ApplyKeyMap", payload: { map_id: map.id, columns: ["id"], entries: [] } },
-  ] }] };
-  assert(inputRevisionForQuery(graph, "mapped").revision === null, "applied map input content is not tracked");
-}

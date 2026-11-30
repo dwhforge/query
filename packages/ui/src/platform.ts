@@ -1,8 +1,9 @@
 /** Desktop/browser host surface injected at application bootstrap. RPC returns decoded payloads. */
-import type { HostClient } from "@dwhforge/application";
+import type { WireInvoke } from "@dwhforge/application";
 
 export type DwhHostPlatform = {
-  invoke: HostClient["invoke"];
+  /** Transport-level wire invoke (decoded payloads). Typed commands are applied by the Application client. */
+  invoke: WireInvoke;
   open: (opts?: {
     multiple?: boolean;
     directory?: boolean;

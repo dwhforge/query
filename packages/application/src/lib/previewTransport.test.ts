@@ -7,6 +7,11 @@ import {
   workspaceForPreviewTransport,
 } from "./previewTransport";
 import type { KeyMapDef, Workspace } from "../models/pipeline";
+import { GraphEvidenceError } from "../queries/graphEvidence";
+import { evidenceFor } from "../queries/graphEvidence.testkit";
+
+/** Rust-shaped evidence for the workspace's own focus (test stand-in for Host graph_project). */
+const g = (ws: Workspace, focus: string = ws.focus_query_id) => evidenceFor(ws, { upstreamRoots: [focus] });
 
 function bigMap(n: number): KeyMapDef {
   return {
@@ -45,19 +50,19 @@ const wsLight: Workspace = {
 };
 
 assert.equal(
-  previewTransportEntryCount(wsLight),
+  previewTransportEntryCount(wsLight, g(wsLight)),
   0,
   "CSV focus must not ship unused map rows",
 );
 
 const wsMapped: Workspace = { ...wsLight, focus_query_id: "mapped" };
 assert.equal(
-  previewTransportEntryCount(wsMapped),
+  previewTransportEntryCount(wsMapped, g(wsMapped)),
   8_000,
   "ApplyKeyMap focus keeps full map (no permanent cut)",
 );
-assert.equal(isHeavyPreviewFocus(wsMapped, "mapped"), true);
-assert.equal(isHeavyPreviewFocus(wsLight, "csv_a"), false);
+assert.equal(isHeavyPreviewFocus(wsMapped, "mapped", g(wsMapped)), true);
+assert.equal(isHeavyPreviewFocus(wsLight, "csv_a", g(wsLight)), false);
 
 const wsLabNamed: Workspace = {
   focus_query_id: "quality_summary",
@@ -71,14 +76,14 @@ const wsLabNamed: Workspace = {
   key_maps: [bigMap(8)],
 };
 assert.equal(
-  isHeavyPreviewFocus(wsLabNamed, "quality_summary"),
+  isHeavyPreviewFocus(wsLabNamed, "quality_summary", g(wsLabNamed)),
   false,
   "lab query id alone must not force heaviness",
 );
 
-const slim = workspaceForPreviewTransport(wsLight);
+const slim = workspaceForPreviewTransport(wsLight, g(wsLight));
 assert.equal(slim.key_maps![0]!.entries.length, 0);
-assert.ok(keyMapIdsNeededForFocus(wsMapped, "mapped").has("km_big"));
+assert.ok(keyMapIdsNeededForFocus(wsMapped, "mapped", g(wsMapped)).has("km_big"));
 
 function mapWith(
   id: string,
@@ -133,12 +138,12 @@ const wsNested: Workspace = {
   ],
 };
 
-const nestedNeeded = keyMapIdsNeededForFocus(wsNested, "fact");
+const nestedNeeded = keyMapIdsNeededForFocus(wsNested, "fact", g(wsNested));
 assert.ok(nestedNeeded.has("outer_map"));
 assert.ok(nestedNeeded.has("seed_map"), "query-backed map must pull its query's seed map");
 assert.equal(nestedNeeded.has("unused_map"), false);
 
-const nestedSlim = workspaceForPreviewTransport(wsNested);
+const nestedSlim = workspaceForPreviewTransport(wsNested, g(wsNested));
 const nestedById = new Map(nestedSlim.key_maps!.map((m) => [m.id, m.entries.length]));
 assert.equal(nestedById.get("seed_map"), 4, "seed rows stay for the nested dictionary");
 assert.equal(nestedById.get("outer_map"), 2);
@@ -173,18 +178,29 @@ const wsSql: Workspace = {
 };
 
 assert.ok(
-  keyMapIdsNeededForFocus(wsSql, "consumer").has("seed_map"),
+  keyMapIdsNeededForFocus(wsSql, "consumer", g(wsSql)).has("seed_map"),
   "hyphenated {{query:lookup-v2}} is a real dependency",
 );
-const sqlSlim = workspaceForPreviewTransport(wsSql);
+const sqlSlim = workspaceForPreviewTransport(wsSql, g(wsSql));
 assert.equal(sqlSlim.key_maps!.find((m) => m.id === "seed_map")!.entries.length, 3);
 assert.equal(sqlSlim.key_maps!.find((m) => m.id === "unused_map")!.entries.length, 0);
 
 console.log("previewTransport.test.ts: ok");
 
-const prepared = preparePreviewTransport(wsMapped);
+const prepared = preparePreviewTransport(wsMapped, g(wsMapped));
 assert.equal(prepared.heavy, true);
 assert.equal(prepared.workspace.key_maps![0], wsMapped.key_maps![0], "needed seed map is preserved");
-const preparedLight = preparePreviewTransport(wsLight);
+const preparedLight = preparePreviewTransport(wsLight, g(wsLight));
 assert.equal(preparedLight.heavy, false);
 assert.equal(preparedLight.workspace.key_maps![0]!.entries.length, 0);
+
+// No local fallback: rows are never guessed away without current Rust evidence.
+assert.throws(() => preparePreviewTransport(wsMapped, null), GraphEvidenceError);
+const wsEdited: Workspace = { ...wsMapped, key_maps: [...wsMapped.key_maps!] };
+assert.throws(() => preparePreviewTransport(wsEdited, g(wsMapped)), /stale/, "evidence for another revision is refused");
+assert.throws(() => keyMapIdsNeededForFocus(wsMapped, "mapped", evidenceFor(wsMapped)), /no upstream Mapping evidence/,
+  "evidence without the requested upstream root is refused");
+assert.equal(keyMapIdsNeededForFocus(wsMapped, null, null).size, 0, "no focus needs no evidence");
+// Maps with no rows need no evidence at all.
+const wsEmpty: Workspace = { ...wsLight, key_maps: [{ ...bigMap(0) }] };
+assert.equal(preparePreviewTransport(wsEmpty, null).workspace, wsEmpty);

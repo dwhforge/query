@@ -7,9 +7,15 @@ use ts_rs::TS;
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(tag = "kind")]
+///
+/// Stale-revision / optimistic-concurrency failures are `Conflict` (documented choice:
+/// there is no separate `StaleRevision` kind). Domain-level stale results of `query_edit`
+/// are typed `QueryEditErrorCode::StaleQuery` results, not transport errors.
 pub enum HostError {
     Validation { message: String },
     Conflict { message: String },
+    NotFound { message: String },
+    PermissionDenied { message: String },
     Unsupported { message: String },
     Cancelled { message: String },
     Internal {
@@ -27,6 +33,18 @@ impl HostError {
 
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::Conflict {
+            message: message.into(),
+        }
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::NotFound {
+            message: message.into(),
+        }
+    }
+
+    pub fn permission_denied(message: impl Into<String>) -> Self {
+        Self::PermissionDenied {
             message: message.into(),
         }
     }
@@ -55,6 +73,8 @@ impl HostError {
         match self {
             Self::Validation { message }
             | Self::Conflict { message }
+            | Self::NotFound { message }
+            | Self::PermissionDenied { message }
             | Self::Unsupported { message }
             | Self::Cancelled { message } => message.clone(),
             Self::Internal {
@@ -91,6 +111,18 @@ mod tests {
         assert_eq!(v["message"], "bad check");
         let back: HostError = serde_json::from_value(v).unwrap();
         assert_eq!(back, e);
+    }
+
+    #[test]
+    fn not_found_and_permission_denied_round_trip() {
+        for (e, kind) in [
+            (HostError::not_found("no such project"), "not_found"),
+            (HostError::permission_denied("read-only"), "permission_denied"),
+        ] {
+            let v = serde_json::to_value(&e).unwrap();
+            assert_eq!(v["kind"], kind);
+            assert_eq!(serde_json::from_value::<HostError>(v).unwrap(), e);
+        }
     }
 }
 

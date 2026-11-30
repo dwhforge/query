@@ -25,7 +25,6 @@ import type {
 } from "./joinSnapshot";
 import type { TupleBatchCommitReceipt } from "../lib/joinLensBatchCommit";
 import { MATCHING_CAPS } from "../lib/matchingCaps";
-import { confirmTupleMapping } from "../lib/joinLensConfirm";
 import type { JoinNavigationTarget } from "./navigationTypes";
 import { installMatchingRetrieval, type TrialEnrichment } from "./runTrial";
 import { matchingReceiptOwned, reconcileBasicContext } from "./basic";
@@ -34,7 +33,6 @@ import { projectRefArgs } from "../rpc/hostOperations";
 import { matchingAuthorizationRequest, authorizationMatchesReview, verificationMatchesAuthorization, matchingAuthorizationRefusal } from "./authorization";
 import type {
   MatchingCandidateView,
-  MatchingPlanDraft,
   MatchingProposalView,
   MatchingTabSession,
 } from "./types";
@@ -403,7 +401,7 @@ export async function commitAdvancedMatching(
     /** Post-write identity of the committed context (from the receipt). */
     identity: () => string;
     fingerprint: () => string;
-    navigationTarget: () => JoinNavigationTarget | null;
+    navigationTarget: () => JoinNavigationTarget | null | Promise<JoinNavigationTarget | null>;
     latest: () => MatchingTabSession | undefined;
   },
 ): Promise<{ status: "saved" | "refused" | "error"; message: string; session?: MatchingTabSession }> {
@@ -454,11 +452,13 @@ export async function commitAdvancedMatching(
     return refused("Context changed during live verification. Draft retained.");
   const written = await ctx.write(latest, verified.materialized.map((v) => ({ sourceParts: v.sourceParts, outputValues: v.outputValues })), authorized.mergeItems);
   if (written.result !== "applied" || !written.receipt) return { status: written.result === "error" ? "error" : "refused", message: written.message };
+  // Rust graph evidence is async: capture the target first, then judge the session atomically.
+  const navigationTarget = await ctx.navigationTarget();
   const after = ctx.latest();
   if (!after) return refused("Matching session was closed before acknowledgement. Inspect the project.");
   if (matchingSaveRevision(after) !== revision)
     return refused("Matching review changed before acknowledgement. Inspect the project; the current draft was not cleared.");
-  const acknowledged = acknowledgeAdvancedReceipt(after, written.receipt, ctx.identity(), ctx.fingerprint(), ctx.navigationTarget());
+  const acknowledged = acknowledgeAdvancedReceipt(after, written.receipt, ctx.identity(), ctx.fingerprint(), navigationTarget);
   if ("error" in acknowledged) return refused(acknowledged.error);
   return { status: "saved", message: `Applied ${written.receipt.appliedCount} complete tuple mappings. Save the project file separately.`, session: acknowledged };
 }

@@ -4,22 +4,12 @@
  */
 import type {
   CheckAggregateCell,
-  CheckComparability,
   CheckDeltaAttribution,
-  CheckInputRevision,
-  CheckRun,
-  FrozenRemapPreview,
   MappingCheck,
   MappingCheckProjection,
 } from "../models/mappingCheck";
-import type {
-  JoinType,
-  KeyMapDef,
-  QueryDef,
-  Workspace,
-} from "../models/pipeline";
+import type { JoinType, QueryDef, Workspace } from "../models/pipeline";
 import { targetKey } from "../models/pipeline";
-import { stepUpstreamQueryIds } from "../queries/graphDeps";
 import {
   QUALITY_INSPECTION,
   QUALITY_JOIN,
@@ -30,13 +20,6 @@ import {
   type QualityCell,
 } from "./mappingQuality";
 import type { PreviewResult } from "../models/pipeline";
-import {
-  fromColumnsEff,
-  fromPartsEff,
-  outputColumnsEff,
-  keyMapEntrySnapshotKey,
-  keyMapSchema,
-} from "./keyMap";
 
 export type {
   CheckAggregateCell,
@@ -50,161 +33,9 @@ export type {
   MappingCheckProjection,
 } from "../models/mappingCheck";
 
-export function newCheckId(existing: string[]): string {
-  const base = "check_mapping";
-  if (!existing.includes(base)) return base;
-  let n = 2;
-  while (existing.includes(`${base}_${n}`)) n += 1;
-  return `${base}_${n}`;
-}
-
+/** orchestration: id minting for a Host-recorded CheckRun — Rust never reads the clock/RNG (ADR-0056). */
 export function newCheckRunId(): string {
   return `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** Semantic map fingerprint — links, attrs, SCD bounds, schema, storage (ADR-0027/0028/0036). */
-export function keyMapRevision(
-  map: KeyMapDef | undefined | null,
-  workspace?: Workspace | null,
-): string {
-  if (!map) return "missing_map";
-  // ADR-0037: Apply output_bindings change remap semantics without map rows.
-  const consumers = (workspace?.queries ?? [])
-    .flatMap((q) =>
-      q.steps.flatMap((step) =>
-        step.type === "ApplyKeyMap" &&
-        targetKey(step.payload.map_id) === map.id &&
-        step.payload.output_bindings?.length
-          ? [{ q: q.id, output_bindings: step.payload.output_bindings }]
-          : [],
-      ),
-    )
-    .sort((a, b) => a.q.localeCompare(b.q));
-  const schema = keyMapSchema(map);
-  // ADR-0036: query-backed SoT is the query definition, not entries.
-  if (map.storage?.kind === "query") {
-    const qid = map.storage.query_id.trim();
-    const q = workspace?.queries.find((x) => x.id === qid);
-    const qFinger = q
-      ? JSON.stringify({
-          id: q.id,
-          steps: q.steps,
-          execution: q.execution ?? "local",
-        })
-      : `missing:${qid}`;
-    return `v2:map:${map.id}:query:h=${fnv1a(JSON.stringify([qFinger, schema, consumers]))}`;
-  }
-  const rows = map.entries.map(keyMapEntrySnapshotKey).sort();
-  return `v2:map:${map.id}:n=${rows.length}:h=${fnv1a(JSON.stringify([rows, schema, consumers]))}`;
-}
-
-export function checkDefinitionRevision(check: MappingCheck): string {
-  const payload = JSON.stringify({
-    map_id: check.map_id,
-    input_refs: check.input_refs,
-    group_attributes: check.group_attributes,
-    projection: check.projection,
-    cohort_predicate: check.cohort_predicate,
-  });
-  return `def:${fnv1a(payload)}`;
-}
-
-/**
- * Honest input versioning (ADR-0027).
- * Path-only file loads and live Postgres cannot prove content identity → limited.
- * Known upstream revisions are folded into the digest (not only null-checked).
- */
-function inputRevisionReader(workspace: Workspace) {
-  const queries = new Map(workspace.queries.map(q => [q.id, q]));
-  const memo = new Map<string, CheckInputRevision>();
-  const active = new Set<string>();
-  function read(queryId: string): CheckInputRevision {
-    const cached = memo.get(queryId);
-    if (cached) return cached;
-    const limited = (unknown_reason: string): CheckInputRevision => ({ ref_id: queryId, revision: null, unknown_reason });
-    if (active.has(queryId)) return limited(`query dependency cycle: ${queryId}`);
-    const q = queries.get(queryId);
-    if (!q) return limited("query missing");
-    active.add(queryId);
-    const result = compute(q, limited);
-    active.delete(queryId);
-    memo.set(queryId, result);
-    return result;
-  }
-  function compute(q: QueryDef, limited: (reason: string) => CheckInputRevision): CheckInputRevision {
-    const deps = new Set<string>();
-    for (const step of q.steps) {
-      switch (step.type) {
-        case "LoadCsv": case "LoadParquet": return limited(`${step.type} content version not tracked (path-only)`);
-        case "LoadPostgres": return limited("postgres relation version not tracked");
-        case "LoadDuckdb": return limited("duckdb file content version not tracked");
-        case "ApplyKeyMap": return limited("applied Mapping content version not tracked");
-        case "SqlModel": case "CustomSql":
-          // Do not claim full comparability for unresolved/external placeholders.
-          if ((step.payload.raw_sql ?? "").replace(/\{\{query:[^}]+\}\}/g, "").includes("{{"))
-            return limited(`${step.type} has unsupported placeholders`);
-      }
-      for (const id of stepUpstreamQueryIds(step)) deps.add(id);
-    }
-    const depRevs: string[] = [];
-    for (const id of deps) {
-      const dep = read(id);
-      if (dep.revision == null) return limited(dep.unknown_reason ?? `dependency ${id} has no reliable version`);
-      depRevs.push(JSON.stringify([id, dep.revision]));
-    }
-    return { ref_id: q.id,
-      revision: `v2:steps:${fnv1a(JSON.stringify(q.steps))}|deps:${fnv1a(JSON.stringify(depRevs.sort()))}` };
-  }
-  return read;
-}
-
-export function inputRevisionForQuery(workspace: Workspace, queryId: string): CheckInputRevision {
-  return inputRevisionReader(workspace)(queryId);
-}
-
-export function collectInputRevisions(workspace: Workspace, check: MappingCheck): CheckInputRevision[] {
-  return check.input_refs.map(inputRevisionReader(workspace));
-}
-
-export function runComparability(
-  inputRevisions: CheckInputRevision[],
-): CheckComparability {
-  const unknown = inputRevisions.find((r) => r.revision == null);
-  if (unknown) {
-    return {
-      kind: "limited",
-      reason:
-        unknown.unknown_reason ??
-        `input ${unknown.ref_id} has no reliable version`,
-    };
-  }
-  return { kind: "full" };
-}
-
-export function attributeDelta(
-  prev: CheckRun,
-  next: CheckRun,
-): CheckDeltaAttribution {
-  if (
-    prev.comparability.kind === "limited" ||
-    next.comparability.kind === "limited"
-  ) {
-    return "limited";
-  }
-  if (prev.check_definition_revision !== next.check_definition_revision) {
-    return "definition_changed";
-  }
-  // Revision encoding changed with canonical row/graph identity. Old and new
-  // runs cannot establish change attribution merely by differing encodings.
-  if (prev.map_revision.startsWith("v2:") !== next.map_revision.startsWith("v2:")) return "limited";
-  const mapChanged = prev.map_revision !== next.map_revision;
-  const inputsChanged =
-    JSON.stringify(prev.input_revisions) !==
-    JSON.stringify(next.input_revisions);
-  if (mapChanged && inputsChanged) return "both_changed";
-  if (mapChanged) return "mapping_changed";
-  if (inputsChanged) return "inputs_changed";
-  return "unchanged";
 }
 
 export function deltaLabel(a: CheckDeltaAttribution): string {
@@ -222,104 +53,6 @@ export function deltaLabel(a: CheckDeltaAttribution): string {
     case "limited":
       return "Limited comparability";
   }
-}
-
-export function assertRemapConfirmable(
-  freeze: FrozenRemapPreview,
-  map: KeyMapDef | undefined,
-  workspace?: Workspace,
-  check?: MappingCheck,
-): void {
-  if (!map || map.id !== freeze.map_id) {
-    throw new Error("Mapping missing or mismatched — refresh the remap preview.");
-  }
-  const current = keyMapRevision(map, workspace);
-  if (current !== freeze.expected_map_revision) {
-    throw new Error(
-      "Mapping changed since preview — run a new preview before confirming.",
-    );
-  }
-  if (workspace && check && freeze.expected_input_revisions?.length) {
-    const now = collectInputRevisions(workspace, check);
-    const hadKnown = freeze.expected_input_revisions.some((r) => r.revision != null);
-    // When versions were known at preview, refuse if they moved. Path-only/unknown
-    // inputs stay mapping-gated only (comparability already limited on CheckRun).
-    if (
-      hadKnown &&
-      JSON.stringify(now) !== JSON.stringify(freeze.expected_input_revisions)
-    ) {
-      throw new Error(
-        "Inputs changed since preview — run a new preview before confirming.",
-      );
-    }
-  }
-  if (!freeze.changes.length) {
-    throw new Error("No From→To changes in the frozen preview.");
-  }
-}
-
-/** v1 batch remap: static arity-1 only (ADR-0027 review — refuse composite/SCD). */
-export function applyFrozenRemapToMap(
-  map: KeyMapDef,
-  freeze: FrozenRemapPreview,
-  workspace?: Workspace,
-  check?: MappingCheck,
-  /**
-   * Rows known before Confirm (seed: map.entries; source: warehouse read).
-   * Source maps must not invent rows from empty workspace.entries.
-   */
-  priorEntries?: KeyMapDef["entries"],
-): KeyMapDef {
-  assertRemapConfirmable(freeze, map, workspace, check);
-  const arity = fromColumnsEff(map).length;
-  if (arity !== 1 || outputColumnsEff(map).length !== 1 || map.time_mode === "range_scd") {
-    throw new Error(
-      "Frozen batch remap v1 supports only static arity-1 single-output maps (not composite / range SCD).",
-    );
-  }
-  const isSource = map.storage?.kind === "source";
-  if (isSource && priorEntries === undefined) {
-    throw new Error(
-      "Source Mapping Confirm requires warehouse baselines for the remapped From keys.",
-    );
-  }
-  const base = isSource ? priorEntries! : map.entries;
-  const byFrom = new Map(freeze.changes.map((c) => [c.from.trim(), c.to]));
-  const entries = base.map((e) => {
-    const fromKey = fromPartsEff(e)[0]?.trim() ?? "";
-    const hit = byFrom.get(fromKey);
-    if (hit == null) return e;
-    byFrom.delete(fromKey);
-    return { ...e, output_values: [hit] };
-  });
-  for (const [from, to] of byFrom) {
-    entries.push({ from_parts: [from], output_values: [to], attrs: {} });
-  }
-  return { ...map, entries };
-}
-
-export function upsertAllowDecision(
-  check: MappingCheck,
-  groupKey: string,
-  explanation: string,
-): MappingCheck {
-  const trimmed = explanation.trim();
-  if (!trimmed) {
-    throw new Error("Allow-difference requires an explanation.");
-  }
-  const rest = check.allow_decisions.filter((d) => d.group_key !== groupKey);
-  return {
-    ...check,
-    allow_decisions: [
-      ...rest,
-      {
-        id: `allow_${fnv1a(groupKey + trimmed).toString(16)}`,
-        group_key: groupKey,
-        explanation: trimmed,
-        created_at: new Date().toISOString(),
-      },
-    ],
-  };
 }
 
 export function labMappingCheck(): MappingCheck {
@@ -343,43 +76,6 @@ export function labMappingCheck(): MappingCheck {
 export function ensureLabCheck(checks: MappingCheck[]): MappingCheck[] {
   if (checks.some((c) => c.id === "check_lab_quality")) return checks;
   return [...checks, labMappingCheck()];
-}
-
-export function buildCheckRun(args: {
-  check: MappingCheck;
-  workspace: Workspace;
-  map: KeyMapDef | undefined;
-  cells: CheckAggregateCell[];
-  totalPositions: number;
-  cellsIncomplete?: boolean;
-  groupCount?: number;
-  coveredPositions?: number;
-  unmappedPositions?: number;
-}): CheckRun {
-  const input_revisions = collectInputRevisions(args.workspace, args.check);
-  let comparability = runComparability(input_revisions);
-  const cellsIncomplete = Boolean(args.cellsIncomplete);
-  if (cellsIncomplete && comparability.kind === "full") {
-    comparability = {
-      kind: "limited",
-      reason: `overview cells are top-${args.cells.length} of ${args.groupCount ?? "?"} groups — not a full matrix`,
-    };
-  }
-  return {
-    id: newCheckRunId(),
-    check_id: args.check.id,
-    ran_at: new Date().toISOString(),
-    map_revision: keyMapRevision(args.map, args.workspace),
-    input_revisions,
-    check_definition_revision: checkDefinitionRevision(args.check),
-    total_positions: args.totalPositions,
-    cells: args.cells,
-    comparability,
-    cells_incomplete: cellsIncomplete,
-    group_count: args.groupCount,
-    covered_positions: args.coveredPositions,
-    unmapped_positions: args.unmappedPositions,
-  };
 }
 
 export function cellsFromQualitySummary(
@@ -938,13 +634,4 @@ function eqSql(column: string, value: string): string {
 
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
-}
-
-function fnv1a(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
 }

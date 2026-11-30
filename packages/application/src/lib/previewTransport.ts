@@ -5,47 +5,49 @@
  * - Heavy = large needed seed map only (no lab query-id allowlist).
  * - Auto-preview always samples; full is on demand.
  */
-import { walkUpstreamQueries } from "../queries/graphDeps";
-import type {
-  Workspace,
-} from "../models/pipeline";
-import { targetKey } from "../models/pipeline";
+import type { GraphProjection } from "@dwhforge/contracts";
+import { assertGraphEvidence, GraphEvidenceError } from "../queries/graphEvidence";
+import type { Workspace } from "../models/pipeline";
 
 /** Structural preview sample LIMIT — matches host / compiler default. */
 export const PREVIEW_SAMPLE_LIMIT = 50;
 
 /**
- * Maps Applied anywhere in the focus closure.
- * Query-backed maps pull their `storage.query_id` (and that query's maps).
- * SQL `{{query:id}}` uses the same placeholder grammar as the rest of the app
- * (hyphens allowed). Seed rows are stripped only for maps outside this set.
+ * Maps Applied anywhere in the focus closure — Rust-owned membership (`upstreamKeyMaps`,
+ * ADR-0056). Query-backed maps pull their `storage.query_id` (and that query's maps); SQL
+ * `{{query:id}}` uses the shared placeholder grammar. Seed rows are stripped only for maps
+ * outside this set. Requires evidence for `workspace` covering `upstreamRoots: [focusId]`;
+ * absent/stale evidence throws instead of guessing which rows to omit.
  */
 export function keyMapIdsNeededForFocus(
   workspace: Workspace,
   focusId: string | null | undefined,
+  graph: GraphProjection | null | undefined,
 ): Set<string> {
-  const needed = new Set<string>();
-  if (!focusId) return needed;
-  for (const { query } of walkUpstreamQueries(workspace, [focusId])) {
-    for (const step of query?.steps ?? []) {
-      if (step.type === "ApplyKeyMap") {
-        const id = targetKey(step.payload.map_id);
-        if (id) needed.add(id);
-      }
-    }
-  }
-  return needed;
+  if (!focusId) return new Set();
+  assertGraphEvidence(graph, workspace);
+  const ids = graph!.upstreamKeyMaps[focusId];
+  if (!ids) throw new GraphEvidenceError(`Graph evidence has no upstream Mapping evidence for focus “${focusId}”.`);
+  return new Set(ids);
+}
+
+/** Evidence is consulted only when some Mapping carries rows (otherwise nothing to trim). */
+export function previewTransportNeedsEvidence(workspace: Workspace): boolean {
+  return (workspace.key_maps ?? []).some(m => m.entries.length > 0);
 }
 
 export const HEAVY_ENTRY_FLOOR = 5_000;
 
-/** One graph walk for both IPC trimming and the heavy-preview decision. */
-export function preparePreviewTransport(workspace: Workspace): {
+/**
+ * Rust evidence for both IPC trimming and the heavy-preview decision. Evidence is only
+ * consulted (and therefore required) when some Mapping actually carries rows.
+ */
+export function preparePreviewTransport(workspace: Workspace, graph: GraphProjection | null | undefined): {
   workspace: Workspace; heavy: boolean;
 } {
   const maps = workspace.key_maps ?? [];
   if (maps.every(m => m.entries.length === 0)) return { workspace, heavy: false };
-  const needed = keyMapIdsNeededForFocus(workspace, workspace.focus_query_id);
+  const needed = keyMapIdsNeededForFocus(workspace, workspace.focus_query_id, graph);
   let heavy = false;
   const nextMaps = maps.map(m => {
     if (needed.has(m.id)) {
@@ -57,21 +59,23 @@ export function preparePreviewTransport(workspace: Workspace): {
   return { workspace: nextMaps.every((m, i) => m === maps[i]) ? workspace : { ...workspace, key_maps: nextMaps }, heavy };
 }
 
-export function workspaceForPreviewTransport(workspace: Workspace): Workspace {
-  return preparePreviewTransport(workspace).workspace;
+export function workspaceForPreviewTransport(workspace: Workspace, graph: GraphProjection | null | undefined): Workspace {
+  return preparePreviewTransport(workspace, graph).workspace;
 }
 
-export function isHeavyPreviewFocus(workspace: Workspace, focusId: string | null | undefined): boolean {
+export function isHeavyPreviewFocus(
+  workspace: Workspace, focusId: string | null | undefined, graph: GraphProjection | null | undefined,
+): boolean {
   const maps = workspace.key_maps ?? [];
   if (!focusId || !maps.some(m => m.entries.length >= HEAVY_ENTRY_FLOOR)) return false;
-  const needed = keyMapIdsNeededForFocus(workspace, focusId);
+  const needed = keyMapIdsNeededForFocus(workspace, focusId, graph);
   return maps.some(m => needed.has(m.id) && m.entries.length >= HEAVY_ENTRY_FLOOR);
 }
 
 export type HeavyPreviewMode = "sample" | "full";
 
 /** Dev/test helper — count entries that would be sent. */
-export function previewTransportEntryCount(workspace: Workspace): number {
-  const slim = workspaceForPreviewTransport(workspace);
+export function previewTransportEntryCount(workspace: Workspace, graph: GraphProjection | null | undefined): number {
+  const slim = workspaceForPreviewTransport(workspace, graph);
   return (slim.key_maps ?? []).reduce((n, m) => n + m.entries.length, 0);
 }

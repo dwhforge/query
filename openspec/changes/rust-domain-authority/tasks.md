@@ -92,14 +92,19 @@ Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.
   - [x] Slice 5 — LLM Host registry registration; generated observational contracts; shrink Views
   - [x] Slice 6 — Basic/Advanced/Dataset invariant ownership audit (no scorer unify)
   - [x] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI, completion report + SHA — [report](../../../docs/plans/rust-domain-authority-phase1b-completion.md)
-- [ ] **1c** Authoring graph-deps + caps — **do not start** until 1b reviewed
-- [ ] **1d** Tuple mapping plan authority — **do not start** until 1b reviewed
-- [ ] Close UI sole-authority gates for migrated rules
+- [ ] **Phase E — Matching authority final audit** — [report](../../../docs/plans/rust-domain-authority-matching-final-audit.md). **Findings delivered; NOT closed.** JOIN-bound writes are Rust-authorized end to end (authorize → merge classify → verify → tuple plan). Fixed in audit: F-01 (TS-fabricated proposed candidate / state flip), F-02/F-03 (dead TS auto-accept/collect deleted). **Unresolved VIOLATIONS (non-authorizing; Host re-derives):** F-04 Basic state/coverage (X-034), F-05 policy constants (X-035), F-06 post-expand state transition (X-036), F-08 Dataset overwrite/delta (X-038, deferred), F-09 acquired-eval (X-039, deferred). F-07 advisory draft gates retained (X-037)
+- [x] **Phase H (Matching slice) — cleanup documentation** — exception register updated (X-016/X-019 status; X-034…X-039 added); audit report; targeted safe deletes
+- [ ] **1c** Authoring graph-deps + caps — **do not start** until 1b reviewed (note: graph cutover below is already checked/implemented in tree; formal 1c acceptance not recorded here)
+- [x] **1d** Tuple mapping plan authority — delivered with Phase D (`mapping_tuple_plan`)
+- [ ] Close UI sole-authority gates for migrated rules — Matching: advisory draft mirrors remain (X-037); not yet Host-sole
 - [ ] Continue RPC surface narrowing with each vertical slice (not a broad SDK refactor); new RPCs ship with ts-rs types only
 
 ## 3. Phase 2 — do not start
 
-- [ ] Query edit/remove; mapping create/ApplyPlan; MappingCheck ops; acquired-eval; seed publish; CLI arity converge; further bridge bypass narrowing
+- [x] Query edit/remove via Host `query_edit` (Rust authority; TS `operations.ts` deleted); typed Host client (`HostCommandMap`) + `host_api_info` compat handshake (CLI) — see exceptions X-024..X-026
+- [x] Graph Authority consumer cutover — `graphDeps.ts` deleted; `graph_project` edges / `upstreamKeyMaps` / `basis` + revision-bound `graphEvidence.ts` (throws on missing/stale; no TS fallback) — X-026
+- [x] **Phase D Mapping domain** — tuple mapping plan, ApplyPlan prepare/commit/join bindings, Mapping create plan/gates, MappingCheck gates/confirm-remap in Rust; Host `mapping_tuple_plan` / `mapping_apply_plan` / `mapping_create_plan` / `mapping_check_gate`; TS `applyPlan.ts` + `tupleMapping.ts` deleted; retained TS classified in exceptions X-027 (VIOLATIONs: `normalizeAttrsProjection`, `applyNormalizeToWorkspace`)
+- [ ] Acquired-eval; seed publish; CLI arity converge; further bridge bypass narrowing; remaining X-027 VIOLATIONs (check-projection edit op, NormalizeKey mutation)
 
 ## 4. Phase 3 — migration debt
 

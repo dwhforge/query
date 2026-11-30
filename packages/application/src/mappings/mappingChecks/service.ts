@@ -1,44 +1,33 @@
 /**
- * Mapping-check application use-cases (ADR-0027 / ADR-0032).
- * Pure IR / plan helpers — React applies the returned patches.
+ * Mapping-check application helpers (ADR-0027 / ADR-0032 / ADR-0056).
+ *
+ * Domain authority (revisions, comparability, attribution, check creation, CheckRun building,
+ * allow decisions, Confirm gates) lives in Rust — `mapping_check_gate` via `createMappingService`.
+ * What remains here is presentation, draft inference and orchestration glue; every export carries
+ * a register tag (docs/plans/zero-manual-domain-mapping-exceptions.md).
  */
 import {
-  applyFrozenRemapToMap,
-  assertRemapConfirmable,
-  attributeDelta,
-  buildCheckRun,
   cohortInspectionQuery,
   cohortPredicateForTarget,
   cohortPredicateFromAttrCells,
   cohortPredicateFromCells,
-  collectInputRevisions,
   deltaLabel,
   ensureLabCheck,
-  keyMapRevision,
-  labMappingCheck,
-  newCheckId,
   normalizeAttrsProjection,
-  upsertAllowDecision,
   type FrozenRemapPreview,
   type MappingCheck,
 } from "../mappingCheck";
-import {
-  findApplyKeyMapIdForJoin,
-  fromColumnsEff,
-  fromPartsEff,
-  outputColumnsEff,
-  outputValuesEff,
-} from "../keyMap";
-import { dirtyDeltaHasChanges, validFromIdentity, type KeyMapDirtyBaseline, type KeyMapDirtyDelta } from "../dirtyDelta";
+import { type JoinMapBinding, type RecordedCheckRun } from "@dwhforge/contracts";
 import {
   QUALITY_SAMPLE_COLUMN,
   type QualityCell,
 } from "../mappingQuality";
-import type { KeyMapDef, Project, QueryDef, Workspace } from "../../models/pipeline";
+import type { KeyMapDef, Project, QueryDef } from "../../models/pipeline";
 import { targetKey } from "../../models/pipeline";
-import type { CheckRun, MappingCheckProjection } from "../../models/mappingCheck";
-import { keyMapBindingFingerprint, upsertKeyMapIntoProject } from "../keyMap/index";
+import { fromColumnsEff } from "../keyMap";
+import type { MappingCheckProjection } from "../../models/mappingCheck";
 
+/** presentation: active-check choice for the overview tab (no domain rule). */
 export function resolveActiveMappingCheck(
   checks: MappingCheck[] | undefined,
 ): MappingCheck | null {
@@ -52,28 +41,9 @@ export function resolveActiveMappingCheck(
   return list.find((c) => c.id === "check_lab_quality") ?? null;
 }
 
-export type NewCheckInput = {
-  checks: MappingCheck[];
-  keyMaps: KeyMapDef[];
-  queries: QueryDef[];
-  /** Required: map the check measures — not “first in list”. */
-  mapId: string;
-  /** Required: Join-host query that ApplyKeyMap-wires this map. */
-  hostQueryId: string;
-  /**
-   * Required when the host has more than one Join wired to this map.
-   * Ambiguous hostQueryId alone is refused.
-   */
-  joinStepIndex?: number;
-  /** Prefer arrays (ADR-0035); singular fields soft-fill from first element. */
-  leftAttrs?: string[];
-  rightAttrs?: string[];
-  sampleColumns?: string[];
-  leftAttr?: string;
-  rightAttr?: string;
-  sampleColumn?: string;
-};
+export type { NewCheckInput, NewCheckResult } from "@dwhforge/contracts";
 
+/** draft: UI inference of suggested attrs from a Join (not a durable rule; Rust validates on create). */
 export type InferredCheckAttrs = {
   leftAttrs: string[];
   rightAttrs: string[];
@@ -210,6 +180,7 @@ export function inferCheckAttrsFromJoin(args: {
   };
 }
 
+/** presentation: resolved Join coordinates for the overview/Inspect surface. */
 export type AttrsJoinBinding = {
   host: QueryDef;
   joinStepIndex: number;
@@ -218,14 +189,18 @@ export type AttrsJoinBinding = {
   rightQueryId: string;
 };
 
-/** Resolve Join binding for an attrs MappingCheck (ADR-0035 overview / Inspect). */
+/**
+ * presentation: resolve Join binding for an attrs MappingCheck (ADR-0035 overview / Inspect).
+ * `bindings` is the Host `joinBindings` index — the Join↔Mapping wiring is Rust-owned.
+ */
 export function resolveAttrsJoinBinding(
   queries: QueryDef[],
+  bindings: readonly JoinMapBinding[],
   check: MappingCheck,
 ): AttrsJoinBinding | null {
   if (check.projection.kind !== "attrs") return null;
   const hostId = check.projection.host_query_id;
-  const hosts = findJoinHostsForMap(queries, check.map_id).filter(
+  const hosts = findJoinHostsForMap(queries, bindings, check.map_id).filter(
     (h) => h.host.id === hostId,
   );
   if (!hosts.length) return null;
@@ -241,6 +216,10 @@ export function resolveAttrsJoinBinding(
   };
 }
 
+/**
+ * VIOLATION (tracked): applies `normalizeAttrsProjection`, a TS copy of Rust `normalize_attrs`.
+ * Slated to become a Host op once projection editing moves behind `mapping_check_gate`.
+ */
 export function updateMappingCheckProjection(
   checks: MappingCheck[],
   checkId: string,
@@ -273,18 +252,13 @@ export function updateMappingCheckProjection(
   };
 }
 
-export type NewCheckResult =
-  | { ok: true; check: MappingCheck; note: string }
-  | { ok: false; error: string };
-
 /**
- * Candidate Join hosts where ApplyKeyMap for `mapId` remaps a column that is
- * an input to that Join's left_on (same integrity as findApplyKeyMapIdForJoin).
- * Not a full cross-query right-side resolver — creation flow must still pick
- * explicitly among candidates.
+ * presentation: Join hosts wired to `mapId`, from the Host `joinBindings` index (left probe).
+ * The wiring decision itself is Rust (`find_apply_key_map_id_for_join`).
  */
 export function findJoinHostsForMap(
   queries: QueryDef[],
+  bindings: readonly JoinMapBinding[],
   mapId: string,
 ): Array<{
   host: QueryDef;
@@ -292,141 +266,16 @@ export function findJoinHostsForMap(
   leftOn: string[];
   rightOn: string[];
 }> {
-  const workspace: Workspace = {
-    queries,
-    focus_query_id: queries[0]?.id ?? "",
-    key_maps: [],
-  };
-  const out: Array<{
-    host: QueryDef;
-    joinStepIndex: number;
-    leftOn: string[];
-    rightOn: string[];
-  }> = [];
-  for (const q of queries) {
-    for (let i = 0; i < q.steps.length; i++) {
-      const s = q.steps[i];
-      if (s?.type !== "Join") continue;
-      const bound = findApplyKeyMapIdForJoin(workspace, {
-        hostQueryId: q.id,
-        joinStepIndex: i,
-        rightQueryId: targetKey(s.payload.right_query_id),
-        leftOn: s.payload.left_on,
-        rightOn: s.payload.right_on,
-        probeSide: "left",
-      });
-      if (bound !== mapId) continue;
-      out.push({
-        host: q,
-        joinStepIndex: i,
-        leftOn: s.payload.left_on,
-        rightOn: s.payload.right_on,
-      });
-    }
-  }
-  return out;
-}
-
-/**
- * Build an attrs MappingCheck for an explicit map ↔ Join-host ↔ attribute triple.
- * Refuses first-of-list heuristics (ADR-0027 binding integrity).
- */
-export function createMappingCheck(input: NewCheckInput): NewCheckResult {
-  const map = input.keyMaps.find((m) => m.id === input.mapId);
-  if (!map) {
-    return {
-      ok: false,
-      error: `Mapping “${input.mapId}” not found — pick a map that exists in the project.`,
-    };
-  }
-  const leftAttrs = (
-    input.leftAttrs?.length
-      ? input.leftAttrs
-      : input.leftAttr
-        ? [input.leftAttr]
-        : []
-  )
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const rightAttrs = (
-    input.rightAttrs?.length
-      ? input.rightAttrs
-      : input.rightAttr
-        ? [input.rightAttr]
-        : []
-  )
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (!leftAttrs.length || !rightAttrs.length) {
-    return {
-      ok: false,
-      error: "Choose left and right check attributes (side labels or From/ON tuple).",
-    };
-  }
-  const hosts = findJoinHostsForMap(input.queries, map.id);
-  const onHost = hosts.filter((h) => h.host.id === input.hostQueryId);
-  if (!onHost.length) {
-    return {
-      ok: false,
-      error: `Query “${input.hostQueryId}” has no Apply Mapping for map “${map.name}”. Pick a Join host that uses this map.`,
-    };
-  }
-  let hostHit = onHost[0]!;
-  if (input.joinStepIndex != null) {
-    const exact = onHost.find((h) => h.joinStepIndex === input.joinStepIndex);
-    if (!exact) {
-      return {
-        ok: false,
-        error: `Join step ${input.joinStepIndex} on “${input.hostQueryId}” is not wired to map “${map.name}”.`,
-      };
-    }
-    hostHit = exact;
-  } else if (onHost.length > 1) {
-    return {
-      ok: false,
-      error: `Query “${input.hostQueryId}” has ${onHost.length} Joins wired to “${map.name}” — pick joinStepIndex explicitly.`,
-    };
-  }
-  const sampleColumns = (
-    input.sampleColumns?.length
-      ? input.sampleColumns
-      : input.sampleColumn
-        ? [input.sampleColumn]
-        : leftAttrs
-  )
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const projection = normalizeAttrsProjection({
-    kind: "attrs",
-    host_query_id: hostHit.host.id,
-    left_attr: leftAttrs[0]!,
-    right_attr: rightAttrs[0]!,
-    sample_column: sampleColumns[0] ?? leftAttrs[0]!,
-    left_attrs: leftAttrs,
-    right_attrs: rightAttrs,
-    sample_columns: sampleColumns.length ? sampleColumns : leftAttrs,
+  const byId = new Map(queries.map((q) => [q.id, q] as const));
+  return bindings.flatMap((b) => {
+    const host = byId.get(b.hostQueryId);
+    return b.mapId === mapId && host
+      ? [{ host, joinStepIndex: b.joinStepIndex, leftOn: b.leftOn, rightOn: b.rightOn }]
+      : [];
   });
-  const check: MappingCheck = {
-    id: newCheckId(input.checks.map((c) => c.id)),
-    name: `Check · ${map.name}`,
-    map_id: map.id,
-    input_refs: [hostHit.host.id],
-    group_attributes: [...leftAttrs, ...rightAttrs],
-    cohort_predicate: "",
-    projection,
-    allow_decisions: [],
-  };
-  const axis =
-    leftAttrs.length > 1 || rightAttrs.length > 1
-      ? `${leftAttrs.join(" · ")} × ${rightAttrs.join(" · ")}`
-      : `${leftAttrs[0]} ↔ ${rightAttrs[0]}`;
-  return {
-    ok: true,
-    check,
-    note: `Created ${check.name} · ${hostHit.host.name} · ${axis}`,
-  };
 }
 
+/** orchestration: append a Host-created check to the project list. */
 export function appendMappingCheck(project: Project, check: MappingCheck): Project {
   return {
     ...project,
@@ -434,53 +283,12 @@ export function appendMappingCheck(project: Project, check: MappingCheck): Proje
   };
 }
 
-export type OverviewCell = Pick<
-  QualityCell,
-  "sourceFamily" | "targetFamily" | "signal" | "positions" | "revenue" | "samples"
->;
-
-export type RecordCheckRunResult = {
-  run: CheckRun;
-  deltaNote: string;
-  mapping_checks: MappingCheck[];
-  mapping_check_runs: CheckRun[];
-};
-
-export function recordCheckRun(args: {
-  project: Project;
-  check: MappingCheck;
-  cells: OverviewCell[];
-  totalPositions: number;
-  cellsIncomplete?: boolean;
-  groupCount?: number;
-  coveredPositions?: number;
-  unmappedPositions?: number;
-}): RecordCheckRunResult {
-  const { project, check, cells, totalPositions } = args;
-  const map = (project.workspace.key_maps ?? []).find((m) => m.id === check.map_id);
-  const run = buildCheckRun({
-    check,
-    workspace: project.workspace,
-    map,
-    cells: cells.map((c) => ({
-      row: c.sourceFamily,
-      column: c.targetFamily,
-      signal: c.signal,
-      positions: c.positions,
-      revenue: c.revenue,
-      samples: c.samples,
-    })),
-    totalPositions,
-    cellsIncomplete: args.cellsIncomplete,
-    groupCount: args.groupCount,
-    coveredPositions: args.coveredPositions,
-    unmappedPositions: args.unmappedPositions,
-  });
-  const prev = (project.mapping_check_runs ?? [])
-    .filter((r) => r.check_id === check.id)
-    .at(-1);
-  const attr = prev ? attributeDelta(prev, run) : null;
-  // Full matrices only; skip when definition moved (group axes may not be comparable).
+/**
+ * presentation: one-line status for a Host-recorded run. Attribution and comparability are
+ * Rust-computed (`RecordedCheckRun`); only the wording/formatting is here.
+ */
+export function describeRecordedRun(recorded: RecordedCheckRun): string {
+  const { run, previous: prev, attribution: attr } = recorded;
   const cellNote =
     prev &&
     !prev.cells_incomplete &&
@@ -493,59 +301,31 @@ export function recordCheckRun(args: {
     run.cells_incomplete && run.group_count != null
       ? ` · top ${run.cells.length}/${run.group_count} groups`
       : "";
-  const deltaNote = prev
-    ? `${deltaLabel(attr!)}${
-        run.comparability.kind === "limited"
-          ? ` (${run.comparability.reason})`
-          : ""
+  return prev && attr
+    ? `${deltaLabel(attr)}${
+        run.comparability.kind === "limited" ? ` (${run.comparability.reason})` : ""
       } · positions ${prev.total_positions} → ${run.total_positions}${
         cellNote ? ` · ${cellNote}` : ""
       }${truncNote}`
     : `CheckRun recorded · ${run.total_positions.toLocaleString()} positions${truncNote}`;
-
-  const mapping_checks =
-    check.id === "check_lab_quality"
-      ? ensureLabCheck(project.mapping_checks ?? [])
-      : project.mapping_checks?.some((c) => c.id === check.id)
-        ? (project.mapping_checks ?? [])
-        : [...(project.mapping_checks ?? []), check];
-
-  return {
-    run,
-    deltaNote,
-    mapping_checks,
-    mapping_check_runs: [...(project.mapping_check_runs ?? []), run].slice(-20),
-  };
 }
 
-export type AllowResult =
-  | { ok: true; mapping_checks: MappingCheck[]; allowNote: string }
-  | { ok: false; error: string };
+/** presentation: matrix cell shape handed to `recordRun` (CheckAggregateCell). */
+export type OverviewCell = Pick<
+  QualityCell,
+  "sourceFamily" | "targetFamily" | "signal" | "positions" | "revenue" | "samples"
+>;
 
-export function allowCheckDifference(args: {
-  checks: MappingCheck[];
-  checkId: string;
-  groupKey: string;
-  explanation: string;
-}): AllowResult {
-  try {
-    const checks =
-      args.checkId === "check_lab_quality"
-        ? ensureLabCheck(args.checks)
-        : args.checks;
-    const mapping_checks = checks.map((c) =>
-      c.id === args.checkId
-        ? upsertAllowDecision(c, args.groupKey, args.explanation)
-        : c,
-    );
-    return {
-      ok: true,
-      mapping_checks,
-      allowNote: `Allowed · ${args.groupKey}`,
-    };
-  } catch (reason) {
-    return { ok: false, error: String(reason) };
-  }
+/** presentation: maps overview cells to the Rust `CheckAggregateCell` wire shape. */
+export function aggregateCellsFromOverview(cells: OverviewCell[]) {
+  return cells.map((c) => ({
+    row: c.sourceFamily,
+    column: c.targetFamily,
+    signal: c.signal,
+    positions: c.positions,
+    revenue: c.revenue,
+    samples: c.samples,
+  }));
 }
 
 export type InspectPayload =
@@ -556,15 +336,17 @@ export type InspectPayload =
     }
   | { kind: "target"; targetKey: string; samples: string[] };
 
+/** presentation: inspect cohort plan; the frozen remap is obtained from Host `freeze(checkWithPredicate)`. */
 export type InspectPlan = {
   mapping_checks: MappingCheck[];
+  checkWithPredicate: MappingCheck;
   sampleQuery: QueryDef;
   sampleColumn: string;
   orderedKeys: string[];
-  frozenRemap: FrozenRemapPreview | null;
   progressPhase: string;
 };
 
+/** presentation: builds the cohort sample query + predicate (SQL text, no domain validity). */
 export function planCheckInspect(args: {
   project: Project;
   check: MappingCheck;
@@ -602,215 +384,19 @@ export function planCheckInspect(args: {
   );
   const checkWithPred = { ...check, cohort_predicate: predicate };
   const sampleQuery = cohortInspectionQuery(project.workspace, checkWithPred);
-  const map = (project.workspace.key_maps ?? []).find((m) => m.id === check.map_id);
-  const frozenRemap: FrozenRemapPreview | null = map
-    ? {
-        check_id: check.id,
-        map_id: map.id,
-        expected_map_revision: keyMapRevision(map, project.workspace),
-        expected_input_revisions: collectInputRevisions(
-          project.workspace,
-          checkWithPred,
-        ),
-        changes: [],
-        previewed_at: new Date().toISOString(),
-      }
-    : null;
-
   return {
     mapping_checks,
+    checkWithPredicate: checkWithPred,
     sampleQuery,
     sampleColumn,
     orderedKeys,
-    frozenRemap,
     progressPhase: `Opening check cohort${
       orderedKeys.length ? ` (${orderedKeys.length} sample keys)` : ""
     }…`,
   };
 }
 
-export type ConfirmRemapResult =
-  | {
-      ok: true;
-      nextMap: KeyMapDef;
-      /** Full-row upserts (attrs preserved) + baselines for source Save. */
-      dirtyDelta: KeyMapDirtyDelta;
-      message: string;
-    }
-  | { ok: false; error: string };
-
-/** Intent for projectBag `confirm_remap` — reducer returns applied/stale once. */
-export type ConfirmRemapApplyIntent = {
-  opId: string;
-  nextMap: KeyMapDef;
-  dirtyDelta: KeyMapDirtyDelta;
-  message: string;
-  projectIdAtStart: string;
-  bindingAtStart: string;
-  expectedMapRevision: string;
-};
-
-export type ConfirmRemapApplyResult =
-  | {
-      status: "applied";
-      opId: string;
-      mapId: string;
-      nextMap: KeyMapDef;
-      dirtyDelta: KeyMapDirtyDelta;
-      message: string;
-    }
-  | { status: "stale"; opId: string; reason: string };
-
-/**
- * Pure: fold Confirm nextMap into project only when identity still matches.
- * UI must react to `result`, not to a mutable flag outside the reducer.
- */
-export function applyConfirmRemapOntoProject(
-  project: Project,
-  intent: ConfirmRemapApplyIntent,
-): { project: Project; result: ConfirmRemapApplyResult } {
-  if (project.id !== intent.projectIdAtStart) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        opId: intent.opId,
-        reason:
-          "Project changed before Confirm could apply — refresh and retry.",
-      },
-    };
-  }
-  const live = (project.workspace.key_maps ?? []).find(
-    (m) => m.id === intent.nextMap.id,
-  );
-  if (!live) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        opId: intent.opId,
-        reason: "Mapping missing before Confirm could apply — refresh and retry.",
-      },
-    };
-  }
-  if (keyMapBindingFingerprint(live) !== intent.bindingAtStart) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        opId: intent.opId,
-        reason:
-          "Mapping binding changed before Confirm could apply — refresh and retry.",
-      },
-    };
-  }
-  if (keyMapRevision(live, project.workspace) !== intent.expectedMapRevision) {
-    return {
-      project,
-      result: {
-        status: "stale",
-        opId: intent.opId,
-        reason:
-          "Mapping changed before Confirm could apply — refresh the remap preview.",
-      },
-    };
-  }
-  return {
-    project: upsertKeyMapIntoProject(project, intent.nextMap),
-    result: {
-      status: "applied",
-      opId: intent.opId,
-      mapId: intent.nextMap.id,
-      nextMap: intent.nextMap,
-      dirtyDelta: intent.dirtyDelta,
-      message: intent.message,
-    },
-  };
-}
-
-function entryFromKey(entry: KeyMapDef["entries"][number]): string {
-  return (fromPartsEff(entry)[0] ?? "").trim();
-}
-
-/**
- * Dirty delta for Confirm: preserve attrs; freeze baselines for concurrency.
- *
- * `priorEntries` is the authoritative pre-image for baselines:
- * - seed/ref: typically `map.entries`
- * - source: warehouse rows for the remapped From keys (never infer absence
- *   from empty metadata-only `map.entries`)
- */
-export function dirtyDeltaFromFrozenRemap(
-  map: KeyMapDef,
-  changes: FrozenRemapPreview["changes"],
-  nextMap: KeyMapDef,
-  priorEntries?: KeyMapDef["entries"],
-): KeyMapDirtyDelta {
-  const isSource = map.storage?.kind === "source";
-  if (isSource && priorEntries === undefined) {
-    throw new Error(
-      "Source Mapping Confirm requires warehouse baselines for the remapped From keys.",
-    );
-  }
-  const editable = map.editable_columns ?? [];
-  const baselineRows = priorEntries ?? map.entries;
-  const prevByFrom = new Map(
-    baselineRows.map((e) => [entryFromKey(e), e] as const),
-  );
-  const nextByFrom = new Map(
-    nextMap.entries.map((e) => [entryFromKey(e), e] as const),
-  );
-  const upserts: KeyMapDef["entries"] = [];
-  const baselines: KeyMapDirtyBaseline[] = [];
-  for (const c of changes) {
-    const from = c.from.trim();
-    const next = nextByFrom.get(from);
-    const prev = prevByFrom.get(from);
-    const attrsFromPrior = prev?.attrs ? { ...prev.attrs } : {};
-    if (next) {
-      const nextAttrs =
-        next.attrs && Object.keys(next.attrs).length > 0
-          ? { ...next.attrs }
-          : attrsFromPrior;
-      upserts.push({ ...next, attrs: nextAttrs });
-    } else {
-      upserts.push({
-        from_parts: [from],
-        output_values: [c.to],
-        attrs: attrsFromPrior,
-      });
-    }
-    if (prev) {
-      const attrs: Record<string, string | null> = {};
-      for (const col of editable) {
-        attrs[col] = prev.attrs?.[col] ?? null;
-      }
-      for (const [k, v] of Object.entries(prev.attrs ?? {})) {
-        attrs[k] = v ?? null;
-      }
-      baselines.push({
-        fromParts: fromPartsEff(prev),
-        ...validFromIdentity(prev, map),
-        existed: true,
-        outputs: Object.fromEntries(
-          outputColumnsEff(map).map((c, i) => [c, outputValuesEff(prev)[i] ?? ""]),
-        ),
-        attrs,
-      });
-    } else {
-      // Absence only after a real prior read (source) or seed entries scan.
-      baselines.push({
-        fromParts: [from],
-        existed: false,
-        outputs: Object.fromEntries(outputColumnsEff(map).map((c) => [c, ""])),
-        attrs: {},
-      });
-    }
-  }
-  return { upserts, deleted: [], baselines };
-}
-
-/** Stable identity of a frozen remap preview (for post-await stale checks). */
+/** orchestration: stable identity of a frozen remap preview (for post-await stale checks). */
 export function frozenRemapFingerprint(frozen: FrozenRemapPreview): string {
   return JSON.stringify({
     check_id: frozen.check_id,
@@ -822,7 +408,7 @@ export function frozenRemapFingerprint(frozen: FrozenRemapPreview): string {
 }
 
 /**
- * After async warehouse reads, refuse Confirm if the live UI context moved.
+ * orchestration: after async warehouse reads, refuse Confirm if the live UI context moved.
  * Returns an error message, or null when still valid.
  */
 export function confirmContextStillValid(args: {
@@ -833,8 +419,8 @@ export function confirmContextStillValid(args: {
   bindingAtStart: string;
   liveMap: KeyMapDef | undefined;
   bindingOf: (map: KeyMapDef) => string;
-  /** Needed for query-backed map revisions (ADR-0036). */
-  workspace?: Workspace;
+  /** Host `mapRevision` of the live map (Rust-minted, compared only to the frozen Rust token). */
+  liveMapRevision: string;
 }): string | null {
   if (args.liveProjectId !== args.projectIdAtStart) {
     return "Project changed while reading baselines — Confirm cancelled.";
@@ -854,122 +440,14 @@ export function confirmContextStillValid(args: {
   if (args.bindingOf(args.liveMap) !== args.bindingAtStart) {
     return "Mapping binding changed while reading baselines — Confirm cancelled.";
   }
-  if (
-    keyMapRevision(args.liveMap, args.workspace) !==
-    args.frozenAtStart.expected_map_revision
-  ) {
+  if (args.liveMapRevision !== args.frozenAtStart.expected_map_revision) {
     return "Mapping changed while reading baselines — refresh the remap preview.";
   }
   return null;
 }
 
 /**
- * Confirm applies only frozen changes — refuse when the open editor has
- * unrelated unsaved drafts (do not silently merge / publish them).
- */
-export function unrelatedDraftBlocksConfirm(args: {
-  frozenFroms: string[];
-  dirtyDelta?: KeyMapDirtyDelta | null;
-  localDraft?: boolean;
-}): string | null {
-  const frozen = new Set(args.frozenFroms.map((f) => f.trim()).filter(Boolean));
-  const delta = args.dirtyDelta;
-  if (delta && dirtyDeltaHasChanges(delta)) {
-    const draftFroms = new Set<string>();
-    for (const u of delta.upserts) {
-      draftFroms.add(entryFromKey(u));
-    }
-    for (const id of delta.deleted ?? []) {
-      draftFroms.add((id.fromParts[0] ?? "").trim());
-    }
-    for (const f of draftFroms) {
-      if (!f) continue;
-      if (!frozen.has(f)) {
-        return `Mapping has unsaved edits outside the check preview (e.g. “${f}”). Save or discard them before Confirm.`;
-      }
-    }
-  } else if (args.localDraft) {
-    // Seed/ref draft without a dirty wire — cannot prove it is only frozen Froms.
-    return "Save or discard Mapping editor drafts before confirming check remap.";
-  }
-  return null;
-}
-
-/**
- * Build the next map revision for Confirm.
- * Caller MUST apply via upsertKeyMapIntoProject (+ source Save with dirtyDelta) —
- * never patch `key_maps` alone (Apply snapshots / WH would stay stale).
- *
- * Confirm is literal: only frozen changes. Unrelated editor drafts → refuse.
- * Source maps require `priorEntries` from a warehouse read of affected From keys.
- */
-export function confirmFrozenCheckRemap(args: {
-  frozen: FrozenRemapPreview;
-  workspace: Workspace;
-  checks: MappingCheck[];
-  /** Warehouse (or seed) pre-image rows for remapped From keys. */
-  priorEntries?: KeyMapDef["entries"];
-  /** Open tab dirty — must not contain From keys outside the freeze. */
-  openTabDirty?: KeyMapDirtyDelta | null;
-  openTabLocalDraft?: boolean;
-}): ConfirmRemapResult {
-  const { frozen, workspace, checks } = args;
-  try {
-    const map = (workspace.key_maps ?? []).find((m) => m.id === frozen.map_id);
-    const check =
-      checks.find((c) => c.id === frozen.check_id) ?? labMappingCheck();
-    assertRemapConfirmable(frozen, map, workspace, check);
-    if (!frozen.changes.length) {
-      return {
-        ok: false,
-        error: "Stage at least one From→To in Join Lens before confirming.",
-      };
-    }
-    const blocked = unrelatedDraftBlocksConfirm({
-      frozenFroms: frozen.changes.map((c) => c.from),
-      dirtyDelta: args.openTabDirty,
-      localDraft: args.openTabLocalDraft,
-    });
-    if (blocked) {
-      return { ok: false, error: blocked };
-    }
-    const isSource = map!.storage?.kind === "source";
-    const priorEntries = isSource
-      ? args.priorEntries
-      : (args.priorEntries ?? map!.entries);
-    if (isSource && priorEntries === undefined) {
-      return {
-        ok: false,
-        error:
-          "Source Mapping Confirm needs warehouse baselines for remapped keys — refresh and retry.",
-      };
-    }
-    const nextMap = applyFrozenRemapToMap(
-      map!,
-      frozen,
-      workspace,
-      check,
-      priorEntries,
-    );
-    const dirtyDelta = dirtyDeltaFromFrozenRemap(
-      map!,
-      frozen.changes,
-      nextMap,
-      priorEntries,
-    );
-    return {
-      ok: true,
-      nextMap,
-      dirtyDelta,
-      message: `Check remap confirmed · ${frozen.changes.length} link(s) via Mapping`,
-    };
-  } catch (reason) {
-    return { ok: false, error: String(reason) };
-  }
-}
-
-/**
- * Compare aggregate cells by stable group id (row\\0column\\0signal).
+ * presentation: compare aggregate cells by stable group id (row\\0column\\0signal).
  * Call only for complete, definition-compatible runs — missing keys are real zeros.
  */
 export function summarizeCellDeltas(
@@ -1024,7 +502,7 @@ export function summarizeCellDeltas(
   return `groups ${top.join("; ")}${more}`;
 }
 
-/** Stage From→To pairs onto a frozen remap preview (Join Lens). */
+/** orchestration: stage From→To pairs onto a frozen remap preview (Join Lens); Rust re-validates at `confirm`. */
 export function stageFrozenRemapChanges(
   prev: FrozenRemapPreview,
   fromValues: string[],

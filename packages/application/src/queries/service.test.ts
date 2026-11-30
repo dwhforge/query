@@ -1,143 +1,136 @@
+/**
+ * Query Editing is Host-owned (Rust `query_edit`). These tests pin the Application contract:
+ * intent → generated `QueryEditOp` wire mapping, response decoding, transport error
+ * normalization and the Application-side compare-and-swap. They use a recording fake Host
+ * and contain no edit semantics (those are Rust tests).
+ */
+import assert from "node:assert/strict";
+import type { QueryEditResponse, QueryEditResult } from "@dwhforge/contracts";
 import { emptyProject, type Project } from "../models/pipeline";
-import { resolveQueryDestination } from "./queryNavigation";
-import { createQueryEditingService, type QueryEditResult } from "./service";
+import { HostRpcError } from "../rpc/hostRpc";
+import { FakeQueryEditHost } from "./queryEditFakeHost";
+import { acceptQueryEditResult, createQueryEditingService } from "./service";
 
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-function equal(actual: unknown, expected: unknown, message: string) {
-  assert(JSON.stringify(actual) === JSON.stringify(expected), message);
-}
-function freeze<T>(value: T): T {
-  if (value && typeof value === "object") {
-    Object.freeze(value);
-    for (const item of Object.values(value)) freeze(item);
-  }
-  return value;
-}
 function fixture(): Project {
-  return freeze({
+  return {
     ...emptyProject("Service"), id: "p", project_uid: "uid", sources: [],
-    workspace: { focus_query_id: "a", key_maps: [],
-      queries: [
-        { id: "a", name: "A", steps: [
-          { type: "SqlModel", payload: { raw_sql: "select 1 as id" } },
-          { type: "Filter", payload: { condition: "true" } },
-          { type: "Limit", payload: { n: 10 } },
-        ] },
-        { id: "b", name: "B", steps: [{ type: "SqlModel", payload: { raw_sql: "select 2 as id" } }] },
-      ] },
-  } as Project);
+    workspace: { focus_query_id: "a", key_maps: [], queries: [
+      { id: "a", name: "A", steps: [{ type: "SqlModel", payload: { raw_sql: "select 1 as id" } }] },
+      { id: "b", name: "B", steps: [{ type: "SqlModel", payload: { raw_sql: "select 2 as id" } }] },
+    ] },
+  };
 }
-function ok(result: QueryEditResult) {
-  assert(result.ok, "Expected successful standalone operation");
-  return result;
-}
-function rejected(result: QueryEditResult, project: Project, code: string) {
-  assert(!result.ok, "Expected controlled refusal");
-  equal(result.error.code, code, "error code");
-  assert(result.project === project, "refused operation retains exact original snapshot");
-  assert(!("navigation" in result), "refused operation cannot navigate");
-}
+const edited = (p: Project): Project => ({ ...p, name: "edited" });
+const okResponse = (project: Project, changed = true): QueryEditResponse =>
+  ({ kind: "edit", ok: true, project, changed });
 
+const original = fixture();
+
+// Every op maps to one `query_edit` call carrying the exact bound snapshot.
 {
-  const original = fixture();
-  const service = createQueryEditingService(original);
-  equal(Object.keys(service).sort(), [
-    "appendStep", "applyJoin", "deriveQuery", "moveStep", "prepareRemoveQuery", "removeEdge", "removeQuery", "removeStep", "replaceStep", "revision",
+  const host = new FakeQueryEditHost(args => okResponse(args.project, false));
+  const service = createQueryEditingService(host, original);
+  assert.deepEqual(Object.keys(service).sort(), [
+    "appendStep", "applyJoin", "deriveQuery", "moveStep", "prepareRemoveQuery", "removeEdge",
+    "removeQuery", "removeStep", "replaceStep", "revision",
   ], "only existing operations and revision, no UI/store ports");
-  const revision = service.revision("a");
-  assert(revision !== null, "revision available for target");
-  const joined = ok(service.applyJoin({ queryId: "a", right: "b",
-    pairs: [{ left: "id", right: "id" }], expectedRevision: revision }));
-  const destination = joined.navigation;
-  assert(destination?.queryId && destination.stepIndex !== null, "JOIN navigation intent");
-  const resolved = resolveQueryDestination(joined.project.workspace, destination.queryId,
-    { stepIndex: destination.stepIndex });
-  assert(resolved?.step?.type === "Join", "existing semantic navigation resolves committed JOIN");
-  assert(resolveQueryDestination(original.workspace, destination.queryId,
-    { stepIndex: destination.stepIndex }) === null, "intent is for result graph, not original graph");
-  assert(original.workspace.queries[0]!.steps.length === 3, "original snapshot unchanged");
-  const repeated = ok(service.applyJoin({ queryId: "a", right: "b",
-    pairs: [{ left: "id", right: "id" }], expectedRevision: revision }));
-  equal(repeated.project, joined.project, "same bound input has same output, not hidden accumulated state");
-  assert(service.revision("a") === revision, "service did not advance its snapshot");
-  const rebound = createQueryEditingService(freeze(joined.project));
-  assert(rebound.revision("a") !== revision, "new snapshot has new revision");
-  const same = ok(rebound.applyJoin({ queryId: "a", right: "b", pairs: [{ left: "id", right: "id" }] }));
-  assert(!same.changed && same.project === joined.project, "repeated committed operation is no-op");
+
+  const step = { type: "Limit", payload: { n: 5 } } as const;
+  await service.deriveQuery({ queryId: "a" });
+  await service.removeEdge({ queryId: "a", kind: "join", other: "b", stepIndex: 1, selection: { queryId: "a", stepIndex: 1 } });
+  await service.removeQuery({ queryId: "a", selection: { queryId: null, stepIndex: null }, expectedRemovalRevision: "r" });
+  await service.applyJoin({ queryId: "a", right: "b", pairs: [{ left: "id", right: "id" }], joinType: "left", expectedRevision: "rev" });
+  await service.replaceStep({ queryId: "a", index: 0, step });
+  await service.moveStep({ queryId: "a", index: 1, direction: -1 });
+  await service.appendStep({ queryId: "a", step });
+  await service.removeStep({ queryId: "a", index: 0, selectedIndex: null });
+
+  assert.deepEqual(host.calls.map(c => c.command), Array(8).fill("query_edit"));
+  assert.ok(host.edits.every(e => e.project === original), "exact bound snapshot sent every time");
+  assert.deepEqual(host.edits.map(e => e.op), [
+    { op: "deriveQuery", queryId: "a" },
+    { op: "removeEdge", queryId: "a", kind: "join", other: "b", stepIndex: 1, selection: { queryId: "a", stepIndex: 1 } },
+    { op: "removeQuery", queryId: "a", selection: { queryId: null, stepIndex: null }, expectedRemovalRevision: "r" },
+    { op: "applyJoin", queryId: "a", right: "b", pairs: [{ left: "id", right: "id" }], joinType: "left" },
+    { op: "replaceStep", queryId: "a", index: 0, step },
+    { op: "moveStep", queryId: "a", index: 1, direction: -1 },
+    { op: "appendStep", queryId: "a", step },
+    { op: "removeStep", queryId: "a", index: 0, selectedIndex: null },
+  ]);
+  assert.equal(host.edits[3]!.expectedRevision, "rev", "expectedRevision is a request field, not part of the op");
+  assert.ok(!("expectedRevision" in host.edits[0]!), "no expectedRevision unless provided");
+  assert.ok(!("expectedRevision" in host.edits[3]!.op), "op payload stays the generated shape");
 }
 
+// Responses are decoded as generated contracts; kinds are checked, never guessed.
 {
-  const original = fixture();
-  const service = createQueryEditingService(original);
-  const expectedRevision = service.revision("a")!;
-  const edited = ok(service.replaceStep({ queryId: "a", index: 1,
-    step: { type: "Filter", payload: { condition: "id > 0" } } }));
-  const current = freeze(edited.project);
-  const bound = createQueryEditingService(current);
-  const before = JSON.stringify(current);
-  const stale: QueryEditResult[] = [
-    bound.deriveQuery({ queryId: "a", expectedRevision }),
-    bound.removeEdge({ queryId: "a", kind: "join", other: "b", expectedRevision }),
-    bound.removeQuery({ queryId: "a", expectedRevision }),
-    bound.applyJoin({ queryId: "a", right: "b", pairs: [], expectedRevision }),
-    bound.replaceStep({ queryId: "a", index: 1, step: { type: "Filter", payload: { condition: "false" } }, expectedRevision }),
-    bound.moveStep({ queryId: "a", index: 1, direction: 1, expectedRevision }),
-    bound.appendStep({ queryId: "a", step: { type: "Limit", payload: { n: 5 } }, expectedRevision }),
-    bound.removeStep({ queryId: "a", index: 1, selectedIndex: 1, expectedRevision }),
-  ];
-  for (const result of stale) rejected(result, current, "stale_query");
-  equal(JSON.stringify(current), before, "stale calls did not mutate new snapshot");
-  equal(original.workspace.queries[0]!.steps[1], { type: "Filter", payload: { condition: "true" } },
-    "stale calls did not mutate older snapshot either");
-  // Unrelated Query changes do not falsely invalidate this target token.
-  const peerEdit = ok(service.replaceStep({ queryId: "b", index: 0,
-    step: { type: "SqlModel", payload: { raw_sql: "select 3 as id" } } }));
-  const peerService = createQueryEditingService(peerEdit.project);
-  assert(peerService.revision("a") === expectedRevision, "revision is target-local");
-  ok(peerService.appendStep({ queryId: "a", step: { type: "Limit", payload: { n: 7 } }, expectedRevision }));
-  const otherProject = freeze({ ...original, project_uid: "replacement" });
-  rejected(createQueryEditingService(otherProject).appendStep({
-    queryId: "a", step: { type: "Limit", payload: { n: 5 } }, expectedRevision,
-  }), otherProject, "stale_query");
+  const next = edited(original);
+  const host = new FakeQueryEditHost(args => {
+    switch (args.op.op) {
+      case "revision": return { kind: "revision", revision: args.op.queryId === "a" ? "rev-a" : null };
+      case "prepareRemove": return { kind: "prepareRemove", ok: true, queryName: "A", consequences: [], revision: "rm-1" };
+      case "deriveQuery": return { kind: "edit", ok: true, project: next, changed: true, navigation: { queryId: "q", stepIndex: 0 } };
+      case "applyJoin": return { kind: "edit", ok: false, project: args.project,
+        error: { code: "self_join", message: "Cannot join a query to itself" } };
+      default: return { kind: "revision", revision: null }; // wrong kind for an edit
+    }
+  });
+  const service = createQueryEditingService(host, original);
+  assert.equal(await service.revision("a"), "rev-a");
+  assert.equal(await service.revision("missing"), null);
+  const prepared = await service.prepareRemoveQuery({ queryId: "a" });
+  assert.ok(prepared.ok && prepared.revision === "rm-1");
+  const derived = await service.deriveQuery({ queryId: "a" });
+  assert.ok(derived.ok && derived.project === next && derived.navigation?.queryId === "q");
+  const refused = await service.applyJoin({ queryId: "a", right: "a", pairs: [] });
+  assert.ok(!refused.ok && refused.error.code === "self_join" && refused.project === original);
+  await assert.rejects(service.appendStep({ queryId: "a", step: { type: "Limit", payload: { n: 1 } } }), /expected an edit response/);
+  const revisionAsEdit = createQueryEditingService(new FakeQueryEditHost(() => okResponse(original)), original);
+  await assert.rejects(revisionAsEdit.revision("a"), /expected a revision response/);
 }
 
+// Transport failures normalize to HostRpcError with the typed kind; nothing is swallowed.
 {
-  const original = fixture();
-  const service = createQueryEditingService(original);
-  assert(service.revision("missing") === null, "missing revision unavailable");
-  rejected(service.replaceStep({ queryId: "missing", index: 0,
-    step: { type: "Limit", payload: { n: 1 } } }), original, "query_not_found");
-  rejected(service.applyJoin({ queryId: "a", right: "missing", pairs: [] }), original, "query_not_found");
-  rejected(service.removeQuery({ queryId: "" }), original, "invalid_query_id");
-  const withoutUiSelection = ok(service.removeStep({ queryId: "a", index: 1 }));
-  assert(withoutUiSelection.project.workspace.queries[0]!.steps.length === 2,
-    "tool operation does not require an editor selection");
-  const absent = ok(service.removeQuery({ queryId: "missing" }));
-  assert(!absent.changed && absent.project === original, "unguarded absent deletion keeps domain no-op");
-  rejected(service.removeQuery({ queryId: "missing", expectedRevision: "previous target" }), original, "stale_query");
-  const duplicate = freeze({ ...original, workspace: { ...original.workspace,
-    queries: [...original.workspace.queries, original.workspace.queries[0]!] } });
-  const ambiguous = createQueryEditingService(duplicate);
-  assert(ambiguous.revision("a") === null, "ambiguous revision unavailable");
-  rejected(ambiguous.appendStep({ queryId: "a", step: { type: "Limit", payload: { n: 1 } } }),
-    duplicate, "duplicate_query_id");
+  const host = new FakeQueryEditHost(() => {
+    throw { message: "bad op", errorDetail: { kind: "validation", message: "bad op" } };
+  });
+  const service = createQueryEditingService(host, original);
+  const error = await service.deriveQuery({ queryId: "a" }).catch((e: unknown) => e);
+  assert.ok(error instanceof HostRpcError && error.kind === "validation");
 }
 
+// Application CAS (ADR-0056): a Host result may only replace the snapshot it was computed from.
 {
-  // Minimal non-React adapter: explicitly rebind after each acknowledged commit.
-  const original = fixture();
-  const added = ok(createQueryEditingService(original).appendStep({
-    queryId: "a", step: { type: "Filter", payload: { condition: "id = 1" } },
-  }));
-  const joined = ok(createQueryEditingService(added.project).applyJoin({
-    queryId: "a", right: "b", pairs: [],
-  }));
-  equal(joined.navigation, { queryId: "a", stepIndex: 4 }, "latest result drives selection");
-  const removed = ok(createQueryEditingService(joined.project).removeQuery({ queryId: "b" }));
-  assert(removed.project.workspace.queries[0]!.steps.length === 4, "delete scrub retains prior append");
-  assert(joined.project.workspace.queries[0]!.steps.length === 5, "later edit cannot mutate old output");
-  assert(original.workspace.queries[0]!.steps.length === 3, "original never changed");
+  const base = original;
+  const computed: QueryEditResult = { ok: true, project: edited(base), changed: true };
+  const accepted = acceptQueryEditResult(base, base, computed);
+  assert.ok(!accepted.stale && accepted.project === computed.project && accepted.result === computed);
+
+  const newer = { ...base, name: "newer user edit" };
+  const stale = acceptQueryEditResult(newer, base, computed);
+  assert.ok(stale.stale && stale.project === newer, "stale Host result never overwrites newer state");
+  assert.ok(!stale.result.ok && stale.result.error.code === "stale_query" && stale.result.project === newer);
+
+  const noop = acceptQueryEditResult(base, base, { ok: true, project: edited(base), changed: false });
+  assert.ok(noop.project === base && noop.result.project === base, "no-op keeps the caller's own reference");
+
+  const refusal: QueryEditResult = { ok: false, project: edited(base),
+    error: { code: "query_in_use", message: "in use" } };
+  const refused = acceptQueryEditResult(base, base, refusal);
+  assert.ok(refused.project === base && !refused.result.ok && refused.result.project === base);
+  assert.equal(refused.result.ok === false && refused.result.error.code, "query_in_use");
 }
-console.log("QueryEditingService standalone tests passed (revision/errors/navigation/immutable snapshots)");
+
+// Standalone callers rebind explicitly to result.project; the service never advances itself.
+{
+  const states: Project[] = [];
+  const host = new FakeQueryEditHost(args => { states.push(args.project); return okResponse(edited(args.project)); });
+  const first = await createQueryEditingService(host, original).appendStep({ queryId: "a", step: { type: "Limit", payload: { n: 1 } } });
+  assert.ok(first.ok);
+  const bound = createQueryEditingService(host, original);
+  await bound.deriveQuery({ queryId: "a" });
+  await bound.deriveQuery({ queryId: "a" });
+  assert.ok(states.every(s => s === original), "bound service keeps its construction-time snapshot");
+}
+
+console.log("QueryEditingService (Host-owned query_edit) wire/CAS/error tests passed");

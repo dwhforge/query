@@ -1,23 +1,19 @@
-/** Read-only Rust Graph Authority port. No local graph traversal fallback. */
+/**
+ * Read-only Rust Graph Authority port (ADR-0056). No local graph traversal fallback.
+ * `GraphProjection` is the generated Rust type — no handwritten copy.
+ */
+import type { GraphProjection } from "@dwhforge/contracts";
 import type { Workspace } from "../models/pipeline";
+import type { HostClient } from "../ports/hostClient";
 
-export type GraphProjection = {
-  queries: Array<{ id: string; upstream: string[] }>;
-  unresolved: string[];
-  reverseClosures: Record<string, string[]>;
-  upstreamClosures: Record<string, string[]>;
-};
-
-export interface GraphAuthorityHost {
-  invoke<T>(command: string, args?: object): Promise<T>;
-}
+export type { GraphProjection, GraphNode, GraphEdge, GraphEdgeKind, GraphBasisResult, GraphProjectArgs } from "@dwhforge/contracts";
 
 /** Single Host call per workspace revision, not one request per query. */
 export async function projectGraph(
-  host: GraphAuthorityHost, workspace: Workspace, reverseRoots: string[] = [], includeQueryMaps = true,
-  upstreamRoots: string[] = [],
+  host: HostClient, workspace: Workspace, reverseRoots: string[] = [], includeQueryMaps = true,
+  upstreamRoots: string[] = [], basisRoots: string[] = [],
 ): Promise<GraphProjection> {
-  return host.invoke<GraphProjection>("graph_project", { workspace, includeQueryMaps, reverseRoots, upstreamRoots });
+  return host.invoke("graph_project", { workspace, includeQueryMaps, reverseRoots, upstreamRoots, basisRoots });
 }
 
 /** No client-side graph walk: return only Rust's snapshot-bound evidence. */

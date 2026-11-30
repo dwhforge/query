@@ -18,7 +18,11 @@ export {
   DEFAULT_KEY_MAP_SKELETON,
   MATCHING_CAPS,
 } from "./constants";
+export type { ApplyCommitResult } from "./ApplyCommitResult";
 export type { ApplyKeyMapOutputBinding } from "./ApplyKeyMapOutputBinding";
+export type { ApplyPlan } from "./ApplyPlan";
+export type { ApplySide } from "./ApplySide";
+export type { ApplyUserChoice } from "./ApplyUserChoice";
 export type { BindingStatus } from "./BindingStatus";
 export type { BlameUnmatchedKeyResult } from "./BlameUnmatchedKeyResult";
 export type { CanvasLayout } from "./CanvasLayout";
@@ -28,7 +32,11 @@ export type { CheckComparability } from "./CheckComparability";
 export type { CheckDeltaAttribution } from "./CheckDeltaAttribution";
 export type { CheckInputRevision } from "./CheckInputRevision";
 export type { CheckRun } from "./CheckRun";
+export type { CheckRunDraft } from "./CheckRunDraft";
 export type { ColumnMetadata } from "./ColumnMetadata";
+export type { ConfirmRemapCommit } from "./ConfirmRemapCommit";
+export type { ConfirmRemapCommitResult } from "./ConfirmRemapCommitResult";
+export type { ConfirmRemapPlan } from "./ConfirmRemapPlan";
 export type { ConfirmedBinding } from "./ConfirmedBinding";
 export type { ConnectionBinding } from "./ConnectionBinding";
 export type { ConnectionDef } from "./ConnectionDef";
@@ -50,30 +58,45 @@ export type { DeriveOpId } from "./DeriveOpId";
 export type { Destination } from "./Destination";
 export type { DestinationKind } from "./DestinationKind";
 export type { DuckdbParams } from "./DuckdbParams";
+export type { EmptyArgs } from "./EmptyArgs";
 export type { ExecutionEngine } from "./ExecutionEngine";
 export type { ExplainJoinKeyResult } from "./ExplainJoinKeyResult";
 export type { ExplainJoinRowsResult } from "./ExplainJoinRowsResult";
 export type { FilePathKind } from "./FilePathKind";
 export type { FkSuggestion } from "./FkSuggestion";
+export type { FrozenRemapChange } from "./FrozenRemapChange";
+export type { FrozenRemapPreview } from "./FrozenRemapPreview";
 export type { FuzzyAliasExample } from "./FuzzyAliasExample";
 export type { FuzzyChatContext } from "./FuzzyChatContext";
 export type { FuzzyFieldSample } from "./FuzzyFieldSample";
 export type { FuzzyKeySample } from "./FuzzyKeySample";
 export type { FuzzyPair } from "./FuzzyPair";
+export type { GraphBasisEvidence } from "./GraphBasisEvidence";
+export type { GraphBasisResult } from "./GraphBasisResult";
+export type { GraphEdge } from "./GraphEdge";
+export type { GraphEdgeKind } from "./GraphEdgeKind";
+export type { GraphNode } from "./GraphNode";
+export type { GraphProjectArgs } from "./GraphProjectArgs";
+export type { GraphProjection } from "./GraphProjection";
+export type { HostApiInfo } from "./HostApiInfo";
 export type { HostError } from "./HostError";
 export type { ImportColumn } from "./ImportColumn";
 export type { ImportTimeMode } from "./ImportTimeMode";
 export type { ImportedRelation } from "./ImportedRelation";
+export type { JoinBindingProbe } from "./JoinBindingProbe";
 export type { JoinDiagSample } from "./JoinDiagSample";
 export type { JoinDiagnostics } from "./JoinDiagnostics";
 export type { JoinEquality } from "./JoinEquality";
 export type { JoinKeyFuzzySuggest } from "./JoinKeyFuzzySuggest";
 export type { JoinKeyNearMiss } from "./JoinKeyNearMiss";
+export type { JoinKeyPair } from "./JoinKeyPair";
 export type { JoinKeySide } from "./JoinKeySide";
 export type { JoinKeyTuple } from "./JoinKeyTuple";
+export type { JoinMapBinding } from "./JoinMapBinding";
 export type { JoinPrepareProgress } from "./JoinPrepareProgress";
 export type { JoinPrepareResult } from "./JoinPrepareResult";
 export type { JoinPrepareStatus } from "./JoinPrepareStatus";
+export type { JoinRewrite } from "./JoinRewrite";
 export type { JoinRowExplanation } from "./JoinRowExplanation";
 export type { JoinTupleCandidate } from "./JoinTupleCandidate";
 export type { JoinTupleReport } from "./JoinTupleReport";
@@ -86,6 +109,7 @@ export type { KeyMapDef } from "./KeyMapDef";
 export type { KeyMapDirtyBaseline } from "./KeyMapDirtyBaseline";
 export type { KeyMapDirtyDelta } from "./KeyMapDirtyDelta";
 export type { KeyMapEntry } from "./KeyMapEntry";
+export type { KeyMapJoinCtx } from "./KeyMapJoinCtx";
 export type { KeyMapReadResult } from "./KeyMapReadResult";
 export type { KeyMapRowId } from "./KeyMapRowId";
 export type { KeyMapStorage } from "./KeyMapStorage";
@@ -95,10 +119,25 @@ export type { KeyMapWriteResult } from "./KeyMapWriteResult";
 export type { LlmIntakeRequest } from "./LlmIntakeRequest";
 export type { LoadProjectArgs } from "./LoadProjectArgs";
 export type { MappingAllowDecision } from "./MappingAllowDecision";
+export type { MappingApplyArgs } from "./MappingApplyArgs";
+export type { MappingApplyOp } from "./MappingApplyOp";
+export type { MappingApplyResponse } from "./MappingApplyResponse";
 export type { MappingCheck } from "./MappingCheck";
+export type { MappingCheckGateArgs } from "./MappingCheckGateArgs";
+export type { MappingCheckGateResponse } from "./MappingCheckGateResponse";
+export type { MappingCheckOp } from "./MappingCheckOp";
 export type { MappingCheckProjection } from "./MappingCheckProjection";
+export type { MappingCreateApplyResult } from "./MappingCreateApplyResult";
+export type { MappingCreateArgs } from "./MappingCreateArgs";
+export type { MappingCreateDraft } from "./MappingCreateDraft";
+export type { MappingCreateOp } from "./MappingCreateOp";
+export type { MappingCreatePlan } from "./MappingCreatePlan";
+export type { MappingCreateResponse } from "./MappingCreateResponse";
 export type { MappingDecision } from "./MappingDecision";
 export type { MappingKeyDiagnosis } from "./MappingKeyDiagnosis";
+export type { MappingTuplePlanArgs } from "./MappingTuplePlanArgs";
+export type { MappingTuplePlanOp } from "./MappingTuplePlanOp";
+export type { MappingTuplePlanResponse } from "./MappingTuplePlanResponse";
 export type { MatchingAcquireJoinArgs } from "./MatchingAcquireJoinArgs";
 export type { MatchingAmbiguityPolicy } from "./MatchingAmbiguityPolicy";
 export type { MatchingAuthorizeBasicSaveArgs } from "./MatchingAuthorizeBasicSaveArgs";
@@ -170,9 +209,12 @@ export type { Materialization } from "./Materialization";
 export type { MaterializedDecision } from "./MaterializedDecision";
 export type { NearMissHypothesis } from "./NearMissHypothesis";
 export type { NearMissSide } from "./NearMissSide";
+export type { NewCheckInput } from "./NewCheckInput";
+export type { NewCheckResult } from "./NewCheckResult";
 export type { NormalizeOp } from "./NormalizeOp";
 export type { ObjectKind } from "./ObjectKind";
 export type { ObjectTarget } from "./ObjectTarget";
+export type { OpenTabDraft } from "./OpenTabDraft";
 export type { PgImportCommitArgs } from "./PgImportCommitArgs";
 export type { PgImportDiagnoseArgs } from "./PgImportDiagnoseArgs";
 export type { PgImportOutcome } from "./PgImportOutcome";
@@ -185,22 +227,59 @@ export type { PgRelationSnapshot } from "./PgRelationSnapshot";
 export type { PlannedRelation } from "./PlannedRelation";
 export type { PlannedWorkingQuery } from "./PlannedWorkingQuery";
 export type { PostgresParams } from "./PostgresParams";
+export type { PrepareRemoveQueryOk } from "./PrepareRemoveQueryOk";
+export type { PrepareRemoveQueryResult } from "./PrepareRemoveQueryResult";
 export type { PreviewResult } from "./PreviewResult";
+export type { ProbeSide } from "./ProbeSide";
 export type { Project } from "./Project";
 export type { ProjectContext } from "./ProjectContext";
 export type { ProjectReference } from "./ProjectReference";
+export type { QueryConsumer } from "./QueryConsumer";
 export type { QueryDef } from "./QueryDef";
+export type { QueryEdgeKind } from "./QueryEdgeKind";
+export type { QueryEditArgs } from "./QueryEditArgs";
+export type { QueryEditError } from "./QueryEditError";
+export type { QueryEditErrorCode } from "./QueryEditErrorCode";
+export type { QueryEditFailure } from "./QueryEditFailure";
+export type { QueryEditOp } from "./QueryEditOp";
+export type { QueryEditResponse } from "./QueryEditResponse";
+export type { QueryEditResult } from "./QueryEditResult";
+export type { QueryEditSuccess } from "./QueryEditSuccess";
 export type { QueryExecution } from "./QueryExecution";
+export type { QueryFieldsPatch } from "./QueryFieldsPatch";
+export type { QueryRemovalConsequence } from "./QueryRemovalConsequence";
+export type { QuerySelection } from "./QuerySelection";
+export type { RecordedCheckRun } from "./RecordedCheckRun";
 export type { RecordedWorkingQuery } from "./RecordedWorkingQuery";
+export type { RemovalAction } from "./RemovalAction";
+export type { RemovalOperation } from "./RemovalOperation";
 export type { S3Params } from "./S3Params";
 export type { SaveProjectArgs } from "./SaveProjectArgs";
+export type { SchemaEvidence } from "./SchemaEvidence";
 export type { SourceDef } from "./SourceDef";
 export type { SourceKind } from "./SourceKind";
 export type { SqlDialectTag } from "./SqlDialectTag";
 export type { TransformationStep } from "./TransformationStep";
 export type { TrimCaseMode } from "./TrimCaseMode";
+export type { TupleMappingPlan } from "./TupleMappingPlan";
+export type { TupleMappingResolution } from "./TupleMappingResolution";
+export type { TupleMappingSelection } from "./TupleMappingSelection";
 export type { WarehouseDialect } from "./WarehouseDialect";
 export type { Workspace } from "./Workspace";
+
+export type {
+  HostCommandMap,
+  HostCommandName,
+  HostCommandRequest,
+  HostCommandResponse,
+  JsonValue,
+  UntypedArgs,
+} from "./commands";
+export {
+  HOST_API_FINGERPRINT,
+  HOST_RPC_PROTOCOL_VERSION,
+  UNTYPED_HOST_COMMAND_TYPES,
+} from "./commands";
 
 /** @deprecated Use `Project`. */
 export type { Project as WireProject } from "./Project";

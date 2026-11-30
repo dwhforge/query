@@ -77,10 +77,12 @@ function applyProposalEnrichment(
   const next: MatchingProposalView = { ...p };
   if (sourceValues) next.sourceValues = { ...sourceValues };
   if (allowlist?.length) {
+    // Lossless projection of the Host shortlist only. Rust owns `proposedCandidateId`
+    // and `state` (e.g. empty hard-constraint region → ambiguous, NO auto-pick); TS must
+    // never promote an allowlist entry to a proposal or flip no_candidates → proposed
+    // (ADR-0056; matching-final-audit F-01).
     const alts = allowlist.filter((id) => id !== p.proposedCandidateId);
     next.alternativeCandidateIds = [...new Set([...p.alternativeCandidateIds, ...alts])];
-    if (!next.proposedCandidateId && allowlist.length) next.proposedCandidateId = allowlist[0];
-    if (allowlist.length && next.state === "no_candidates") next.state = "proposed";
   }
   if (scores?.length) {
     next.edges = scores.map((s) => ({

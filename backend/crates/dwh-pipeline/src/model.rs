@@ -680,6 +680,34 @@ impl KeyMapDef {
             .unwrap_or_else(default_to_col)
     }
 
+    /// From columns with the canonical default (`["from"]`) when the document omits them.
+    pub fn from_columns_eff(&self) -> Vec<String> {
+        if self.from_columns.is_empty() {
+            vec![default_from_col()]
+        } else {
+            self.from_columns.clone()
+        }
+    }
+
+    /// Output columns with the canonical default (`["to"]`) when the document omits them.
+    pub fn output_columns_eff(&self) -> Vec<String> {
+        if self.output_columns.is_empty() {
+            vec![default_to_col()]
+        } else {
+            self.output_columns.clone()
+        }
+    }
+
+    /// Storage discriminant as written on the wire (`seed` | `ref` | `source` | `query`).
+    pub fn storage_kind(&self) -> &'static str {
+        match self.storage {
+            KeyMapStorage::Seed => "seed",
+            KeyMapStorage::Ref { .. } => "ref",
+            KeyMapStorage::Source { .. } => "source",
+            KeyMapStorage::Query { .. } => "query",
+        }
+    }
+
     pub fn arity(&self) -> usize {
         self.from_columns.len().max(1)
     }

@@ -21,7 +21,7 @@ The warehouse stays the system of record for rows ([ADR-0033](0033-mapping-data-
 7. **Provenance** is `(connection_id, schema, name)` plus kind, a diagnostic catalog oid, and a schema fingerprint. Oid is not the durable key. Rescan does not fuzzy-match a rename. Secrets are not stored on the import record.
 8. **Plan, review, commit.** Each time the wizard opens it starts a new session: new commit token, new working-query token, empty selections. A retry of that same session keeps the token. Commit checks a project fingerprint and fresh catalog metadata, including unique constraints and read/write privileges, then copies those fresh facts onto the plan and applies one fold. The UI applies the result only if the local project is still the snapshot that was sent and the wizard session is still open. Stale plan, in-flight Save, and unconfirmed dirty edits refuse. A repeated commit token does not duplicate objects. Cancel commits nothing. Project save to disk stays the existing command.
 9. **Working analysis query is a separate confirmed step** (left query, map, bindings, optional Join). It opens the existing Join Lens. It does not create a MappingCheck.
-10. **`format_version` 4** ([ADR-0030](0030-project-format-version.md)). `pg_import` is optional metadata. `migrate_v3_to_v4` is a stamp so older apps refuse the file instead of dropping provenance on save.
+10. **`pg_import` provenance** is optional metadata on the project. Historical `format_version` 4 / `migrate_v3_to_v4` stamp is removed ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); CURRENT documents simply carry the field when present.
 
 ## Consequences
 

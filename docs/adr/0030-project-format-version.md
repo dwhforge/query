@@ -15,27 +15,22 @@
 
 ## Context
 
-`Project::from_json` already soft-migrates some legacy fields (`target_dialect` → engine/destination), but there is no declared document version. Future IR changes (typed MappingCheck, mapping data plane) need an explicit contract: read old files, refuse files newer than this app, and keep a backup before on-disk conversion.
+Pre-versioned projects and soft field folds are historical context only. The durable contract is an explicit `format_version` plus refuse-unsupported load ([ADR-0057](0057-canonical-domain-no-dual-representation.md)).
 
 This is **independent** of IPC / host protocol version ([ADR-0029](0029-typed-wire-contract.md)). It does **not** introduce immutable workspace revisions or a Parquet mapping store.
 
-## Decision
+## Decision (current — ADR-0057)
 
 1. Every saved project document includes `format_version: u32`.
-2. **Current** version is `5` ([ADR-0043](0043-project-relative-load-paths.md) `path_kind`). Missing field means **0** (pre-versioned legacy). Versions `1`–`4` remain readable via ordered migrations. Version `3` is the multi-output KeyMap document ([ADR-0037](0037-keymap-multi-output.md)); `4` is Postgres import provenance ([ADR-0040](0040-postgres-schema-import.md)).
-3. Load path: if `format_version > CURRENT` → refuse with a clear error. If `< CURRENT` → run ordered migrations in memory, then set `format_version = CURRENT`.
-4. Save path: if replacing an on-disk file whose version is older (or missing), write `<path>.bak` (overwrite previous `.bak`) **before** writing the new document.
-5. Migrations are pure JSON transforms before typed deserialize; Rust remains the validator.
-6. Round-trip fixtures under `backend/crates/dwh-pipeline/tests/fixtures/projects/` (or equivalent) cover v0 → v1.
+2. **CURRENT** is `6` ([ADR-0057](0057-canonical-domain-no-dual-representation.md)). New projects always write `6`.
+3. Load path: accept **only** `format_version == CURRENT`. Missing, older, newer, or wrong-type → refuse (unsupported). **No** in-memory `migrate_v*` chain.
+4. Save path: refuse overwriting a newer-than-CURRENT on-disk document; `.bak` behavior for older/missing remains an implementation detail of `prepare_project_document` / save handlers — not a migration to CURRENT.
+5. Rust remains the validator (`prepare_project_document`).
+6. Fixtures are current-format (`v6_*`) or explicit refuse cases (`refused_*`).
 
-## Consequences
+### Historical (pre-0057; not current behavior)
 
-- New projects always write `format_version: 5` (Load/Source `path_kind`).
-- UI surfaces "unsupported newer project" vs "migrated from legacy".
-- `migrate_v1_to_v2` is a stamp-only gate ([ADR-0036](0036-query-backed-keymap.md)).
-- `migrate_v2_to_v3` folds scalar To into `output_columns` / `output_values` / `output_bindings` ([ADR-0037](0037-keymap-multi-output.md)).
-- `migrate_v3_to_v4` is a stamp-only gate ([ADR-0040](0040-postgres-schema-import.md)).
-- `migrate_v4_to_v5` stamps `path_kind` on file Loads/Sources ([ADR-0043](0043-project-relative-load-paths.md)).
+Earlier revisions of this ADR described CURRENT=5 and ordered `migrate_v1…v5` stamps/folds. That chain is deleted. Capability ADRs that introduced IR changes (0036/0037/0040/0043) remain authoritative for **what** those features are, not for load-time migration.
 
 ## References
 

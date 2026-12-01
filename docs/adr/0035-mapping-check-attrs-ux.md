@@ -21,7 +21,7 @@ Users need overview inferred from **Join + ApplyKeyMap + side schemas** (lab *sp
 
 ## Consequences
 
-- `MappingCheckProjection::Attrs` carries `left_attrs[]`, `right_attrs[]`, `sample_columns[]` (singular fields soft-migrated on load).
+- `MappingCheckProjection::Attrs` carries `left_attrs[]`, `right_attrs[]`, `sample_columns[]` (canonical arrays; no soft-migrate of singular legacy fields on load — [ADR-0057](0057-canonical-domain-no-dual-representation.md)).
 - OpenSpec: amend `mapping-quality-checks` when merging; this ADR is the product lock.
 
 ## References

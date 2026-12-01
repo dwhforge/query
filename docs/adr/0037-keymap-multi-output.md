@@ -83,9 +83,7 @@ A Lens suggestion is not stored as a shortened `output_values` array. See §10.
 
 ### 4. `format_version` 3
 
-[ADR-0030](0030-project-format-version.md) CURRENT is **3** with this change (`migrate_v2_to_v3` + fixtures).
-
-`migrate_v2_to_v3` is a JSON transform before typed deserialize. It converts every serialized `KeyMapEntry`, including legacy `ApplyKeyMap.entries` snapshots, not only `workspace.key_maps[].entries`.
+Historical note: this change originally bumped `format_version` via `migrate_v2_to_v3`. That migration is **removed** ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); only CURRENT canonical documents load. Multi-output tuple fields remain the runtime model.
 
 Scalar agreement, when both the legacy field and the new list are present:
 

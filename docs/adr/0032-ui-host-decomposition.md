@@ -30,8 +30,8 @@ UI → typed client → command handler
 
 ## Consequences
 
-- New tree: `src/app/mappingChecks/` (UI application layer).
-- Later: `src/app/keyMap/`, `src/app/project/`; host `commands/project.rs`, etc.
+- Scenario modules live under `packages/application/` (orchestration) and `packages/ui/` (presentation); Host command modules under `backend/crates/dwh-host/src/commands/` (and related handlers). Historical `src/app/...` paths are obsolete ([ADR-0055](0055-application-sdk-and-hosts.md)).
+- Domain transforms that once lived in “application services” are Rust-authoritative where [ADR-0056](0056-rust-domain-authority.md) assigns them.
 - Do not invent a framework — modules and clear imports only.
 
 ## References

@@ -46,16 +46,18 @@ Forbidden: Application→UI/React/Electron/MCP/Node/browser APIs; UI→Desktop; 
 
 ### Application SDK responsibilities
 
-- Query editing service and graph operations (existing semantics).
-- Project document ops, migration/normalization orchestration, validation that is platform-independent.
-- Matching Basic/Advanced workflows, review/decision/commit orchestration (no algorithm redesign).
+Orchestration and interoperability only ([ADR-0056](0056-rust-domain-authority.md) owns domain semantics):
+
+- Sequencing query-edit / graph / mapping / matching **workflows** against Host commands (not re-implementing legality).
+- Project document I/O orchestration at the Application boundary (Rust validates CURRENT format).
+- Matching Basic/Advanced review/decision/commit **orchestration** (eligibility and merge classify are Rust).
 - Mapping create/apply/save orchestration separable from editor chrome.
-- Diagnostics result interpretation (not panel hooks).
+- Diagnostics result presentation helpers (not panel hooks).
 - Explicit `HostClient` (and narrow ports) via DI — no mandatory native dialogs.
 
-### Rust Backend responsibilities (unchanged)
+### Rust Backend responsibilities
 
-Query compile/execute, DuckDB, Matching algorithms, storage primitives, transactional guarantees, authoritative mutation invariants.
+Domain models, validation, graph mutations, mapping/matching decision eligibility, computation, DuckDB execution, transactional persistence, authoritative concurrency ([ADR-0056](0056-rust-domain-authority.md)).
 
 ### Contracts ownership
 

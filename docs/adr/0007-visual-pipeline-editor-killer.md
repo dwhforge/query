@@ -38,7 +38,7 @@ Relative to Power Query’s Applied Steps + Merge UX and typical DAG tools:
 |----------|------|
 | P0 | Visual editor core loop: queries, steps, join edges, preview, empty/first-run |
 | P0 | Performance of preview + interaction latency |
-| P0 / next | Step schema, re-export, Join diagnostics — [ADR-0018](0018-return-and-edit.md) · [DESIGN.md](../DESIGN.md) §9–§10 |
+| P0 / next | Step schema, re-export, Join diagnostics — [ADR-0018](0018-return-and-edit.md) · [DESIGN.md](../technical/DESIGN.md) §9–§10 |
 | P1 | dbt export (v1 target) as one gesture from the same canvas — **baseline largely landed** |
 | P2 | Two-way SQL/dbt text (ADR-0004) — **deferred** after safe re-export |
 | P2 | Broader PQ transform catalog — after next-release DoD |

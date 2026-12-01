@@ -1,6 +1,6 @@
 # Spec: keymap-multi-output-apply (delta)
 
-Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../docs/adr/0037-keymap-multi-output.md).
+Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../../docs/adr/0037-keymap-multi-output.md).
 Design: [`design.md`](../../design.md) (emit uniqueness/overlap guard — decided, not open).
 
 ## ADDED Requirements

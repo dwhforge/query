@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "@dwhforge/contracts": ["../contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../contracts/*"],
+      "@dwhforge/application": ["../application/src/index.ts"],
+      "@dwhforge/application/*": ["../application/src/*"],
+      "@dwhforge/ui": ["./src/index.ts"],
+      "@dwhforge/ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.ui.spec.ts",
+    "src/**/*.playwright.config.ts",
+    "src/**/*.testHarness.ts"
+  ]
+}

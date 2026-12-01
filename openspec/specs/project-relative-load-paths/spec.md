@@ -1,6 +1,6 @@
 # Spec: project-relative-load-paths
 
-Capability contract for [ADR-0043](../../../../docs/adr/0043-project-relative-load-paths.md).
+Capability contract for `ADR-0043`.
 
 ## Requirements
 

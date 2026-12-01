@@ -1,0 +1,19 @@
+{
+  "name": "@dwhforge/cli",
+  "private": true,
+  "version": "0.1.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "dependencies": {
+    "@dwhforge/application": "file:../../packages/application",
+    "@dwhforge/contracts": "file:../../packages/contracts",
+    "@dwhforge/node-adapter": "file:../../packages/node-adapter"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "~5.8.3"
+  }
+}

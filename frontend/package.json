@@ -1,0 +1,13 @@
+{
+  "name": "dwhforge-query-frontend-tooling",
+  "private": true,
+  "version": "0.1.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "description": "Transitional tooling island (Playwright/e2e scripts). Authoritative npm workspace is the repository root (ADR-0055).",
+  "scripts": {
+    "cli:build": "node ../package.json >/dev/null 2>&1; node scripts/build-dwhq-cli.mjs",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "typecheck": "npm run typecheck --prefix .."
+  }
+}

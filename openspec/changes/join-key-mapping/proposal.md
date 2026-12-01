@@ -32,4 +32,4 @@ Unmatched join keys often need **trim/case** cleanup or **business aliases** (ch
 ## References
 
 - [ADR-0020](../../../docs/adr/0020-join-key-mapping.md)
-- [DESIGN.md](../../../docs/DESIGN.md) §9
+- [DESIGN.md](../../../docs/technical/DESIGN.md) §9

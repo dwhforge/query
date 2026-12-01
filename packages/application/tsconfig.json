@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@dwhforge/contracts": ["../contracts/index.ts"],
+      "@dwhforge/contracts/*": ["../contracts/*"],
+      "@dwhforge/application": ["./src/index.ts"],
+      "@dwhforge/application/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

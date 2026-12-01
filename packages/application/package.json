@@ -1,0 +1,34 @@
+{
+  "name": "@dwhforge/application",
+  "private": true,
+  "version": "0.1.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports/hostClient.ts",
+    "./queries": "./src/queries/index.ts",
+    "./models/pipeline": "./src/models/pipeline.ts",
+    "./matching/*": "./src/matching/*",
+    "./mappings/*": "./src/mappings/*",
+    "./lib/*": "./src/lib/*",
+    "./projects/*": "./src/projects/*",
+    "./rpc/*": "./src/rpc/*",
+    "./models/*": "./src/models/*",
+    "./preview/*": "./src/preview/*",
+    "./diagnostics/*": "./src/diagnostics/*",
+    "./queries/*": "./src/queries/*",
+    "./wire/*": "./src/wire/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node ../../frontend/scripts/run-unit-tests.mjs"
+  },
+  "dependencies": {
+    "@dwhforge/contracts": "file:../contracts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "~5.8.3"
+  }
+}

@@ -19,7 +19,7 @@
 5. **Validation (full set):** NULL in any From part or To → error; duplicate From tuple → error (even same To); no “first row wins”; no implicit trim/case. UI sample LIMIT does not bound Apply or validation.
 6. **Editor:** read-only row grid; Refresh; jump to map query. Settings may change binding; Save does not write rows into the query.
 7. **dbt:** export map query (+ upstream) even if not a published output; no seed CSV for that map; Apply uses `ref(<exported model>)`; emit not_null / unique (or unique_combination_of_columns) tests matching validation. External `storage=ref` stays a separate variant.
-8. **`format_version` → 2** ([ADR-0030](0030-project-format-version.md)): tagged storage enum is not additive for old clients. Migration `v1→v2` is a **stamp only** (no row transform).
+8. **Document version (historical):** this change originally stamped `format_version` via `v1→v2`. Load-time stamps are removed ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); Query-backed storage remains the model on CURRENT documents.
 
 ## Consequences
 

@@ -6,6 +6,11 @@
 
 OpenSpec before implementation: `openspec/changes/keymap-multi-output/`.
 
+Amendment 2026-11-14: [ADR-0050](0050-unified-batch-tuple-matching.md) uses this
+multi-output IR for full-tuple Find Matches and publishes Mapping + Apply in one
+guarded project commit. Its conservative NULL/empty/whitespace-only authoring
+gate does not change §5's stored-value semantics or execution uniqueness rules.
+
 Extends the v1 deferral in [ADR-0024](0024-keymap-composite.md) §5 and the out-of-scope line in [ADR-0028](0028-keymap-stewardship-shapes.md). Does not rewrite those ADRs. Does not lift [ADR-0036](0036-query-backed-keymap.md) bans on query-backed attrs and range SCD.
 
 ## Context
@@ -50,7 +55,7 @@ A ref preview that cannot read the external model stays within the existing prev
 
 The session creation plan still carries each chosen target field and the physical output name it becomes. Commit validates every `target_columns` entry and every last-Fields patch against fresh schema evidence. If any selected target field was removed or excluded after review, creation is refused.
 
-On load, a document that still has scalar `target_column` folds to `target_columns: [target_column]`. Writers emit `target_columns` only.
+Writers emit `target_columns` only (canonical list; no scalar `target_column` on CURRENT documents — [ADR-0057](0057-canonical-domain-no-dual-representation.md)).
 
 ### 3. Canonical fields
 
@@ -64,53 +69,21 @@ Project JSON (snake_case):
 | `KeyMapEntry` | `output_values: string[]` | Aligned by index with the full `output_columns`, same rule as `from_parts` / `from_columns` |
 | `ApplyKeyMap` | `output_bindings: { map_column, destination_column }[]` | Length ≥ 1. A subset of the map's `output_columns`. `map_column` names a map output. `destination_column` is the fact column written |
 
-Input bindings stay `columns` (legacy `column` still folds into that list).
+Input bindings are `columns: string[]` (fact From tuple; length = map From arity). There is no parallel scalar `column` field on CURRENT wire/IR.
 
 `output_values` keep today's textual mapping-value semantics. This ADR does not introduce typed numeric, date, or boolean outputs. Preview and dbt apply the same casts. Range bounds and the event-time column stay the temporal semantics of [ADR-0028](0028-keymap-stewardship-shapes.md). They are not output values.
 
 Names of From columns, output columns, `valid_from`, `valid_to`, and `editable_columns` are unique on the map under ASCII case-fold. Destination columns on one Apply step are unique.
 
-Order is column identity, not a silent shift. Reorder and rename are explicit edits: values move with the column name. Seed CSV round-trip matches on header name. Header order is `from_columns…, output_columns…, stewardship…` (range bounds, then editable columns). A legacy header cell `to` is the single output name.
+Order is column identity, not a silent shift. Reorder and rename are explicit edits: values move with the column name. Seed CSV round-trip matches on header name. Header order is `from_columns…, output_columns…, stewardship…` (range bounds, then editable columns). A single-output seed may still use the conventional first output name `to` as an **output column name**, not as a dual serialized field.
 
 Apply bindings are name-based, so reordering `output_columns` does not retarget an Apply step.
 
 A Lens suggestion is not stored as a shortened `output_values` array. See §10.
 
-### 4. `format_version` 3
+### 4. Document version (historical)
 
-[ADR-0030](0030-project-format-version.md) CURRENT is **3** with this change (`migrate_v2_to_v3` + fixtures).
-
-`migrate_v2_to_v3` is a JSON transform before typed deserialize. It converts every serialized `KeyMapEntry`, including legacy `ApplyKeyMap.entries` snapshots, not only `workspace.key_maps[].entries`.
-
-Scalar agreement, when both the legacy field and the new list are present:
-
-| Legacy | Must equal |
-|--------|------------|
-| `to` | `output_values[0]` |
-| `to_column` | `output_columns[0]` |
-| `output_column` | the first binding's `destination_column` |
-| the map's single output name, when this document has that map | the first binding's `map_column` |
-
-Agreement keeps the new list and drops the legacy field. Disagreement refuses the file. The migration does not drop extra outputs and does not keep two copies.
-
-Fold when the new list is absent:
-
-| Object in this document | Result |
-|-------------------------|--------|
-| `KeyMapDef` with `to_column` | `output_columns: [to_column]` |
-| `KeyMapDef` with no output name | `output_columns: ["to"]` only for a map object that exists in this document |
-| `KeyMapEntry` with `to` | `output_values: [to]` |
-| `ApplyKeyMap` whose `map_id` resolves to a `KeyMapDef` in this document | one binding. `map_column` is that map's single output name. `destination_column` is `output_column` when present, otherwise the first input column |
-| `ApplyKeyMap` whose `map_id` is absent from this document | refuse. Do not invent `map_column` for a missing map or for an external project |
-| `ApplyKeyMap` with no `output_column` and no input columns | refuse. Do not invent `destination_column` |
-| Empty or malformed `output_columns`, `output_values`, or `output_bindings` after the fold | refuse |
-
-An external `storage=ref` or `storage=source` map that is present in this document is the first row of the table: its `to_column` is in the document, so it is not guessed. A map id that is not in this document is the refuse row.
-
-After migration the in-memory value has the new fields only. Writers omit `to`, `to_column`, and `output_column`.
-
-An older app sees `format_version: 3` and refuses the file. That is the guard against silently saving a multi-output map back as a single `to`.
-
+This change originally introduced multi-output via a `format_version` bump and load-time fold of scalar `to` / `to_column` / `output_column`. That migration and dual-field agreement rules are **removed** ([ADR-0057](0057-canonical-domain-no-dual-representation.md)). Only CURRENT canonical documents load; writers emit the list fields in §3 only.
 ### 5. Miss policy and NULL
 
 A ready map requires every declared output to be present and non-NULL. An incomplete value is allowed only in an editor draft. `KeyMapDef::validate`, project save, preview, local execution, and dbt export all refuse a ready map row whose output is NULL or `""`.
@@ -142,7 +115,7 @@ Row identity on write stays the From tuple. For range SCD it stays From tuple + 
 
 `KeyMapDirtyBaseline` gains `outputs`: a map of output column name → value frozen at the start of the local edit. On Save, inside the existing transaction and advisory lock, every participating output is compared to the current Postgres row, together with editable attrs. A difference in any of them refuses the Save.
 
-A baseline with an empty `outputs` map still means legacy `to` is the sole output (single-output sessions).
+A baseline with an empty UI `outputs` map still means the map's sole `output_columns[0]` is the session output (single-output sessions).
 
 Output-set changes do not discard unsaved row edits by themselves.
 
@@ -229,7 +202,7 @@ Negative scenarios:
 - A second selected target field disappears after review: creation does not apply, even if the first `target_columns` entry still exists.
 - A Lens patch names the second and third outputs: the first stored output stays unchanged.
 - A duplicate From appears in an external table after the editor was opened: Apply does not silently multiply rows (§1).
-- A legacy Apply whose map is missing from the document: migration refuses, and does not invent `map_column`.
+- An Apply whose `map_id` is missing from the document: validation refuses, and does not invent `map_column`.
 - A found map row has NULL or `""` in an output: preview and dbt fail the same way (§5).
 
 The change is unfinished while only the query grid shows two output columns. Done means storage, Apply, Lens, MappingCheck, and export agree, including source write-back from §7 and the execution-path guard from §1.
@@ -238,8 +211,8 @@ A new dbt major is out of scope. Fuzzy SCD matching stays out of scope ([ADR-001
 
 ## Consequences
 
-- Soft-migrate v2 projects on load. New saves write `format_version: 3` once CURRENT moves. Disagreement or a missing map on Apply refuses the file.
-- `KeyMapDirtyBaseline.outputs` extends the source-map wire DTO in the same change. Single-output baselines with only `to` still load.
+- Unsupported `format_version` documents are refused ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); there is no soft-migrate of scalar multi-output fields on load. New saves write CURRENT.
+- `KeyMapDirtyBaseline.outputs` is part of the source-map wire DTO. Single-output baselines use the canonical list fields.
 - Preview SQL and dbt SQL come from one emitter. That SQL is what makes Apply row-preserving when YAML tests do not run.
 - OpenSpec `keymap-multi-output` must merge into `openspec/specs/` when the change is done.
 

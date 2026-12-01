@@ -28,4 +28,4 @@ Export Parse/Build need dbt Core 1.x ([ADR-0017](0017-export-offline-dbt-parse.m
 ## References
 
 - [ADR-0017](0017-export-offline-dbt-parse.md), [ADR-0021](0021-app-options-recent-projects.md), [ADR-0006](0006-dbt-version-matrix.md)
-- Script: [`scripts/fetch-dbt-venv.sh`](../../scripts/fetch-dbt-venv.sh)
+- Script: [`scripts/fetch-dbt-venv.sh`](../../infra/scripts/fetch-dbt-venv.sh)

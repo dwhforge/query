@@ -1,0 +1,166 @@
+//! Postgres schema import commands (ADR-0040). Catalog reads stay separate from the project fold.
+//! Host request/response DTOs are ts-rs exported (ADR-0056 Z2).
+
+use crate::error::RpcError;
+use dwh_engine::{diagnose_mapping_relation, scan_postgres_import, DbSession};
+use dwh_pipeline::pg_import::{
+    adopt_fresh_write_metadata, default_prefixes, metadata_matches, rule_matches,
+    MappingKeyDiagnosis, PgImportOutcome, PgImportPlan, PgRelationSnapshot,
+};
+use dwh_pipeline::{commit_pg_import, import_fingerprint, Project};
+use serde::{Deserialize, Serialize};
+
+use ts_rs::TS;
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportFingerprintArgs {
+    pub project: Project,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportFingerprintResult {
+    pub fingerprint: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportRelName {
+    pub schema: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportScanArgs {
+    pub connection_string: String,
+    pub relations: Vec<PgImportRelName>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub prefixes: Vec<String>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub rule_schemas: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportCommitArgs {
+    pub project: Project,
+    pub plan: PgImportPlan,
+    #[serde(default)]
+    #[ts(optional)]
+    pub connection_string: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportDiagnoseArgs {
+    pub connection_string: String,
+    pub schema: String,
+    pub table: String,
+    pub from_columns: Vec<String>,
+    pub output_columns: Vec<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub valid_from: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub valid_to: Option<String>,
+}
+
+/// Scan hit: composed `PgRelationSnapshot` + rule flags (ADR-0056 Z2 correction).
+/// Serde/ts-rs flatten inlines snapshot fields — one SoT, no duplicated declarations.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
+#[serde(rename_all = "snake_case")]
+pub struct PgImportScanHit {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub snapshot: PgRelationSnapshot,
+    pub rule_match: bool,
+    pub schema_fingerprint: String,
+}
+
+impl From<(PgRelationSnapshot, bool)> for PgImportScanHit {
+    fn from((snapshot, rule_match): (PgRelationSnapshot, bool)) -> Self {
+        let schema_fingerprint = snapshot.fingerprint();
+        Self {
+            snapshot,
+            rule_match,
+            schema_fingerprint,
+        }
+    }
+}
+
+pub fn pg_import_fingerprint(a: PgImportFingerprintArgs) -> Result<PgImportFingerprintResult, RpcError> {
+    Ok(PgImportFingerprintResult {
+        fingerprint: import_fingerprint(&a.project),
+    })
+}
+
+pub fn scan_pg_import(db: &DbSession, a: PgImportScanArgs) -> Result<Vec<PgImportScanHit>, RpcError> {
+    let pairs: Vec<(String, String)> = a
+        .relations
+        .into_iter()
+        .map(|r| (r.schema, r.name))
+        .collect();
+    let snaps = scan_postgres_import(db, &a.connection_string, &pairs)?;
+    let prefixes = if a.prefixes.is_empty() {
+        default_prefixes()
+    } else {
+        a.prefixes
+    };
+    let hits: Vec<PgImportScanHit> = snaps
+        .into_iter()
+        .map(|snapshot| {
+            let rule_match = rule_matches(
+                &snapshot.name,
+                &snapshot.schema,
+                &prefixes,
+                &a.rule_schemas,
+            );
+            PgImportScanHit::from((snapshot, rule_match))
+        })
+        .collect();
+    Ok(hits)
+}
+
+pub fn diagnose_pg_import(db: &DbSession, a: PgImportDiagnoseArgs) -> Result<MappingKeyDiagnosis, RpcError> {
+    Ok(diagnose_mapping_relation(
+        db,
+        &a.connection_string,
+        &a.schema,
+        &a.table,
+        &a.from_columns,
+        &a.output_columns,
+        a.valid_from.as_deref(),
+        a.valid_to.as_deref(),
+    )?)
+}
+
+pub fn commit_pg_import_cmd(db: &DbSession, a: PgImportCommitArgs) -> Result<PgImportOutcome, RpcError> {
+    let present: Vec<(String, String)> = a
+        .plan
+        .relations
+        .iter()
+        .filter(|r| r.present)
+        .map(|r| (r.schema.clone(), r.name.clone()))
+        .collect();
+    if !present.is_empty() {
+        let dsn = a
+            .connection_string
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                RpcError::validation("connection string is required to recheck metadata")
+            })?;
+        let fresh = scan_postgres_import(db, dsn, &present)?;
+        metadata_matches(&a.plan, &fresh)?;
+        let mut plan = a.plan;
+        adopt_fresh_write_metadata(&mut plan, &fresh);
+        return Ok(commit_pg_import(&a.project, &plan)?);
+    }
+    Ok(commit_pg_import(&a.project, &a.plan)?)
+}

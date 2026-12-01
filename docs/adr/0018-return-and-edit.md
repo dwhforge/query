@@ -12,7 +12,7 @@ Competitive overlap (visual + local + code out) is real. Durable value is **trus
 
 Full two-way dbt/SQL round-trip ([ADR-0004](0004-two-way-visual-text.md)) remains long-term and too expensive as the next bet.
 
-Product narrative and DoD checklist: [DESIGN.md](../DESIGN.md) §4, §8–§10. Join UI contract: [DESIGN.md](../DESIGN.md) §9.
+Product narrative and DoD checklist: [DESIGN.md](../technical/DESIGN.md) §4, §8–§10. Join UI contract: [DESIGN.md](../technical/DESIGN.md) §9.
 
 ## Decision
 
@@ -55,7 +55,7 @@ Offline `dbt parse` stays an author gate only ([ADR-0017](0017-export-offline-db
 
 ### 4. Join investigation + explicit expectations → dbt tests
 
-- Diagnostics (counts, unmatched, fan-out, uniqueness samples) scope to **this Join’s inputs after preceding transforms**; open rows in the grid ([DESIGN.md](../DESIGN.md) §9).
+- Diagnostics (counts, unmatched, fan-out, uniqueness samples) scope to **this Join’s inputs after preceding transforms**; open rows in the grid ([DESIGN.md](../technical/DESIGN.md) §9).
 - An **expectation** is persisted intentionally; a diagnostic observation does not create it.
 - Export corresponding dbt checks (single-column `unique` vs combination-uniqueness for composite keys); survive re-export.
 - Deferred: cell-level lineage / universal provenance / rich profiling of every column.
@@ -80,7 +80,7 @@ Do not expand the transform catalog ahead of schema, re-export, and e2e correctn
 
 ## Consequences
 
-- [DESIGN.md](../DESIGN.md) §10 is the active DoD checklist; [SPEC.md](../SPEC.md) §7 remains v1 baseline.
+- [DESIGN.md](../technical/DESIGN.md) §10 is the active DoD checklist; [SPEC.md](../technical/SPEC.md) §7 remains v1 baseline.
 - ADR-0004 H1 starts only after this ADR’s acceptance criteria are met (not after baseline export alone).
 - Emit helpers (`sql_union_all_aligned`, ASCII fold, ambiguity checks) are the foundation for schema-driven export.
 - Positioning promise: assemble and verify on real data; keep SQL/dbt in the user’s infrastructure.

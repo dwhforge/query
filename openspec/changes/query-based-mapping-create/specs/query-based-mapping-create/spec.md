@@ -1,6 +1,6 @@
 # Spec: query-based-mapping-create (delta)
 
-Change: [`query-based-mapping-create`](../../). ADR: [0034](../../../../docs/adr/0034-keymap-authoring-context.md).
+Change: [`query-based-mapping-create`](../../). ADR: [0034](../../../../../docs/adr/0034-keymap-authoring-context.md).
 
 ## ADDED Requirements
 

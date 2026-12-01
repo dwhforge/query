@@ -18,9 +18,9 @@ export DBT_SEND_ANONYMOUS_USAGE_STATS=false
 python3 -m venv dbt-venv
 ./dbt-venv/bin/python -m pip install -r scripts/stress/requirements-dbt.txt
 npm install
-./scripts/fetch-duckdb-extensions.sh
+./infra/scripts/fetch-duckdb-extensions.sh
 cargo build -p dwh-host --release
-./scripts/sync-duckdb-lib.sh
+./infra/scripts/sync-duckdb-lib.sh
 ```
 
 Если автоматическая загрузка libduckdb не проходит, для Linux x86_64 используйте официальный архив и передайте путь линковщику (в других ОС выбирайте соответствующий asset):

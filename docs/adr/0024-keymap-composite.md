@@ -2,7 +2,18 @@
 
 ## Status
 
+Current batch location: [ADR-0051](0051-unified-matching-workspace.md) hosts full
+ordered JOIN-tuple review in the existing Matching tab. Legacy manual Mapping
+and Rust scalar/composite compatibility do not introduce a second batch UI.
+
 **Accepted** — OpenSpec merged under `openspec/specs/keymap-composite-*`
+
+Amended 2026-11-14 by [ADR-0050](0050-unified-batch-tuple-matching.md): §4's
+per-column/composite mode choice is superseded for the primary Join Lens batch
+surface by **Find Matches**, using all ordered Join pairs and explicit selection.
+Legacy Rust modes and existing manual scalar/composite Mapping workflows remain
+compatible. Tuple batch identity preserves significant whitespace exactly; the
+historical trimmed-key wording here is not an instruction to trim batch values.
 
 ## Context
 
@@ -19,14 +30,14 @@ Silent fuzzy Join ON remains forbidden ([ADR-0019](0019-join-lens-ai-narrator.md
 
 ### 1. KeyMap arity
 
-- `KeyMapDef.from_columns: string[]` (len ≥ 1). Soft-migrate: legacy `from_column` → `from_columns: [from_column]`.
-- `KeyMapEntry.from_parts: string[]` aligned to `from_columns`. Soft-migrate: legacy `from` → `from_parts: [from]`. Writers may still emit `from` when arity=1 for backcompat.
-- Uniqueness rule: trimmed **tuple** `from_parts` unique within the map (not each part alone).
-- `to_column` / `to` remain single for v1 (N→1). Multi-To deferred.
+- `KeyMapDef.from_columns: string[]` (len ≥ 1). Canonical only — no dual `from_column` field ([ADR-0057](0057-canonical-domain-no-dual-representation.md)).
+- `KeyMapEntry.from_parts: string[]` aligned to `from_columns`. Canonical only — no dual `from` field.
+- Uniqueness rule: **tuple** `from_parts` unique within the map (not each part alone); batch identity preserves significant whitespace ([ADR-0050](0050-unified-batch-tuple-matching.md)).
+- Historical v1 single-To wording below is superseded for multi-output by [ADR-0037](0037-keymap-multi-output.md).
 
 ### 2. ApplyKeyMap
 
-- `columns: string[]` on the fact (len = map arity). Soft-migrate: `column` → `columns: [column]`.
+- `columns: string[]` on the fact (len = map arity). Canonical only — no soft-read of scalar `column`.
 - Emit: `LEFT JOIN` map `ON` all From equalities; overwrite **one** output column with `COALESCE(map.to, …)` (default: first of `columns`). Optional `output_column` when the canonical id should land elsewhere.
 - Other From columns (e.g. `day`) unchanged unless listed as output.
 
@@ -55,7 +66,7 @@ No glued `" · "` strings as fake single From (cannot Apply).
 
 ## Consequences
 
-- Soft migration for project JSON, seeds, ApplyKeyMap snapshots.
+- Soft migration of legacy scalar KeyMap JSON is **removed** ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); documents must already be CURRENT canonical.
 - OpenSpec: [`openspec/changes/keymap-composite/`](../../openspec/changes/keymap-composite/).
 - Amends [ADR-0020](0020-join-key-mapping.md) arity; write-back uniqueness for source maps becomes From-tuple ([ADR-0022](0022-keymap-postgres-live-bind.md) note).
 - Demo: recycled ext offer id + day → offer_sk under `scripts/examples/`.

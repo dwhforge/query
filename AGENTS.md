@@ -1,57 +1,51 @@
 # Agent instructions — DWHForge Query
 
-All coding agents (Cursor and others) must follow this.
+Tool-independent policy: **[`rules/`](rules/)** (`policy.yaml`, `workflows/`). This file is a router, not a second policy.
 
-## ADR + OpenSpec (required)
+## Layout
 
-Product decisions and behavior contracts are not optional context.
+| Area | Path | ADR |
+|------|------|-----|
+| Rust workspace | `backend/` → `target/` | ADR-0054 |
+| Application / UI / contracts / node-adapter | `packages/{application,ui,contracts,node-adapter}/` | ADR-0055 |
+| Desktop / CLI hosts | `hosts/{desktop,cli}/` | ADR-0055 |
+| Domain authority | `backend/crates/{dwh-pipeline,dwh-engine,dwh-host}/` | **ADR-0056** |
+| Infra | `infra/` | ADR-0054 |
+| Docs | `docs/{adr,technical,plans,methodology}/` | [`docs/documentation-policy.md`](docs/documentation-policy.md) |
+| OpenCode | `integrations/opencode/` | ADR-0053 |
 
-| Layer | Path |
-|-------|------|
-| Architecture decisions | [`docs/adr/`](docs/adr/) |
-| Product / IR | [`docs/DESIGN.md`](docs/DESIGN.md), [`docs/SPEC.md`](docs/SPEC.md) |
-| In-flight changes | [`openspec/changes/<id>/`](openspec/changes/) — proposal, delta `specs/`, design, tasks |
-| Merged SoT | [`openspec/specs/`](openspec/specs/) — **completed** changes must land here |
-| Index | [`openspec/README.md`](openspec/README.md) |
+Commands: root `npm ci` / `npm run …`. Rust: `(cd backend && cargo …)` or `node frontend/scripts/cargo-in-backend.mjs …`.
 
-**Done means merged:** when an OpenSpec change is finished, merge `changes/<id>/specs/` into `openspec/specs/`. Do not leave completed work only under `changes/`.
+## Non-negotiable constraints
 
-`docs/SPEC.md` ≠ `openspec/specs/` (product IR vs OpenSpec capability contracts).
+1. **Rust domain authority (ADR-0056)** — domain models, validation, graph/mapping/matching legality, semantic metrics, persistence, concurrency live in Rust. Application sequences; UI presents; hosts adapt transport. Do not duplicate domain rules in TS.
+2. **No parallel domain models** — consume `@dwhforge/contracts` (ts-rs) directly. Residual mappers need [`docs/technical/zero-manual-domain-mapping-exceptions.md`](docs/technical/zero-manual-domain-mapping-exceptions.md).
+3. **Canonical models (ADR-0057)** — one clean shape; remove obsolete fields rather than dual representations. **No automatic project migration** — only current `format_version` (6); refuse others.
+4. **Application SDK independence** — Application must not depend on UI/Electron; CLI must not depend on UI (`npm run test:architecture`).
+5. **OpenSpec** — behavior change → `openspec/changes/<id>/` (proposal → specs → design → tasks). Done = merged into `openspec/specs/`.
+6. **Security / data safety** — never log secrets/DSN; never send preview rows to an LLM; quote paths/idents; local-trust Host only.
+7. **Do not move** `backend/`, `packages/`, or `hosts/` without an Accepted ADR amendment. Do not invent MCP/Portal/Compare integrations.
 
-**Rules (full text):** [`.cursor/rules/adr-openspec.mdc`](.cursor/rules/adr-openspec.mdc) (`alwaysApply`).
+ADR-0056 supersedes ADR-0055 **only** where Application was treated as domain-authoritative; package/host layout from ADR-0055 remains. ADR-0055 supersedes ADR-0054 npm shape; Rust/`target/` rules from ADR-0054 remain.
 
-### Short checklist
+## Where to look
 
-1. Before non-trivial work: read **ADRs**, **`openspec/specs/`**, and any active OpenSpec change.
-2. New product decision → **ADR**.
-3. Behavior change → update change **proposal / specs / tasks**; stay in scope.
-4. Review order: proposal → specs → design → tasks.
-5. Change finished → **merge into `openspec/specs/`**.
-6. Do not contradict **Accepted** ADRs.
+| Need | Go to |
+|------|-------|
+| Change class + verification commands | [`rules/policy.yaml`](rules/policy.yaml), [`rules/workflows/verification.md`](rules/workflows/verification.md) |
+| Contract generation | [`rules/workflows/contracts.md`](rules/workflows/contracts.md) |
+| Architecture narrative | [`docs/technical/ARCHITECTURE.md`](docs/technical/ARCHITECTURE.md) |
+| Host concurrency | [`docs/technical/host-concurrency-model-tokio.md`](docs/technical/host-concurrency-model-tokio.md) |
+| Decisions | [`docs/adr/`](docs/adr/) |
+| Open work | [`docs/plans/`](docs/plans/) |
+| Infra ownership | [`infra/README.md`](infra/README.md) |
 
-### Active OpenSpec changes
+Cursor adapter: [`.cursor/rules/adr-openspec.mdc`](.cursor/rules/adr-openspec.mdc) — thin pointer to `rules/` + ADR/OpenSpec.
 
-- `openspec/specs/matching-workspace/` — ADR-0044 Matching workspace (merged); change notes in `openspec/changes/matching-workspace/`; Lens **Quick match** ≠ Matching **Contextual matching**; English UI.
-- `openspec/specs/project-relative-load-paths/` — ADR-0043 relative Load paths + path_kind (merged)
-- `openspec/specs/join-lens-in-place-confirm/` — ADR-0042 Join Lens in-place confirm (merged)
-- `openspec/specs/heavy-preview-sample/` — ADR-0041 heavy preview sample + Load full (merged)
-- `openspec/specs/postgres-schema-import/` — ADR-0040 Postgres schema import (merged)
-- `openspec/specs/help-lab/` — ADR-0039 Help Lab catalog + recon flagship (merged)
-- `openspec/specs/keymap-apply-*` — ADR-0038 ApplyPlan / prepare-validate-execute (merged)
-- `openspec/specs/query-backed-keymap/` — ADR-0036 query-backed KeyMap SoT (merged)
-- `openspec/specs/keymap-multi-output-*` — ADR-0037 multi-output KeyMap (merged)
-- `openspec/changes/query-based-mapping-create/` — ADR-0034 query-based KeyMap create (v0.3.1)
-- `openspec/changes/return-and-edit-foundation/` — ADR-0018 foundation
-- `openspec/changes/join-key-mapping/` — ADR-0020 KeyMap / near-miss
-- `openspec/changes/app-options-recent/` — ADR-0021 Options + Open Recent
-- `openspec/specs/dbt-setup-onboarding/` — ADR-0023 first-run / Options dbt install (merged)
-- `openspec/specs/keymap-composite-*` — ADR-0024 composite From + multi-key Join Auto (merged)
-- `openspec/specs/project-references/` — ADR-0025 references between saved projects (merged)
-- `openspec/specs/mapping-quality-overview/` — ADR-0026 Help-lab overview (merged)
-- `openspec/specs/mapping-quality-checks/` — ADR-0027 MappingCheck / CheckRun closed loop (merged)
-- `openspec/specs/typed-wire-contract/` — ADR-0029 ts-rs / typed HostError (merged)
-- `openspec/specs/project-format-version/` — ADR-0030 project `format_version` (merged)
-- `openspec/specs/execution-lifecycle/` — ADR-0031 DuckDB ownership / cancel / stale replies (merged)
-- `openspec/specs/ui-host-decomposition/` — ADR-0032 checks / KeyMap / host commands (merged)
-- `openspec/specs/mapping-data-plane/` — ADR-0033 source maps without row bodies (merged)
-- `openspec/specs/keymap-stewardship-shapes/` — ADR-0028 attrs + optional range SCD (merged)
+### Active OpenSpec (start here)
+
+- [`rust-domain-authority`](openspec/changes/rust-domain-authority/) — ADR-0056; residuals [`docs/plans/matching-authority-residuals.md`](docs/plans/matching-authority-residuals.md)
+- [`application-sdk`](openspec/changes/application-sdk/) — ADR-0055
+- [`unified-matching-workspace`](openspec/changes/unified-matching-workspace/) — ADR-0051 (residual acceptance)
+
+Merged capability index: [`openspec/README.md`](openspec/README.md).

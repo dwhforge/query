@@ -1,6 +1,6 @@
 # Spec: query-backed-keymap (delta)
 
-Change: [`query-backed-keymap`](../../). ADR: [0036](../../../../docs/adr/0036-query-backed-keymap.md).
+Change: [`query-backed-keymap`](../../). ADR: [0036](../../../../../docs/adr/0036-query-backed-keymap.md).
 
 ## ADDED Requirements
 

@@ -40,4 +40,4 @@ Uses DuckDB CLI on `PATH` (or `pip install duckdb`) with the postgres extension.
 
 POS+day crosswalk teaches **per-column** Auto; offer lab teaches **composite** From.
 
-See [docs/keymap-workflows.md](../../docs/keymap-workflows.md) Patterns.
+See [docs/technical/keymap-workflows.md](../../docs/technical/keymap-workflows.md) Patterns.

@@ -1,0 +1,520 @@
+/**
+ * KeyMap editing application use-cases (ADR-0020/0022 / ADR-0032).
+ */
+import { dirtyDeltaHasChanges, keyMapRowIdentityKey, validFromIdentity } from "../dirtyDelta";
+export { dirtyDeltaHasChanges };
+import type { KeyMapSaveResult } from "../../matching/hostTypes";
+import {
+  fromColumnsEff,
+  fromPartsEff,
+  mergeLensOutputCells,
+  keyMapEntrySnapshotKey,
+  outputColumnsEff,
+  outputValuesEff,
+  type LensOutputCell,
+} from "../keyMap";
+import type {
+  KeyMapDef,
+  KeyMapEntry,
+} from "../../models/pipeline";
+import type {
+  KeyMapJoinCtx,
+  KeyMapTabSession,
+} from "./types";
+
+type KeyMapIdentityMeta = Pick<
+  KeyMapDef,
+  "time_mode" | "valid_from_column" | "valid_to_column"
+>;
+
+/**
+ * Stable edit identity for merge.
+ * - Static / composite: full From tuple.
+ * - Range SCD: From tuple + valid_from only (closing an open interval updates
+ *   the same row instead of adding an overlapping sibling).
+ */
+export function keyMapEntryIdentity(
+  entry: KeyMapEntry,
+  map: KeyMapIdentityMeta,
+): string {
+  return keyMapRowIdentityKey({ fromParts: entry.from_parts, ...validFromIdentity(entry, map) });
+}
+
+/** True when warehouse / seed binding changed — drop concurrency tokens. */
+export function isKeyMapBindingChanged(prev: KeyMapDef, incoming: KeyMapDef): boolean {
+  return keyMapBindingFingerprint(prev) !== keyMapBindingFingerprint(incoming);
+}
+
+/** True when a warehouse Save is awaiting response for this tab. */
+export function isKeyMapSaveBusy(session: KeyMapTabSession): boolean {
+  return Boolean(session.saveInFlight || session.saveApi?.isSaving());
+}
+
+/**
+ * Apply an editor map patch. Binding changes reset concurrency / dirty state
+ * and never union rows from the previous relation. In-flight Save → refuse.
+ */
+export function applyKeyMapTabMapChange(
+  prev: KeyMapTabSession,
+  nextMap: KeyMapDef,
+):
+  | { ok: true; session: KeyMapTabSession }
+  | { ok: false; reason: string } {
+  const normalized = normalizeKeyMapForEditor(nextMap);
+  if (!isKeyMapBindingChanged(prev.map, normalized)) {
+    return { ok: true, session: { ...prev, map: normalized } };
+  }
+  if (isKeyMapSaveBusy(prev)) {
+    return {
+      ok: false,
+      reason:
+        "Mapping warehouse save still in progress — wait or abort before changing storage binding.",
+    };
+  }
+  return {
+    ok: true,
+    session: {
+      ...prev,
+      map: normalized,
+      contentHash: undefined,
+      dirtyDelta: null,
+      localDraft: false,
+      saveInFlight: false,
+      dirtyResetSeq: undefined,
+      totalCount: undefined,
+      // Invalidate capture/confirm wired to the previous binding's store.
+      saveApi: undefined,
+    },
+  };
+}
+
+export function normalizeKeyMapForEditor(map: KeyMapDef): KeyMapDef {
+  return {
+    ...map,
+    from_columns: fromColumnsEff(map),
+    output_columns: outputColumnsEff(map),
+  };
+}
+
+export { mergeLensOutputCells, outputColumnsEff, outputValuesEff };
+export type { LensOutputCell };
+
+function outputsKey(e: KeyMapEntry): string {
+  return JSON.stringify(outputValuesEff(e));
+}
+
+function hasAnyOutput(e: KeyMapEntry): boolean {
+  return outputValuesEff(e).some((v) => v.trim());
+}
+
+function isSeedOrRefStorage(map: KeyMapDef): boolean {
+  const kind = map.storage?.kind ?? "seed";
+  return kind === "seed" || kind === "ref";
+}
+
+/** Stable fingerprint of map rows — used to settle seed/ref Save without wiping newer edits. */
+export function keyMapEntriesFingerprint(map: KeyMapDef): string {
+  // Exact row values matter for late Save acknowledgements, including whitespace.
+  // JSON framing avoids collisions between attributes containing delimiters.
+  return JSON.stringify(map.entries.map(keyMapEntrySnapshotKey).sort());
+}
+
+/**
+ * After seed/ref Save of revision R1 succeeds: clear draft only if the tab
+ * still holds R1. Edits made during the in-flight Save (R2) stay dirty.
+ */
+export function settleSeedDraftAfterSave(
+  session: KeyMapTabSession,
+  savedEntriesFingerprint: string,
+): KeyMapTabSession {
+  if (keyMapEntriesFingerprint(session.map) !== savedEntriesFingerprint) {
+    return session;
+  }
+  return { ...session, localDraft: false, dirtyDelta: null };
+}
+
+/**
+ * Merge incoming map rows into an open tab.
+ * Preserves editor lifecycle (contentHash / dirtyDelta / saveApi) on reopen;
+ * binding change replaces rows (no union with the previous relation).
+ */
+export function mergeKeyMapTabSession(
+  prev: KeyMapTabSession,
+  incoming: KeyMapDef,
+  opts?: {
+    pickTo?: string[];
+    suggestedFrom?: string[];
+    suggestedFromParts?: string[][];
+    joinCtx?: KeyMapJoinCtx;
+  },
+): KeyMapTabSession {
+  const normalized = normalizeKeyMapForEditor(incoming);
+  if (isKeyMapBindingChanged(prev.map, normalized)) {
+    // Never union previous binding rows into the new relation.
+    const rebound = applyKeyMapTabMapChange(prev, normalized);
+    return { ...(rebound.ok ? rebound.session : prev), ...opts };
+  }
+
+  const meta: KeyMapIdentityMeta = {
+    time_mode: normalized.time_mode ?? prev.map.time_mode,
+    valid_from_column:
+      normalized.valid_from_column ?? prev.map.valid_from_column,
+    valid_to_column: normalized.valid_to_column ?? prev.map.valid_to_column,
+  };
+  const byId = new Map(
+    prev.map.entries.map((e) => [keyMapEntryIdentity(e, meta), e] as const),
+  );
+  // Index the delta once, rather than scanning every dirty row for every incoming row.
+  const deleted = new Set((prev.dirtyDelta?.deleted ?? []).map(id => keyMapRowIdentityKey({
+    fromParts: id.fromParts,
+    ...(meta.time_mode === "range_scd" ? { validFrom: id.validFrom } : {}),
+  })));
+  const edited = new Set((prev.dirtyDelta?.upserts ?? []).map(e => keyMapEntryIdentity(e, meta)));
+  const protectLocalDrafts = dirtyDeltaHasChanges(prev.dirtyDelta) || Boolean(prev.localDraft);
+  // Apply deletions even if the incoming page no longer contains the row.
+  for (const id of deleted) byId.delete(id);
+
+  for (const e of normalized.entries) {
+    const id = keyMapEntryIdentity(e, meta);
+    if (!e.from_parts.length) continue;
+    // Deleted drafts must not be resurrected by a SoT/suggest refresh.
+    if (deleted.has(id)) continue;
+    const cur = byId.get(id);
+    if (!cur) {
+      // Seed/ref local draft has no reliable add-vs-delete baseline when
+      // dirtyDelta is absent: do not union new incoming rows (would resurrect
+      // intentional deletes). Suggest-merge while draft must be a separate path.
+      if (protectLocalDrafts && isSeedOrRefStorage(prev.map)) {
+        continue;
+      }
+      byId.set(id, e);
+      continue;
+    }
+    // Local dirty draft wins over SoT/suggest refresh for this identity.
+    if (edited.has(id)) {
+      continue;
+    }
+    if (protectLocalDrafts && keyMapEntrySnapshotKey(cur) !== keyMapEntrySnapshotKey(e)) {
+      continue;
+    }
+    const toIn = hasAnyOutput(e) ? outputsKey(e) : "";
+    const toCur = hasAnyOutput(cur) ? outputsKey(cur) : "";
+    if (toIn && toIn !== toCur) {
+      // Fresh To from SoT/suggest; keep local attrs only if incoming omitted them.
+      byId.set(id, {
+        ...e,
+        attrs: { ...(cur.attrs ?? {}), ...(e.attrs ?? {}) },
+      });
+    } else if (e.attrs && Object.keys(e.attrs).length > 0) {
+      // Same To (or both empty): attrs / SCD bound updates.
+      // Incoming omitted attr keys are left as-is (not treated as explicit clear).
+      byId.set(id, {
+        ...cur,
+        ...(toIn
+          ? { output_values: outputValuesEff(e) }
+          : {}),
+        attrs: { ...(cur.attrs ?? {}), ...e.attrs },
+      });
+    }
+  }
+
+  return {
+    ...prev,
+    ...opts,
+    map: { ...normalized, entries: [...byId.values()], storage: normalized.storage ?? prev.map.storage },
+  };
+}
+
+/** Binding fingerprint for late Save-ack isolation. */
+export function keyMapBindingFingerprint(map: KeyMapDef): string {
+  const storage = map.storage;
+  if (!storage || storage.kind === "seed") return "seed";
+  if (storage.kind === "ref") return JSON.stringify(["ref", storage.model]);
+  if (storage.kind === "query") return JSON.stringify(["query", storage.query_id]);
+  return JSON.stringify(["source", storage.connection_id ?? "", storage.source, storage.table, storage.db_schema ?? ""]);
+}
+
+export function isSyncConflictMessage(msg: string): boolean {
+  return /refused|hash mismatch|conflict|concurrently|hash/i.test(msg);
+}
+
+export function seedSaveResult(args: {
+  exportPath: string | null | undefined;
+  syncError?: string;
+}): KeyMapSaveResult {
+  if (!args.exportPath) {
+    return {
+      local: "saved",
+      external: "skipped",
+      message: "Mapping saved in project (not exported yet — no seed CSV)",
+    };
+  }
+  if (!args.syncError) {
+    return {
+      local: "saved",
+      external: "synced",
+      message: "Mapping saved in project · synced → seeds (export tree)",
+    };
+  }
+  const isConflict = isSyncConflictMessage(args.syncError);
+  return {
+    local: "saved",
+    external: isConflict ? "conflict" : "error",
+    message: args.syncError,
+  };
+}
+
+export function sourceSaveSkipped(message: string): KeyMapSaveResult {
+  return { local: "saved", external: "skipped", message };
+}
+
+export function sourceSaveSynced(args: {
+  schema: string;
+  table: string;
+  rowsWritten: number;
+  contentHash: string;
+}): KeyMapSaveResult {
+  return {
+    local: "saved",
+    external: "synced",
+    message: `Mapping saved in project · upsert → ${args.schema}.${args.table} (${args.rowsWritten} dirty rows)`,
+    contentHash: args.contentHash,
+  };
+}
+
+export function sourceSaveFailed(msg: string): KeyMapSaveResult {
+  const isConflict = isSyncConflictMessage(msg);
+  return {
+    local: "saved",
+    external: isConflict ? "conflict" : "error",
+    message: msg,
+  };
+}
+
+export function refSaveResult(): KeyMapSaveResult {
+  return {
+    local: "saved",
+    external: "none",
+    message: "Mapping saved in project (ref storage — no warehouse write-back)",
+  };
+}
+
+/**
+ * Build JoinCtx + fill payload for Join Lens → KeyMap editor.
+ * Pure so left/right unmatched / pair / composite fills stay regression-tested.
+ *
+ * Contract:
+ * - left unmatched → From = left keys, To empty, probeSide left
+ * - right unmatched → From = right keys (Apply on right), To empty, probeSide right
+ * - pair (L+R) → From = left, To = right, probeSide left
+ * - composite fromParts keep Join ON index alignment (empty slots preserved upstream)
+ */
+export function planMapFillFromLens(args: {
+  probeSide: "left" | "right";
+  fromValues: string[];
+  lensLeftOn: string[];
+  lensRightOn: string[];
+  hostQueryId: string;
+  joinStepIndex: number;
+  rightQueryId: string;
+  joinType: import("../../models/pipeline").JoinType;
+  toValues?: string[];
+  fromParts?: string[][];
+  applyColumns?: string[];
+  outputColumn?: string;
+}): {
+  joinCtx: KeyMapJoinCtx;
+  fromValues: string[];
+  toValues?: string[];
+  fromParts?: string[][];
+  /** Primary Apply target implied by unmatched side. */
+  primaryApplySide: "left" | "right";
+} {
+  const {
+    probeSide,
+    fromValues,
+    lensLeftOn,
+    lensRightOn,
+    toValues,
+    fromParts,
+  } = args;
+  const tupleArity = fromParts?.find((p) => p.length)?.length ?? 0;
+  // Always left-oriented fact cols (Auto / Find Right pass leftOn names).
+  const applyCols = (
+    args.applyColumns?.filter((c) => c.trim()) ??
+    (tupleArity > 1 ? lensLeftOn.slice(0, tupleArity) : undefined)
+  )?.filter(Boolean);
+  const applyLeftOn = applyCols?.length
+    ? applyCols
+    : [lensLeftOn[0] ?? "key"];
+  const applyRightOn = applyLeftOn.map((lc) => {
+    const idx = lensLeftOn.findIndex(
+      (c) => c.toLowerCase() === lc.toLowerCase(),
+    );
+    return lensRightOn[idx >= 0 ? idx : 0] ?? lc;
+  });
+
+  const outputColumnLeft =
+    args.outputColumn?.trim() || applyLeftOn[0] || lensLeftOn[0] || "key";
+  const outLeftIdx = applyLeftOn.findIndex(
+    (c) => c.toLowerCase() === outputColumnLeft.toLowerCase(),
+  );
+  const outputColumnRight =
+    applyRightOn[outLeftIdx >= 0 ? outLeftIdx : 0] ??
+    applyRightOn[0] ??
+    lensRightOn[0] ??
+    "key";
+
+  const joinCtx: KeyMapJoinCtx = {
+    hostQueryId: args.hostQueryId,
+    joinStepIndex: args.joinStepIndex,
+    rightQueryId: args.rightQueryId,
+    leftOn: lensLeftOn,
+    rightOn: lensRightOn,
+    joinType: args.joinType,
+    probeSide,
+    applyLeftOn,
+    applyRightOn,
+    outputColumnLeft,
+    outputColumnRight,
+  };
+  return {
+    joinCtx,
+    fromValues,
+    toValues,
+    fromParts,
+    primaryApplySide: probeSide,
+  };
+}
+
+/**
+ * Merge From values (and optional To / parts) into a map for Join Lens → editor.
+ * `toValues` fill the first output column only; `cellPatches[i]` name columns
+ * per suggestion (ADR-0037) and merge via `mergeLensOutputCells`.
+ */
+export function mergeFromValuesIntoMap(args: {
+  map: KeyMapDef;
+  fromValues: string[];
+  joinCtx: KeyMapJoinCtx;
+  toValues?: string[];
+  /** Parallel to `fromValues`: named output cells per suggestion. */
+  cellPatches?: LensOutputCell[][];
+  fromParts?: string[][];
+}): KeyMapDef {
+  const { map, fromValues, joinCtx, toValues, fromParts, cellPatches } = args;
+  const outCols = outputColumnsEff(map);
+  const knownOut = new Set(outCols.map((c) => c.trim().toLowerCase()));
+  const cellsFor = (i: number): LensOutputCell[] => {
+    // Right-row dumps may include join keys / attrs — keep only map outputs.
+    const named = (cellPatches?.[i] ?? []).filter((c) =>
+      knownOut.has(c.column.trim().toLowerCase()),
+    );
+    const to = (toValues?.[i] ?? "").trim();
+    if (!to) return named;
+    const first = outCols[0]!.trim().toLowerCase();
+    if (named.some((c) => c.column.trim().toLowerCase() === first)) {
+      return named;
+    }
+    return [{ column: outCols[0]!, value: to }, ...named];
+  };
+  const blank = (parts: string[]): KeyMapEntry => ({
+    from_parts: parts,
+    output_values: outCols.map(() => ""),
+  });
+  const entries: KeyMapEntry[] = [...map.entries];
+  const indexByFrom = new Map(
+    entries.map((e, i) => {
+      return [JSON.stringify(fromPartsEff(e).map((p) => p.trim())), i] as const;
+    }),
+  );
+  fromValues.forEach((rawFrom, i) => {
+    const parts = (
+      fromParts?.[i]?.length
+        ? fromParts[i]!
+        : rawFrom.trim()
+          ? [rawFrom]
+          : []
+    ).map((p) => p.trim());
+    if (!parts.length || parts.some((p) => !p)) return;
+    const key = JSON.stringify(parts);
+    const cells = cellsFor(i);
+    const existing = indexByFrom.get(key);
+    if (existing !== undefined) {
+      const cur = entries[existing]!;
+      if (cells.length) {
+        const r = mergeLensOutputCells(cur, outCols, cells);
+        // Conflicts: keep the filled entry; apply only non-conflicting cells.
+        if (r.ok) {
+          entries[existing] = r.entry;
+        } else if (r.conflicts.length) {
+          const rest = cells.filter((c) => !r.conflicts.includes(c));
+          const r2 = mergeLensOutputCells(cur, outCols, rest);
+          if (r2.ok) entries[existing] = r2.entry;
+        }
+      }
+      return;
+    }
+    indexByFrom.set(key, entries.length);
+    const fresh = mergeLensOutputCells(blank(parts), outCols, cells);
+    entries.push(fresh.ok ? fresh.entry : blank(parts));
+  });
+  const arity = Math.max(
+    map.from_columns?.length ?? 0,
+    joinCtx.applyLeftOn?.length ?? 0,
+    fromParts?.find((p) => p.length)?.length ?? 1,
+    1,
+  );
+  const from_columns =
+    map.from_columns?.length === arity
+      ? map.from_columns
+      : joinCtx.applyLeftOn && joinCtx.applyLeftOn.length === arity
+        ? joinCtx.applyLeftOn
+        : arity > 1 && joinCtx.leftOn.length >= arity
+          ? joinCtx.leftOn.slice(0, arity)
+          : map.from_columns?.length
+            ? map.from_columns
+            : fromColumnsEff(map);
+  return {
+    ...map,
+    from_columns,
+    entries,
+  };
+}
+
+/**
+ * Editor open payload after Lens fill — what KeyMapEditor must show.
+ * Keeps suggestedFrom / entries / probeSide coherent for UI assertions.
+ */
+export function mapEditorFillSnapshot(args: {
+  map: KeyMapDef;
+  joinCtx: KeyMapJoinCtx;
+  fromValues: string[];
+  toValues?: string[];
+  cellPatches?: LensOutputCell[][];
+  fromParts?: string[][];
+}): {
+  entries: KeyMapEntry[];
+  suggestedFrom: string[];
+  suggestedFromParts: string[][];
+  probeSide: "left" | "right" | undefined;
+  fromColumns: string[];
+  emptyToCount: number;
+  filledToCount: number;
+} {
+  const merged = mergeFromValuesIntoMap(args);
+  const suggestedFromParts =
+    args.fromParts && args.fromParts.length > 0
+      ? args.fromParts.map((p) => p.map((x) => x.trim()))
+      : args.fromValues.map((s) => [s.trim()]);
+  const emptyToCount = merged.entries.filter((e) => !hasAnyOutput(e)).length;
+  const filledToCount = merged.entries.filter((e) => hasAnyOutput(e)).length;
+  return {
+    entries: merged.entries,
+    suggestedFrom: args.fromValues,
+    suggestedFromParts,
+    probeSide: args.joinCtx.probeSide,
+    fromColumns: fromColumnsEff(merged),
+    emptyToCount,
+    filledToCount,
+  };
+}

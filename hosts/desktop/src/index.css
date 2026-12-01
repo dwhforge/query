@@ -1,0 +1,2 @@
+/* Desktop entry pulls shared app styles; keep desktop-only CSS here if needed. */
+@import "@dwhforge/ui/index.css";

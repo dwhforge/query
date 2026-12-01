@@ -1,0 +1,26 @@
+export {
+  applyKeyMapTabMapChange,
+  dirtyDeltaHasChanges,
+  isKeyMapSaveBusy,
+  isSyncConflictMessage,
+  mapEditorFillSnapshot,
+  mergeFromValuesIntoMap,
+  mergeLensOutputCells,
+  planMapFillFromLens,
+  isKeyMapBindingChanged,
+  keyMapBindingFingerprint,
+  keyMapEntriesFingerprint,
+  keyMapEntryIdentity,
+  mergeKeyMapTabSession,
+  settleSeedDraftAfterSave,
+  normalizeKeyMapForEditor,
+  refSaveResult,
+  seedSaveResult,
+  sourceSaveFailed,
+  sourceSaveSkipped,
+  sourceSaveSynced,
+} from "./service";
+export type {
+  KeyMapJoinCtx,
+  KeyMapTabSession,
+} from "./types";

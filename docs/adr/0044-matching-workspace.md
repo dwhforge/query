@@ -2,10 +2,24 @@
 
 ## Status
 
+Amended 2026-11-15 by [ADR-0051](0051-unified-matching-workspace.md): the
+separate Lens/Contextual review boundary below is superseded. Find Matches opens
+one existing Matching tab; its plan controls both default JOIN and contextual
+execution. JOIN-bound outputs are ordered RIGHT JOIN keys, not candidate IDs,
+and Write Mapping uses atomic Mapping + Apply with acknowledged explicit refresh.
+Mapping-origin persistence, trust/merge rules and the demo/live boundary remain.
+
 **Accepted** (decision only — implementation via OpenSpec
 `openspec/changes/matching-workspace/`). Amended 2026-11-10: Lens/Matching UX
 boundary, structured plan editor, numeric run caps, host-side trust boundary,
 session lifecycle gate, merge/bulk fixtures-first order.
+
+Amendment 2026-11-14: [ADR-0050](0050-unified-batch-tuple-matching.md) renames
+the primary Lens batch action from §2's **Quick match** to **Find Matches** and
+uses complete ordered Join tuples with explicit selection/no pre-acceptance.
+The contextual Matching workspace remains separate and its implementation,
+structured plan, caps, trust boundary and Save lifecycle are unchanged. The
+baseline caps below are historical, not the new batch UI/prompt limits.
 
 Baseline for this change: `60e68ee88a78316bf439260d2662c3065808ecd6`
 (`feature/matching`). Agents MUST re-verify descriptions against **current HEAD**
@@ -41,7 +55,7 @@ new Apply semantics, or warehouse write paths.
 | Join LLM `right_to_universe` | 60 | `UNIVERSE_CAP` in `join_fuzzy.rs`; prompt lists same |
 | Dictionary sides | ≤250 000 rows | `key_map_fuzzy.rs` `MAX_SOURCE_ROWS` |
 | Token index | freq ≤32, ≤16 candidates/From | `key_match.rs` |
-| Host `llm_chat` | ≤32 messages; ≤12 000 chars/message | `crates/dwh-host/src/llm.rs` |
+| Host `llm_chat` | ≤32 messages; ≤12 000 chars/message | `backend/crates/dwh-host/src/llm.rs` |
 | Prompt soft budget | 10 500 | `joinLensLlmPrompt.ts` |
 
 Matching run caps (§5) MUST reuse or explicitly justify divergence from these —

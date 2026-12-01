@@ -1,0 +1,15 @@
+{
+  "format_version": 6,
+  "id": "proj_v6_minimal",
+  "name": "v6 minimal duckdb",
+  "connections": [],
+  "sources": [],
+  "workspace": {
+    "queries": [],
+    "focus_query_id": "",
+    "key_maps": []
+  },
+  "dbt_target": "v1",
+  "execution_engine": "duckdb",
+  "destination": { "kind": "duckdb", "duckdb_path": "local.duckdb" }
+}

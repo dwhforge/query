@@ -13,7 +13,7 @@ Official dbt Core:
 - `dbt parse` — no warehouse; validates project / Jinja / YAML and builds a manifest without compiled SQL.
 - `dbt debug` / `dbt compile` / `dbt run` — need a data-platform connection.
 
-Turning Export into a hidden `dbt run` materializer would blur the product into a local orchestrator ([COMPETITIVE.md](../COMPETITIVE.md) — we stay thinner: author → export).
+Turning Export into a hidden `dbt run` materializer would blur the product into a local orchestrator ([COMPETITIVE.md](../technical/COMPETITIVE.md) — we stay thinner: author → export).
 
 ## Decision
 

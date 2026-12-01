@@ -31,7 +31,7 @@ A `.dwhproj.json` is becoming a “full” project tree (data next to the docume
 
 5. **Execute / export / preview:** resolve `relative` against the project file directory to a host-absolute path before DuckDB/SQL. If the operation needs a relative path and `project_file` is missing → clear error (“Save the project first”). Ephemeral resolved copies do not rewrite the in-memory authoring IR unless Save runs.
 
-6. **`format_version` → 5.** Migration `v4 → v5` stamps `path_kind` on LoadCsv / LoadParquet / LoadDuckdb (when path set) and file Sources via the cross-platform heuristic. Stamp-only for apps that must refuse older readers? No — older apps without the field still default absolute via serde; bump forces awareness and backup ([ADR-0030](0030-project-format-version.md)).
+6. **`path_kind` on file Loads/Sources** is part of the CURRENT document model. Historical `format_version` 5 / `v4→v5` stamp migration is removed ([ADR-0057](0057-canonical-domain-no-dual-representation.md)); documents without CURRENT version are refused, not stamped.
 
 7. **UI:** Step editor shows path + kind; **Change file…** picks a file; after Save (or immediately if project already saved) prefers relative when under the project dir. Do not invent a second path language in raw SQL ([ADR-0025](0025-project-references.md) opaque SQL rule unchanged).
 

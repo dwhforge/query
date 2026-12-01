@@ -9,4 +9,4 @@ Required:
 - `httpfs.duckdb_extension` — s3:// and https://
 - `aws.duckdb_extension` — optional S3 credentials helper
 
-Refresh: `../scripts/fetch-duckdb-extensions.sh`
+Refresh: `../infra/scripts/fetch-duckdb-extensions.sh`

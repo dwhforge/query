@@ -12,12 +12,12 @@ dist
 dist-ssr
 *.local
 
-# DuckDB extension binaries (fetch via scripts/fetch-duckdb-extensions.sh)
+# DuckDB extension binaries (fetch via infra/scripts/fetch-duckdb-extensions.sh)
 extensions/*.duckdb_extension
 third_party/duckdb-extensions/**/*.duckdb_extension
 third_party/duckdb-extensions/**/*.gz
 
-# Local dbt Core 1.x venv (scripts/fetch-dbt-venv.sh)
+# Local dbt Core 1.x venv (infra/scripts/fetch-dbt-venv.sh)
 dbt-venv/
 
 # Editor directories and files
@@ -25,6 +25,7 @@ dbt-venv/
 !.vscode/extensions.json
 !.vscode/launch.json
 !.vscode/tasks.json
+!.vscode/settings.json
 .idea
 target/
 .DS_Store
@@ -38,3 +39,8 @@ fixtures/examples/*
 playwright-report/
 test-results/
 e2e/electron/fixtures/mapping-create/_e2e_saved_*.dwhproj.json
+tmp/
+.pg-test-data/
+
+# Generated Electron runtime (built from packages/node-adapter)
+hosts/desktop/electron/host-runtime.mjs

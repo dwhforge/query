@@ -6,7 +6,7 @@
 
 ## Context
 
-`App.tsx` (~7k lines) and `api.rs` (~2.5k) mix many scenarios. Blind file splits lose behavior. After typed wire ([ADR-0029](0029-typed-wire-contract.md)), format version ([ADR-0030](0030-project-format-version.md)), and execution lifecycle ([ADR-0031](0031-execution-lifecycle.md)), we extract **one finished scenario at a time** behind stable boundaries.
+Large UI and Host surfaces (today `packages/ui/src/App.tsx` and `backend/crates/dwh-host` handlers/`api.rs`) mix many scenarios. Blind file splits lose behavior. After typed wire ([ADR-0029](0029-typed-wire-contract.md)), format version ([ADR-0030](0030-project-format-version.md)), and execution lifecycle ([ADR-0031](0031-execution-lifecycle.md)), we extract **one finished scenario at a time** behind stable boundaries. Application SDK packaging is [ADR-0055](0055-application-sdk-and-hosts.md); domain authority is [ADR-0056](0056-rust-domain-authority.md).
 
 ## Decision
 
@@ -30,8 +30,8 @@ UI → typed client → command handler
 
 ## Consequences
 
-- New tree: `src/app/mappingChecks/` (UI application layer).
-- Later: `src/app/keyMap/`, `src/app/project/`; host `commands/project.rs`, etc.
+- Scenario modules live under `packages/application/` (orchestration) and `packages/ui/` (presentation); Host command modules under `backend/crates/dwh-host/src/commands/` (and related handlers). Historical `src/app/...` paths are obsolete ([ADR-0055](0055-application-sdk-and-hosts.md)).
+- Domain transforms that once lived in “application services” are Rust-authoritative where [ADR-0056](0056-rust-domain-authority.md) assigns them.
 - Do not invent a framework — modules and clear imports only.
 
 ## References

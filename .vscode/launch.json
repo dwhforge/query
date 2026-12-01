@@ -20,7 +20,13 @@
       "request": "launch",
       "name": "dwh-host only (no UI)",
       "cargo": {
-        "args": ["build", "--release", "-p", "dwh-host"],
+        "args": [
+          "build",
+          "--release",
+          "-p",
+          "dwh-host"
+        ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-host",
           "kind": "bin"
@@ -40,7 +46,14 @@
       "request": "launch",
       "name": "dwh-preview (sample.csv)",
       "cargo": {
-        "args": ["build", "--bin", "dwh-preview", "-p", "dwh-engine"],
+        "args": [
+          "build",
+          "--bin",
+          "dwh-preview",
+          "-p",
+          "dwh-engine"
+        ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"
@@ -60,13 +73,23 @@
       "request": "launch",
       "name": "dwh-preview (pick CSV)",
       "cargo": {
-        "args": ["build", "--bin", "dwh-preview", "-p", "dwh-engine"],
+        "args": [
+          "build",
+          "--bin",
+          "dwh-preview",
+          "-p",
+          "dwh-engine"
+        ],
+        "cwd": "${workspaceFolder}/backend",
         "filter": {
           "name": "dwh-preview",
           "kind": "bin"
         }
       },
-      "args": ["${input:csvPath}", "${input:filterCondition}"],
+      "args": [
+        "${input:csvPath}",
+        "${input:filterCondition}"
+      ],
       "cwd": "${workspaceFolder}"
     }
   ],

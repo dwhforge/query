@@ -151,8 +151,8 @@ discards its fixture draft only after assertions, before closing Electron.
 ## Screenshots and manual gaps
 
 Actual mounted Electron screenshots were captured and read back:
-[GroupBy / result / shell](../../../docs/stabilization/pr05-inspector-group.png)
-and [Join editor after held-schema navigation](../../../docs/stabilization/pr05-inspector-join.png).
+[GroupBy / result / shell](../../../docs/technical/assets/pr05-inspector-group.png)
+and [Join editor after held-schema navigation](../../../docs/technical/assets/pr05-inspector-join.png).
 They show the composed graph, dock and Inspector; the Join capture can show a
 pending recomputation and is not full-input result proof. They are automated
 screenshots, not a claimed human interactive visual/cross-platform pass.

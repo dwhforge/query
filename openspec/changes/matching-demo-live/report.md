@@ -111,7 +111,7 @@ rerun; no Rust source changed.
   restart / export journey is claimed.
 - The broad Electron suite was not rerun in PR-00B. Its documented baseline is
   33 passed, 2 failed, 2 skipped; the flagship comparison and source-key `to`
-  failures are not fixed by this slice. See [PR-00A baseline](../../../docs/stabilization/PR-00A-baseline.md).
+  failures are not fixed by this slice. See [PR-00A baseline](../../../docs/technical/assets/PR-00A-baseline.md).
 - For PR-01 extraction, preserve execution mode through all tab/ref/session
   transformations, retain the shared persistence refusal and save revision,
   and keep demo construction separate from live entry. Do not infer data origin

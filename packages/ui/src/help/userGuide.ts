@@ -1,7 +1,7 @@
 /**
  * In-app user guide. Keep this file honest and short — it is the product
  * capability surface users see from Help. Prefer updating here when features
- * ship or are deferred (mirror docs/DEMOS.md coverage).
+ * ship or are deferred (mirror docs/technical/DEMOS.md coverage).
  */
 
 export type HelpSection = {
@@ -27,7 +27,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       "Preview the focus query (up to 50 rows) in DuckDB.",
       "Export dbt → project folder with staging / intermediate / marts (progress: write → parse).",
       "File → Build export runs `dbt build` (seeds + models); DSN comes from destination Postgres connection when needed.",
-      "Publish to destination (inspector) marks marts; see docs/GETTING_STARTED.md.",
+      "Publish to destination (inspector) marks marts; see docs/technical/GETTING_STARTED.md.",
       "File → Open Recent reopens recent .dwhproj.json paths; File → Options… sets dbt venv path and defaults for new projects.",
     ],
   },
@@ -127,7 +127,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       "Save map after Export (seed storage): updates project key_maps and pushes the same rows into that export’s seeds/map_<id>.csv.",
       "If you hand-edit the CSV in Git: reopen/sync to pull rows into the editor. Re-Export refuses when the CSV hash diverged (safe re-export) so DE edits are not clobbered — sync first, or export to a new folder.",
       "CI/CD: commit the export tree; run dbt seed (CSV → warehouse table) then dbt run. Models join {{ ref('map_…') }}, not a file path.",
-      "Patterns (routes R1–R3, storage seed/source/ref, topologies hub/crosswalk/dual/codes/hop): docs/keymap-workflows.md. Shared one-map hub risks From collisions across sources — prefer dual maps when code spaces overlap. Dual lab: edit dim_party (master) as well as the two alias maps.",
+      "Patterns (routes R1–R3, storage seed/source/ref, topologies hub/crosswalk/dual/codes/hop): docs/technical/keymap-workflows.md. Shared one-map hub risks From collisions across sources — prefer dual maps when code spaces overlap. Dual lab: edit dim_party (master) as well as the two alias maps.",
       "Demos: Help → Help Lab — F&B hub (seed); crosswalk / dual / codes / hop / composite offer id+day / ref / parquet (offline); PG crosswalk, PG dual, PG+seed, mixed parquet+PG require a configured database. Find Matches always reviews complete ordered Join tuples (ADR-0051); manual Mapping tools retain their existing scalar/composite semantics.",
       "Classic F&B: dirty_join / daily_pnl / monthly_pnl (~900 rows×2). Non-lexical Auto/LLM leftovers: DEO→UBL, The South African Breweries→ABEV.",
     ],
@@ -149,7 +149,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       "Offline `dbt parse` after Export is an author gate only. Green parse ≠ correct data — use Build for materialization.",
       "Re-export uses a content-hash manifest: hand-edited generator-owned files (including seeds/map_*.csv) → refuse before overwrite. Revert, sync into the app, or export to a new folder.",
       "After Export, seed-backed Mapping Save pushes CSV into that same folder; Build runs dbt seed as part of dbt build.",
-      "Secrets live in ~/.dwhforge-query/, not inside the project file. Full setup: docs/GETTING_STARTED.md.",
+      "Secrets live in ~/.dwhforge-query/, not inside the project file. Full setup: docs/technical/GETTING_STARTED.md.",
     ],
   },
   {

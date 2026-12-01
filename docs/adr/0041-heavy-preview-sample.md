@@ -10,7 +10,7 @@ Power Query always shows at least a sample of the current step. A previous UI gu
 
 Help labs (including Mapping quality) are ordinary projects generated on the fly for quick setup. Special-casing lab query ids in the general preview path treats the lab as a second product mode and drifts from that model.
 
-Structural preview already wraps the focus SELECT in `LIMIT 50` ([compiler](../../crates/dwh-pipeline/src/compiler.rs)). The expensive part of a large seed Apply is shipping and compiling the map, not returning thousands of output rows. An empty panel does not avoid that cost for the user who still needs to see data — it only removes the PQ-shaped feedback.
+Structural preview already wraps the focus SELECT in `LIMIT 50` ([compiler](../../backend/crates/dwh-pipeline/src/compiler.rs)). The expensive part of a large seed Apply is shipping and compiling the map, not returning thousands of output rows. An empty panel does not avoid that cost for the user who still needs to see data — it only removes the PQ-shaped feedback.
 
 ## Decision
 

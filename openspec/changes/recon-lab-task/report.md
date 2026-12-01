@@ -18,7 +18,7 @@ The initial type-check failure in the ownership helper was corrected before the
 successful build/run. Broader pre-existing suite failures remain recorded in
 the [PR-01 report](../safe-help-lab-switch/report.md).
 
-Evidence: [running task card](../../../docs/stabilization/recon-task-card.png).
+Evidence: [running task card](../../../docs/technical/assets/recon-task-card.png).
 No human one-minute comprehension test or video claimed. Hints and reference
 navigation deliberately belong to subsequent slices. ADR-0046 and the task-card
 delta are merged into [Help Lab SoT](../../specs/help-lab/spec.md).

@@ -4,7 +4,7 @@
  * Domain authority (revisions, comparability, attribution, check creation, CheckRun building,
  * allow decisions, Confirm gates) lives in Rust — `mapping_check_gate` via `createMappingService`.
  * What remains here is presentation, draft inference and orchestration glue; every export carries
- * a register tag (docs/plans/zero-manual-domain-mapping-exceptions.md).
+ * a register tag (docs/technical/zero-manual-domain-mapping-exceptions.md).
  */
 import {
   cohortInspectionQuery,

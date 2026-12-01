@@ -46,7 +46,7 @@ confirmed-plan row acquisition is wired. Fixtures remain explicit and non-writin
    review queue, decision store, or matching engine. Remove the competing Lens
    batch review after the Basic replacement is verified. Preserve in-process
    tab lifecycle, dirty-decision warnings and the no-restart-restore banner.
-2. Extend the existing [proposal/candidate/session model](../../src/app/matching/types.ts:44)
+2. Extend the existing [proposal/candidate/session model](../../packages/ui/src/app/matching/types.ts:44)
    into the single authoritative review model. Producer adapters preserve exact
    nullable ordered tuple values, candidate identity, real row/tuple outputs,
    per-source candidate scores and field scores, occurrence counts, multi-origin

@@ -16,5 +16,5 @@ rows and monthly gap columns/rows, and checks missing-target refusal. This prove
 navigation and existing fixture previews, not a user-completed mapping repair or
 full-input reconciliation.
 
-Visual evidence: [monthly comparison](../../../docs/stabilization/recon-monthly-comparison.png).
+Visual evidence: [monthly comparison](../../../docs/technical/assets/recon-monthly-comparison.png).
 Contracts merged into [Help Lab](../../specs/help-lab/spec.md), under ADR-0046.

@@ -88,7 +88,7 @@ ready. Fuzzy and model proposals are evidence, not user decisions.
    the reducer rejects intervening project changes. **External file/database
    content changed in place is not detected by this definition-only fingerprint.**
 8. **Exact value identity.** Use the existing
-   [tupleMappingBlock()](../../src/lib/joinLensTuple.ts:18) to block NULL, empty,
+   [tupleMappingBlock()](../../packages/ui/src/lib/joinLensTuple.ts:18) to block NULL, empty,
    and whitespace-only source/target parts with an explanation. Keep them
    distinguishable in review. Significant leading/trailing whitespace and literal
    ∅ retain identity: do not trim, case-fold, or convert display markers into NULL.

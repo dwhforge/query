@@ -4,7 +4,7 @@
  * Planning, validation, schema evidence, live-schema gate and commit are Rust
  * (`mapping_create_plan`, via `createMappingService(host).create`). What remains is UI selection
  * and drift-trigger glue; every export is tagged for the exception register
- * (docs/plans/zero-manual-domain-mapping-exceptions.md).
+ * (docs/technical/zero-manual-domain-mapping-exceptions.md).
  */
 import type { QueryDef, Workspace } from "../../models/pipeline";
 import type { QueryFieldsPatch, SchemaEvidence } from "./types";

@@ -108,9 +108,9 @@ committed or treated as durable screenshot assets.
 
 ## Visual evidence
 
-- [Before: demo retained the previous project path](../../../docs/stabilization/help-lab-switch-before.png).
-- [After: replacement confirmation with working project still intact](../../../docs/stabilization/help-lab-switch-after-prompt.png).
-- [After: independent unsaved lab with dirty join focus](../../../docs/stabilization/help-lab-switch-after-lab.png).
+- [Before: demo retained the previous project path](../../../docs/technical/assets/help-lab-switch-before.png).
+- [After: replacement confirmation with working project still intact](../../../docs/technical/assets/help-lab-switch-after-prompt.png).
+- [After: independent unsaved lab with dirty join focus](../../../docs/technical/assets/help-lab-switch-after-lab.png).
 
 Screenshots were captured from the running Electron app and inspected. The lab
 image proves context and unsaved save identity, not tutorial completion, a full

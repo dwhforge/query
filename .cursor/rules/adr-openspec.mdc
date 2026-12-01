@@ -12,13 +12,13 @@ This repo separates **product decisions** from **implementation deltas**. Agents
 | Layer | Path | Role |
 |-------|------|------|
 | Product / architecture | `docs/adr/` | Long-lived decisions (Accepted / Rejected). Link from code and specs. |
-| Product narrative | `docs/DESIGN.md`, `docs/SPEC.md` | North star and IR — do not contradict Accepted ADRs. |
+| Product narrative | `docs/technical/DESIGN.md`, `docs/technical/SPEC.md` | North star and IR — do not contradict Accepted ADRs. |
 | Change in flight | `openspec/changes/<id>/` | One change: `proposal.md` → `specs/` → `design.md` → `tasks.md`. |
 | Delta specs (in flight) | `openspec/changes/<id>/specs/<capability>/spec.md` | ADDED/MODIFIED for that change only. |
 | Merged SoT (done) | `openspec/specs/<capability>/spec.md` | **Required** after a change completes — merge the delta here. |
 | OpenSpec index | `openspec/README.md` | Active changes and review order. |
 
-`docs/SPEC.md` = product IR. **`openspec/specs/`** = merged OpenSpec capability contracts. Do not confuse them.
+`docs/technical/SPEC.md` = product IR. **`openspec/specs/`** = merged OpenSpec capability contracts. Do not confuse them.
 
 **Completed changes must merge into `openspec/specs/`.** A change is not done until its `changes/<id>/specs/` deltas are applied into `openspec/specs/`.
 

@@ -19,6 +19,6 @@ MCP/browser/HTTP/Docker, Matching algorithm/UI redesign, RPC redesign, product f
 ## Related
 
 - [ADR-0055](../../../docs/adr/0055-application-sdk-and-hosts.md)
-- [Responsibility matrix](../../../docs/plans/application-sdk-responsibility-matrix.md)
+- [Responsibility matrix](../../../docs/technical/application-sdk-responsibility-matrix.md)
 - Supersedes TS layout portions of [ADR-0054](../../../docs/adr/0054-repository-layout.md)
 - Domain authority (post-extraction): [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md) → [`../rust-domain-authority/`](../rust-domain-authority/)

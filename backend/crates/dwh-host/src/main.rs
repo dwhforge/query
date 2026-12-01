@@ -9,7 +9,7 @@
 //!   req:  {"id":1,"cmd":"preview_workspace","args":{...}}
 //!   resp: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
 //!
-//! Transport is Tokio (plan `docs/plans/host-concurrency-model-tokio.md`); domain dispatch
+//! Transport is Tokio (plan `docs/technical/host-concurrency-model-tokio.md`); domain dispatch
 //! (`HostState::dispatch`) stays synchronous and runs on the blocking pool.
 //!
 //! Per connection: one reader task, one writer task fed by a bounded mpsc, and

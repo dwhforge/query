@@ -1,5 +1,5 @@
 //! Extra KeyMap Help demos (readable business labs under fixtures/examples/).
-//! Patterns: docs/keymap-workflows.md · scripts/examples/
+//! Patterns: docs/technical/keymap-workflows.md · scripts/examples/
 
 use dwh_pipeline::{
     parse_key_map_seed_csv, parse_key_map_seed_csv_mode, KeyMapCsvMode, KeyMapDef, KeyMapStorage,

@@ -8,7 +8,7 @@
 
 The Electron host speaks JSON over IPC. Today many shapes are hand-duplicated in `src/types/*.ts`, while Rust sometimes stores opaque `serde_json::Value` (notably MappingCheck / CheckRun on `Project`). That drifts, hides validation on the Rust side, and blocks honest typed errors.
 
-Product sequence after ADR-0027/0028 fixes: **typed wire → format_version → execution lifecycle → UI/API decomposition → mapping data plane**. This ADR covers only the first stage. It is **not** project `format_version` (separate ADR) and not a general workflow engine ([adr_proposals](../adr_proposals/) 0034 inspiration only).
+Product sequence after ADR-0027/0028 fixes: **typed wire → format_version → execution lifecycle → UI/API decomposition → mapping data plane**. This ADR covers only the first stage. It is **not** project `format_version` (separate ADR) and not a general workflow engine (historical adr_proposals 0034 inspiration only; removed from tree).
 
 ## Decision
 

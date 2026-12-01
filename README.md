@@ -7,13 +7,13 @@
 A local desktop workbench for investigating mismatched identifiers, editing reusable mappings, and checking the resulting calculation before exporting SQL/dbt.
 
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL_1.1-14b8a6)](LICENSE)
-[![dbt Core 1.x](https://img.shields.io/badge/dbt_Core-1.x-ff694b)](docs/export-and-run.md)
-[![Powered by DuckDB](https://img.shields.io/badge/powered_by-DuckDB-fff000)](docs/ARCHITECTURE.md)
+[![dbt Core 1.x](https://img.shields.io/badge/dbt_Core-1.x-ff694b)](docs/technical/export-and-run.md)
+[![Powered by DuckDB](https://img.shields.io/badge/powered_by-DuckDB-fff000)](docs/technical/ARCHITECTURE.md)
 [![Early development](https://img.shields.io/badge/status-early_development-64748b)](#project-status)
 
-**[Try the offline lab](#try-it-offline-shipments--sales)** · **[Get started](#get-started)** · **[Downloads](https://github.com/dwhforge/query/releases)** · **[Documentation](docs/GETTING_STARTED.md)** · **[Development notes](docs/RELEASE_NOTES.md)**
+**[Try the offline lab](#try-it-offline-shipments--sales)** · **[Get started](#get-started)** · **[Downloads](https://github.com/dwhforge/query/releases)** · **[Documentation](docs/technical/GETTING_STARTED.md)** · **[Development notes](docs/technical/RELEASE_NOTES.md)**
 
-<img src="docs/stabilization/flagship-join-lens.png" alt="Actual offline Shipments ↔ sales lab: task card, original Join, No match keys, partial mapping, and a labelled sample preview" width="1100" />
+<img src="docs/technical/assets/flagship-join-lens.png" alt="Actual offline Shipments ↔ sales lab: task card, original Join, No match keys, partial mapping, and a labelled sample preview" width="1100" />
 
 **Different SKU codes → inspect unmatched keys → save a mapping → recompute the example and reconciliation.**
 
@@ -22,7 +22,7 @@ A local desktop workbench for investigating mismatched identifiers, editing reus
 *Actual Electron development-build screenshot, not a mockup. Task card, opt-in
 hints and preview-state polish describe this reviewed development checkout;
 downloaded releases and main may be older until these commits are published.
-See [build status and boundaries](docs/RELEASE_NOTES.md).*
+See [build status and boundaries](docs/technical/RELEASE_NOTES.md).*
 
 ## From messy inputs to a pipeline you can keep
 
@@ -65,7 +65,7 @@ For **files → PostgreSQL**, DuckDB reads and transforms the inputs; dbt builds
 
 For **PostgreSQL → PostgreSQL**, dbt-postgres executes the transformations in PostgreSQL.
 
-Custom SQL follows the **execution engine’s dialect**. See [export routes and materialization](docs/export-and-run.md).
+Custom SQL follows the **execution engine’s dialect**. See [export routes and materialization](docs/technical/export-and-run.md).
 
 ## Try it offline: shipments ↔ sales
 
@@ -83,7 +83,7 @@ the evidence, extend a partial mapping and compare the actual query outputs.
 needed for this offline lab.** A clean sample is not full-input proof. On an older
 build without the task card, the same queries and manual Lens path remain the starting point.
 
-[Offline walkthrough →](docs/GETTING_STARTED.md#2-first-launch--offline-lab) · [Other labs and prerequisites →](docs/DEMOS.md) · [Publish to PostgreSQL later →](docs/export-and-run.md)
+[Offline walkthrough →](docs/technical/GETTING_STARTED.md#2-first-launch--offline-lab) · [Other labs and prerequisites →](docs/technical/DEMOS.md) · [Publish to PostgreSQL later →](docs/technical/export-and-run.md)
 
 ## The output is a dbt project
 
@@ -147,7 +147,7 @@ reviewed checkout containing these commits for the exact new card/hints/preview
 behavior. This documentation does not claim unpublished local commits can be
 downloaded from main or an older tag.
 
-Optional later: [install dbt](docs/GETTING_STARTED.md#3-install-dbt-required-for-parse--build)
+Optional later: [install dbt](docs/technical/GETTING_STARTED.md#3-install-dbt-required-for-parse--build)
 for Parse/Build; it is not needed for the offline preview walkthrough.
 
 ### Desktop packages
@@ -157,7 +157,7 @@ Check [GitHub Releases](https://github.com/dwhforge/query/releases) for availabl
 - **Linux x64:** unpack the Electron archive and run `./DWHForge-Query`.
 - **Windows x64:** when available, unpack the Electron archive and run `DWHForge-Query.cmd`.
 
-Linux packages target **glibc ≥ 2.28**. Preview engine extensions are bundled with desktop packages; dbt is a separate local environment needed for Parse / Build. See the [installation and troubleshooting guide](docs/GETTING_STARTED.md).
+Linux packages target **glibc ≥ 2.28**. Preview engine extensions are bundled with desktop packages; dbt is a separate local environment needed for Parse / Build. See the [installation and troubleshooting guide](docs/technical/GETTING_STARTED.md).
 
 ### Local by design
 
@@ -188,7 +188,7 @@ The workspace is the editable source for visual transformations. Generated SQL r
 
 ## Documentation & contributing
 
-[Getting started](docs/GETTING_STARTED.md) · [Export & run](docs/export-and-run.md) · [Demos](docs/DEMOS.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/DESIGN.md) · [Decisions](docs/adr/)
+[Getting started](docs/technical/GETTING_STARTED.md) · [Export & run](docs/technical/export-and-run.md) · [Demos](docs/technical/DEMOS.md) · [Architecture](docs/technical/ARCHITECTURE.md) · [Design](docs/technical/DESIGN.md) · [Decisions](docs/adr/)
 
 Real workflows are the most useful feedback: which inputs you used, where a join or mapping became difficult, whether the generated dbt ran, and what happened when you returned to change it.
 
@@ -201,7 +201,7 @@ Contributions to transformations, diagnostics, DuckDB/PostgreSQL compatibility, 
 (cd frontend && npm run build)
 ```
 
-For engine integration checks and PostgreSQL prerequisites, see [getting started](docs/GETTING_STARTED.md) and [`infra/scripts/ci-duckdb-pg-attach.sh`](infra/scripts/ci-duckdb-pg-attach.sh).
+For engine integration checks and PostgreSQL prerequisites, see [getting started](docs/technical/GETTING_STARTED.md) and [`infra/scripts/ci-duckdb-pg-attach.sh`](infra/scripts/ci-duckdb-pg-attach.sh).
 
 ## License
 

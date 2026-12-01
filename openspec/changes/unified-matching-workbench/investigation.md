@@ -9,7 +9,7 @@ is based on the checked-out files, not assumptions from historical reports.
 
 Read repository [agent rules](../../../AGENTS.md),
 [ADR/OpenSpec rules](../../../.cursor/rules/adr-openspec.mdc),
-[product design](../../../docs/DESIGN.md), [product IR](../../../docs/SPEC.md),
+[product design](../../../docs/technical/DESIGN.md), [product IR](../../../docs/technical/SPEC.md),
 [ADR-0051](../../../docs/adr/0051-unified-matching-workspace.md), relevant earlier
 ADRs linked by [ADR-0052](../../../docs/adr/0052-matching-relationship-workbench.md),
 the [OpenSpec index](../../README.md), merged Matching/batch/Suggest Right,

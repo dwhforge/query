@@ -7,7 +7,7 @@ ADR-0055 extracted reusable TypeScript packages and hosts, but many authoritativ
 ## In scope
 
 - Stabilize HostClient decoded-payload semantics and strongly typed contracts (Phase 0 / 0.1).
-- **Zero manual domain model mapping:** maximize ts-rs; Application/UI/CLI consume generated contracts directly; eliminate parallel TS IR and converters for equivalent models ([audit](../../../docs/plans/zero-manual-domain-mapping-audit.md)).
+- **Zero manual domain model mapping:** maximize ts-rs; Application/UI/CLI consume generated contracts directly; eliminate parallel TS IR and converters for equivalent models ([audit](../../../docs/technical/zero-manual-domain-mapping-audit.md)).
 - Migrate domain rules by vertical capability **after** the model-boundary audit is accepted — reusing existing Rust crates; no new crate/process/RPC layer.
 - Prefer coarse typed domain commands; preserve draft vs executable vs durable validity; editor responsiveness.
 - Route Desktop and CLI through the same domain commands; close UI/CLI sole-authority bypasses.
@@ -30,8 +30,8 @@ Phase 1a KeyMap: runtime and generated contracts are tuple-canonical only. Dual 
 
 - [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md) (Accepted) — ownership + zero manual mapping
 - [ADR-0055](../../../docs/adr/0055-application-sdk-and-hosts.md) — packages/hosts
-- [Domain migration audit](../../../docs/plans/rust-domain-migration-audit.md)
-- [Zero manual mapping audit](../../../docs/plans/zero-manual-domain-mapping-audit.md) / [exceptions](../../../docs/plans/zero-manual-domain-mapping-exceptions.md) / [plan](../../../docs/plans/zero-manual-domain-mapping-plan.md)
+- [Domain migration audit](../../../docs/technical/rust-domain-migration-audit.md)
+- [Zero manual mapping audit](../../../docs/technical/zero-manual-domain-mapping-audit.md) / [exceptions](../../../docs/technical/zero-manual-domain-mapping-exceptions.md); open residuals: [`matching-authority-residuals`](../../../docs/plans/matching-authority-residuals.md)
 - ADR-0029 typed wire; ADR-0032 UI/Host; ADR-0047 demo write boundary
 
 ## Review order

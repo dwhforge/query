@@ -5,7 +5,7 @@
 //! (settings, project files, export dirs, connections, matching progress).
 //!
 //! A Tokio/`std` mutex alone never claims multi-process safety — see
-//! `docs/plans/host-concurrency-model-tokio.md` §11.
+//! `docs/technical/host-concurrency-model-tokio.md` §11.
 
 use crate::error::RpcError;
 use std::collections::HashMap;

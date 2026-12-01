@@ -272,8 +272,8 @@ green claim; paid-provider, PostgreSQL and Parquet integration need separate evi
   [Suggest Right report](../unified-suggest-right/report.md),
   [batch report](../unified-batch-tuple-matching/report.md) through its evidence,
   risks and documentation-delivery sections.
-- [Product design](../../../docs/DESIGN.md) and
-  [product engineering specification](../../../docs/SPEC.md) through frontend
+- [Product design](../../../docs/technical/DESIGN.md) and
+  [product engineering specification](../../../docs/technical/SPEC.md) through frontend
   contracts. General no-row-to-AI wording must remain qualified by the existing
   opt-in bounded matching-field permission contract, not silently expanded.
 

@@ -4,8 +4,8 @@
 **Baseline:** `feature/moving_to_rust` @ `bf7d018e9c8b016328ff58083e710e68bc8f2377` (same tree as `feature/application-sdk` @ that SHA)  
 **Related:** ADR-0055 (Application SDK and Hosts), ADR-0029 (typed wire contracts), ADR-0032 (UI/Host decomposition), ADR-0036 (query-backed mapping dependencies), ADR-0044 (Matching), ADR-0047 (demo write restrictions).  
 **OpenSpec:** [`openspec/changes/rust-domain-authority/`](../../openspec/changes/rust-domain-authority/)  
-**Domain migration audit:** [`docs/plans/rust-domain-migration-audit.md`](../plans/rust-domain-migration-audit.md)  
-**Zero manual mapping audit:** [`docs/plans/zero-manual-domain-mapping-audit.md`](../plans/zero-manual-domain-mapping-audit.md) (supersedes Phase 0.1 “retain converters” posture for equivalent models)
+**Domain migration audit:** [`docs/technical/rust-domain-migration-audit.md`](../technical/rust-domain-migration-audit.md)  
+**Zero manual mapping audit:** [`docs/technical/zero-manual-domain-mapping-audit.md`](../technical/zero-manual-domain-mapping-audit.md) (supersedes Phase 0.1 “retain converters” posture for equivalent models)
 
 ## Context
 

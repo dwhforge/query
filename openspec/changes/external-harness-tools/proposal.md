@@ -1,6 +1,6 @@
 # External Harness Tools PoC
 
-Status: Proposed. ADR: `docs/adr/0052-external-harness-tool-boundary.md`.
+Status: Proposed. Harness boundary: [ADR-0053](../../../docs/adr/0053-opencode-harness-adapter.md); CLI PoC: [`docs/technical/HARNESS_CLI_POC.md`](../../../docs/technical/HARNESS_CLI_POC.md).
 
 A user should be able to describe a data-analysis job in everyday terms to an external agent. The agent discovers and uses DWHQuery through a standalone machine-readable CLI to create a project, add real sources/queries, diagnose results and export a reproducible artifact, without Electron UI automation. The first increment is not an LLM integration or an autonomous write agent.
 

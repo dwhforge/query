@@ -39,7 +39,7 @@ records actual HEAD, reuse points, coverage limits and integration-test gaps.
    decisions and a read-only projection of the authoritative Mapping definition.
    Preserve exact nullable ordered tuples, independent target identity, run and
    evidence revisions. Display labels never determine identity.
-5. Reuse [key explanation](../../src/lib/bridge.ts:454) for explicit, read-only
+5. Reuse [key explanation](../../packages/ui/src/lib/bridge.ts:454) for explicit, read-only
    executed-JOIN inspection and existing Mapping reads where supported. Counts
    and samples have distinct coverage. Do not infer original alias lineage after
    arbitrary transformations or claim historical snapshot isolation.

@@ -3,11 +3,9 @@
 Baseline review HEAD: `9b58af157ae03ecf024b0ba5725a0096a7f94657`.  
 Phase 0 tip: `db7ebf0`. Phase 0.1 starts from that tip.  
 ADR: [0056](../../../docs/adr/0056-rust-domain-authority.md).  
-Reports: [phase0](../../../docs/plans/rust-domain-authority-phase0-report.md), [phase0.1](../../../docs/plans/rust-domain-authority-phase0.1-report.md).
+Completed phase reports were removed from `docs/plans/` (Git history). Living references: [migration audit](../../../docs/technical/rust-domain-migration-audit.md), [zero-manual audit](../../../docs/technical/zero-manual-domain-mapping-audit.md), [exceptions](../../../docs/technical/zero-manual-domain-mapping-exceptions.md), [Matching residuals](../../../docs/plans/matching-authority-residuals.md).
 
-**Architecture approved.** Phase 0 + 0.1 shipped. **Zero manual domain mapping** audit delivered for review — supersedes retaining `toWire` as the default. **Phase 1a+ domain migration SUSPENDED** until the model-boundary audit is accepted. Do not start Phase 2.
-
-Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.md), [exceptions](../../../docs/plans/zero-manual-domain-mapping-exceptions.md), [plan](../../../docs/plans/zero-manual-domain-mapping-plan.md).
+**Architecture approved.** Phase 0 + 0.1 + Z1–Z4 + Phase 1a/1b slices shipped. Open Matching residuals tracked under plans above.
 
 ## 0. Decision + audit lock
 
@@ -58,8 +56,8 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
 - [x] Ordered plan (Z1 Wire-as-document → delete toWire; Z2–Z4 generate/move; Z5 resume Phase 1)
 - [x] ADR-0056 + AGENTS.md + OpenSpec updated with zero-mapping principle
 - [x] Owner review of audit / exceptions / plan (approved @ `433c5d3` + Z1 plan corrections)
-- [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter — [report](../../../docs/plans/rust-domain-authority-z1-report.md)
-- [x] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs; bridge consumes generated Scan/Diagnose/Commit args; ScanHit composes PgRelationSnapshot via flatten — [report](../../../docs/plans/rust-domain-authority-z1-z2-verification.md)
+- [x] **Z1** Wire-as-document; eliminate Application parallel IR; **delete `toWire.ts`**; export Rust constants/defaults; eliminate `migrateProject` domain migration; shared Application save/preview/describe; no handwritten Rust-default scatter
+- [x] **Z2** Eliminate dirtyDelta/pgImport duplicates; generate pg-import DTOs; bridge consumes generated Scan/Diagnose/Commit args; ScanHit composes PgRelationSnapshot via flatten
 - [x] **Z3** Generate Matching / Join / Preview Host DTOs; investigate command→req/res type registry via existing export bins (authorized after Z2 corrections)
   - [x] Z3a — `MatchingCapsDto` + `MATCHING_CAPS` constants; `KeyMapReadResult` → generated DTO; no parallel TS caps
   - [x] Z3b — MatchingPlan + MatchingRetrieveResult (+ nested wire types); DatasetMatchingPlan aliases MatchingPlan
@@ -75,15 +73,12 @@ Zero-mapping docs: [audit](../../../docs/plans/zero-manual-domain-mapping-audit.
   - [x] X-021 ObjectTarget pinned TS type retained (custom Serde)
   - [x] X-022 `root_path` skip_serializing documented
   - [x] Matching: Fixture provenance, revision semantics, scoped nullable registries (see Phase 1 handoff)
-  - [x] Phase 1 handoff plan written — [rust-domain-authority-phase1-handoff.md](../../../docs/plans/rust-domain-authority-phase1-handoff.md)
+  - [x] Phase 1 handoff plan written (historical; removed from `docs/plans/` — see Git)
 
 ## 2. Phase 1 — reuse existing Rust
 
-Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.md).  
-**1b plan (approved):** [phase1b-plan](../../../docs/plans/rust-domain-authority-phase1b-plan.md). Baseline `10e6ce5`.
-
 - [x] **1a** KeyMap validate/SCD/dirty-delta authority — architecturally accepted (Final Review)
-- [ ] **1b** Matching domain authority — **authorized**; implement slices 0→7 per phase1b-plan
+- [x] **1b** Matching domain authority — slices 0→7 delivered; residuals open
   - [x] Slice 0 — docs / OpenSpec (this checklist + plan land)
   - [x] Slice 1 — eliminate verified-dead Save / trial / joinLens surfaces; preserve Basic/Advanced/Dataset
   - [x] Slice 2 — auto vs manual confirm eligibility matrix in Rust
@@ -91,8 +86,8 @@ Plan: [phase1-handoff](../../../docs/plans/rust-domain-authority-phase1-handoff.
   - [x] Slice 4 — commit-plan → Phase 1a KeyMap dirty delta; Saved only after persist; receipts bind decision set
   - [x] Slice 5 — LLM Host registry registration; generated observational contracts; shrink Views
   - [x] Slice 6 — Basic/Advanced/Dataset invariant ownership audit (no scorer unify)
-  - [x] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI, completion report + SHA — [report](../../../docs/plans/rust-domain-authority-phase1b-completion.md)
-- [ ] **Phase E — Matching authority final audit** — [report](../../../docs/plans/rust-domain-authority-matching-final-audit.md). **Findings delivered; NOT closed.** JOIN-bound writes are Rust-authorized end to end (authorize → merge classify → verify → tuple plan). Fixed in audit: F-01 (TS-fabricated proposed candidate / state flip), F-02/F-03 (dead TS auto-accept/collect deleted). **Unresolved VIOLATIONS (non-authorizing; Host re-derives):** F-04 Basic state/coverage (X-034), F-05 policy constants (X-035), F-06 post-expand state transition (X-036), F-08 Dataset overwrite/delta (X-038, deferred), F-09 acquired-eval (X-039, deferred). F-07 advisory draft gates retained (X-037)
+  - [x] Slice 7 — acceptance matrix, 10/100/1000 measurements, Desktop/CLI
+- [ ] **Phase E — Matching authority residuals** — [open plan](../../../docs/plans/matching-authority-residuals.md). JOIN-bound writes are Rust-authorized end to end. **Unresolved:** F-04…F-06, F-08, F-09 (see plan).
 - [x] **Phase H (Matching slice) — cleanup documentation** — exception register updated (X-016/X-019 status; X-034…X-039 added); audit report; targeted safe deletes
 - [ ] **1c** Authoring graph-deps + caps — **do not start** until 1b reviewed (note: graph cutover below is already checked/implemented in tree; formal 1c acceptance not recorded here)
 - [x] **1d** Tuple mapping plan authority — delivered with Phase D (`mapping_tuple_plan`)

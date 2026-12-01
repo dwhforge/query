@@ -322,6 +322,6 @@ test.describe("flagship Help Lab journey", () => {
     await expect(page.getByText("COM-AMM", { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId("preview-scope")).toHaveText("Sample · LIMIT 50");
     await page.screenshot({ path: info.outputPath("flagship-join-lens.png") });
-    if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/stabilization/flagship-join-lens.png" });
+    if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/technical/assets/flagship-join-lens.png" });
   });
 });

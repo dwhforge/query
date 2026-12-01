@@ -28,9 +28,9 @@ Commands: root `npm ci` / `npm run …`. Rust: `(cd backend && cargo …)`. Tool
 | **Hosts / node-adapter** | Transport, process lifecycle, protocol adaptation; CLI security opt-ins |
 | **React UI** | Presentation, draft controls, tabs, layout, user interaction — not authoritative business rules |
 
-Draft validity ≠ executable validity ≠ durable mutation validity (Rust defines these). Prefer coarse typed domain commands; do not sync-RPC on every keystroke. Reuse existing Rust; do not duplicate domain rules in UI/CLI/Application. Do not restructure packages/hosts for domain moves. Do not wholesale-port TypeScript to Rust — migrate by reviewed vertical slices ([audit](docs/plans/rust-domain-migration-audit.md), OpenSpec [`rust-domain-authority`](openspec/changes/rust-domain-authority/)).
+Draft validity ≠ executable validity ≠ durable mutation validity (Rust defines these). Prefer coarse typed domain commands; do not sync-RPC on every keystroke. Reuse existing Rust; do not duplicate domain rules in UI/CLI/Application. Do not restructure packages/hosts for domain moves. Do not wholesale-port TypeScript to Rust — migrate by reviewed vertical slices ([audit](docs/technical/rust-domain-migration-audit.md), OpenSpec [`rust-domain-authority`](openspec/changes/rust-domain-authority/)).
 
-**Zero manual domain model mapping:** TypeScript MUST consume `@dwhforge/contracts` (ts-rs from Rust) directly for equivalent domain structures. Do not maintain parallel TypeScript IR copies or conversion modules “for convenience.” Prefer Rust `#[ts]` annotations / directional DTOs over handwritten models. Residual mappers require an exception register entry ([zero-manual audit](docs/plans/zero-manual-domain-mapping-audit.md)). Target: Rust models → generated contracts → direct TS use.
+**Zero manual domain model mapping:** TypeScript MUST consume `@dwhforge/contracts` (ts-rs from Rust) directly for equivalent domain structures. Do not maintain parallel TypeScript IR copies or conversion modules “for convenience.” Prefer Rust `#[ts]` annotations / directional DTOs over handwritten models. Residual mappers require an exception register entry ([zero-manual audit](docs/technical/zero-manual-domain-mapping-audit.md)). Target: Rust models → generated contracts → direct TS use.
 
 **Canonical models only ([ADR-0057](docs/adr/0057-canonical-domain-no-dual-representation.md)):** Prefer the cleanest domain shape. Remove obsolete fields rather than deprecating them; remove redundant representations rather than canonicalizing between them at runtime. **No automatic project document migration:** only the CURRENT `format_version` (`PROJECT_FORMAT_VERSION`, 6) is supported; missing/older/newer documents are refused (unsupported), not upgraded — no `migrate_v*`, no legacy fold types. Keep `format_version` for unsupported-version detection. Pre-production: legacy customer compatibility is not a constraint. Ask: if we designed DWHQuery today, would this model look like this?
 
@@ -43,14 +43,15 @@ Product decisions and behavior contracts are not optional context.
 | Layer | Path |
 |-------|------|
 | Architecture decisions | [`docs/adr/`](docs/adr/) |
-| Product / IR | [`docs/DESIGN.md`](docs/DESIGN.md), [`docs/SPEC.md`](docs/SPEC.md) |
+| Product / IR | [`docs/technical/DESIGN.md`](docs/technical/DESIGN.md), [`docs/technical/SPEC.md`](docs/technical/SPEC.md) |
+| Doc layout policy | [`docs/documentation-policy.md`](docs/documentation-policy.md) — only `adr` / `technical` / `plans` / `methodology` |
 | In-flight changes | [`openspec/changes/<id>/`](openspec/changes/) — proposal, delta `specs/`, design, tasks |
 | Merged SoT | [`openspec/specs/`](openspec/specs/) — **completed** changes must land here |
 | Index | [`openspec/README.md`](openspec/README.md) |
 
 **Done means merged:** when an OpenSpec change is finished, merge `changes/<id>/specs/` into `openspec/specs/`. Do not leave completed work only under `changes/`.
 
-`docs/SPEC.md` ≠ `openspec/specs/` (product IR vs OpenSpec capability contracts).
+`docs/technical/SPEC.md` ≠ `openspec/specs/` (product IR vs OpenSpec capability contracts).
 
 **Rules (full text):** [`.cursor/rules/adr-openspec.mdc`](.cursor/rules/adr-openspec.mdc) (`alwaysApply`).
 
@@ -65,9 +66,9 @@ Product decisions and behavior contracts are not optional context.
 
 ### Active OpenSpec changes
 
-- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Zero manual domain mapping ([audit](docs/plans/zero-manual-domain-mapping-audit.md)); **Phase 1a accepted**; **Phase 1b Matching** authorized ([plan](docs/plans/rust-domain-authority-phase1b-plan.md)). Strong contracts; no repo restructure / no wholesale TS rewrite. See also [domain migration audit](docs/plans/rust-domain-migration-audit.md).
+- [Rust domain authority](openspec/changes/rust-domain-authority/tasks.md) — [ADR-0056](docs/adr/0056-rust-domain-authority.md). Zero manual domain mapping ([audit](docs/technical/zero-manual-domain-mapping-audit.md)); **Phase 1a accepted**; **Phase 1b Matching** authorized. Open residuals: [`matching-authority-residuals`](docs/plans/matching-authority-residuals.md). Strong contracts; no repo restructure / no wholesale TS rewrite. See also [domain migration audit](docs/technical/rust-domain-migration-audit.md).
 
-- [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/plans/application-sdk-responsibility-matrix.md). Domain authority follow-on: ADR-0056.
+- [Application SDK and Hosts](openspec/changes/application-sdk/tasks.md) — [ADR-0055](docs/adr/0055-application-sdk-and-hosts.md). Extract Application / contracts / node-adapter / UI packages and Desktop/CLI hosts; CLI must not depend on UI; architecture CI. See [matrix](docs/technical/application-sdk-responsibility-matrix.md). Domain authority follow-on: ADR-0056.
 
 - [Unified Matching Workspace](openspec/changes/unified-matching-workspace/tasks.md) — [ADR-0051](docs/adr/0051-unified-matching-workspace.md). Delivered Basic/Advanced live and Lens Candidates contracts merged into capability specs; residual acceptance remains open. One existing Matching tab/review/decision ledger; JOIN-bound atomic Mapping + Apply; Suggest Right remains modal. See [report](openspec/changes/unified-matching-workspace/report.md).
 

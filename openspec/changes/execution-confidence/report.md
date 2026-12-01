@@ -35,11 +35,11 @@ explicit Recompute clear the session cache. No new compiler/hash/event system.
 - 16/16 focused execution + flagship Electron scenarios passed after the fixes.
 - Includes normal workspace, offline flagship, sample/full, cancel/error retry,
   late replies, hints, target navigation and an actual Mapping edit/recompute.
-- [Stale rows before](../../../docs/stabilization/execution-pending-before.png)
-  → [pending state after](../../../docs/stabilization/execution-pending-after.png).
-- [Ambiguous error before](../../../docs/stabilization/execution-error-before.png)
-  → [explicit error after](../../../docs/stabilization/execution-error-after.png).
-- [Actual offline No match evidence](../../../docs/stabilization/flagship-join-lens.png).
+- [Stale rows before](../../../docs/technical/assets/execution-pending-before.png)
+  → [pending state after](../../../docs/technical/assets/execution-pending-after.png).
+- [Ambiguous error before](../../../docs/technical/assets/execution-error-before.png)
+  → [explicit error after](../../../docs/technical/assets/execution-error-after.png).
+- [Actual offline No match evidence](../../../docs/technical/assets/flagship-join-lens.png).
 - Contract merged into [execution lifecycle](../../specs/execution-lifecycle/spec.md).
 
 No screen recording, real PostgreSQL run, full-input reconciliation assertion,

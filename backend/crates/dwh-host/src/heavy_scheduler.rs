@@ -1,5 +1,5 @@
 //! The single heavy-work scheduler (ADR-0031 / ADR-0056; plan
-//! `docs/plans/host-concurrency-model-tokio.md` §9.4).
+//! `docs/technical/host-concurrency-model-tokio.md` §9.4).
 //!
 //! One Tokio task owns the lane queues and runs **at most one** job at a time on the
 //! blocking pool (`spawn_blocking`) — the DuckDB session is a single connection.

@@ -18,8 +18,8 @@ narrow Model-view fallback with reduced-motion preference and keyboard dismissal
 Reduced-motion CSS disables the optional outline pulse; no screen-coordinate
 placement exists to drift on resize. No cross-platform/human UX study claimed.
 
-Images: [targeted No match hint](../../../docs/stabilization/recon-no-match-hint.png),
-[narrow fallback](../../../docs/stabilization/recon-hint-narrow.png).
+Images: [targeted No match hint](../../../docs/technical/assets/recon-no-match-hint.png),
+[narrow fallback](../../../docs/technical/assets/recon-hint-narrow.png).
 The existing Lens first-use explanation remains independent. Completion means
 the user reached No match, never that mappings or reconciliation are correct.
 

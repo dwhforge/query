@@ -1,6 +1,6 @@
 # ADR-0053 — OpenCode V2 server adapter over DWHQuery CLI
 
-Status: **Proposed** (2026-11-17). Extends [ADR-0052](0052-external-harness-tool-boundary.md) without superseding it.
+Status: **Proposed** (2026-11-17). Related: CLI harness PoC in [`docs/technical/HARNESS_CLI_POC.md`](../technical/HARNESS_CLI_POC.md).
 
 ## Context
 

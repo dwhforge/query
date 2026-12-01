@@ -1,6 +1,6 @@
 # Design: Rust domain authority migration
 
-Companion audit: [`docs/plans/rust-domain-migration-audit.md`](../../../docs/plans/rust-domain-migration-audit.md).  
+Companion audit: [`docs/technical/rust-domain-migration-audit.md`](../../../docs/technical/rust-domain-migration-audit.md).  
 Decision: [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md). Layout: [ADR-0055](../../../docs/adr/0055-application-sdk-and-hosts.md).
 
 **Architecture review approved** at HEAD `9b58af157ae03ecf024b0ba5725a0096a7f94657`. Phase 0 / 0.1 shipped. **Zero manual domain mapping** audit supersedes “retain toWire converters” as the default; Phase 1a+ **suspended** until that audit is reviewed.
@@ -8,7 +8,7 @@ Decision: [ADR-0056](../../../docs/adr/0056-rust-domain-authority.md). Layout: [
 ## Principles
 
 1. **Responsibility first** — place logic by owner (Rust domain / TS orchestration / UI presentation), not by “small pure helper stays in TS.” Ownership is independent of function size and RPC granularity.
-2. **Zero manual domain mapping** — Rust models → ts-rs → `@dwhforge/contracts` → direct Application/UI/CLI use. No parallel TS IR; no conversion modules for equivalent structures. Maximize ts-rs annotations / directional DTOs. Residual mappers need exception-register analysis ([audit](../../../docs/plans/zero-manual-domain-mapping-audit.md)).
+2. **Zero manual domain mapping** — Rust models → ts-rs → `@dwhforge/contracts` → direct Application/UI/CLI use. No parallel TS IR; no conversion modules for equivalent structures. Maximize ts-rs annotations / directional DTOs. Residual mappers need exception-register analysis ([audit](../../../docs/technical/zero-manual-domain-mapping-audit.md)).
 3. **Reuse before rewrite** — call existing `dwh-pipeline` / `dwh-engine` symbols; reconcile golden fixtures when TS and Rust disagree; only add domain ops where Rust has no equivalent.
 4. **Coarse RPC** — one typed command per cohesive mutation; private helpers stay inside crates, not as Host methods. Do not add RPCs merely to replace local structural transforms.
 5. **Draft ≠ durable** — incomplete editor state via Partial/form-local or generated draft DTOs — not a second full domain hierarchy. Rust owns executable and durable validity.
@@ -84,7 +84,7 @@ Freeze layout; no new crate/service; no arbitrary MCP RPC escape hatch.
 | Slice | Reuse | New? | TS cut-over | Acceptance | Risks |
 |-------|-------|------|-------------|------------|-------|
 | **1a KeyMap identity / validate / SCD / dirty-delta** | `model.rs` `*_eff`/`validate`/`parse_scd_bound`; `key_map_delta`; existing `write_key_map` | Optional validate/expose for parity | Application `keyMap.ts` / `scdBound.ts` non-authoritative or Host; UI edit-store / `keyMapQuery` not sole gate | Golden fixtures; mutation boundary rejects invalid | Editor draft feedback; blank/arity/SCD diffs |
-| **1b Matching domain authority** | `accept_draft_decision`, `plan_bulk_confirm`, acquire/verify, caps; Phase 1a KeyMap write | **Yes:** process-local run cache; auto vs manual eligibility; commit-plan→dirty delta; Host LLM register | Eliminate dead `commitSave` path; Basic/Advanced Save cut over; generated observational DTOs | See [phase1b-plan](../../../docs/plans/rust-domain-authority-phase1b-plan.md); bench 10/100/1000; plan ≠ save; Saved after persist | Cache bounds/late-install; freshness ≠ membership; Dataset scorer deferred |
+| **1b Matching domain authority** | `accept_draft_decision`, `plan_bulk_confirm`, acquire/verify, caps; Phase 1a KeyMap write | **Yes:** process-local run cache; auto vs manual eligibility; commit-plan→dirty delta; Host LLM register | Eliminate dead `commitSave` path; Basic/Advanced Save cut over; generated observational DTOs | See [phase1b-plan](../../../openspec/changes/rust-domain-authority/); bench 10/100/1000; plan ≠ save; Saved after persist | Cache bounds/late-install; freshness ≠ membership; Dataset scorer deferred |
 | **1c Graph authoring deps + caps** | Caps: `matching/caps.rs` + `matching_caps`. Graph: do **not** raw-swap `direct_deps_ex` | **Yes:** authoring-deps op | `graphDeps.ts` + mappingCreate dup; caps → fetch/generated | Cycles, missing IDs, external refs, placeholders, query-backed maps | Compiler vs authoring |
 | **1d Tuple mapping** | KeyMap validate + existing batch tuple paths | Domain plan ops if missing | `keyMap/tupleMapping.ts` | ADR-0050/0051 arity/overwrite/all-or-nothing | Partial batch apply |
 

@@ -51,7 +51,7 @@ openspec/
 
 - **While building:** edit `changes/<id>/specs/<capability>/spec.md`.
 - **When the change is finished:** merge those deltas into `specs/<capability>/spec.md` (create the tree if missing). **Completed changes must merge here** — not left only under `changes/`.
-- Do not confuse with [`docs/SPEC.md`](../docs/SPEC.md) (product IR overview).
+- Do not confuse with [`docs/technical/SPEC.md`](../docs/technical/SPEC.md) (product IR overview).
 
 Active changes:
 
@@ -59,7 +59,7 @@ Active changes:
   [ADR-0056](../docs/adr/0056-rust-domain-authority.md) (**Accepted**).
   Authoritative domain semantics in Rust; Application orchestrates; UI presents.
   **Zero manual domain mapping** (ts-rs → direct TS consumption). Phase 1
-  suspended pending [model-boundary audit](../docs/plans/zero-manual-domain-mapping-audit.md).
+  suspended pending [model-boundary audit](../docs/technical/zero-manual-domain-mapping-audit.md).
   No repo restructure / no wholesale TS rewrite.
 
 - [Application SDK and Hosts](changes/application-sdk/proposal.md) —

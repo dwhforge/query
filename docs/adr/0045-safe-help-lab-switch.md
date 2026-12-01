@@ -25,9 +25,9 @@ project identity, new projects, and forks. Connections are app-global, not demo
 content. [ADR-0039](0039-help-lab-catalog.md) makes labs ordinary workspaces using
 the existing demo loader.
 
-Source inspection finds that the [demo loader](../../src/App.tsx:2696) replaces
+Source inspection finds that the [demo loader](../../packages/ui/src/App.tsx:2696) replaces
 workspace content while spreading the previous project, and
-[Save](../../src/App.tsx:3486) uses the current saved path without a picker when
+[Save](../../packages/ui/src/App.tsx:3486) uses the current saved path without a picker when
 one exists. The loader's initial confirmation addresses Matching decisions only.
 Pre-fix Electron reproduction subsequently confirmed replacement without a
 warning and retention of the old save path. No real user file was overwritten;

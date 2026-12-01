@@ -6,7 +6,7 @@ ADR-0018 (*Return and edit*) requires a trustworthy loop: transform → export �
 
 ## What changes
 
-Complete the **foundation slice** of ADR-0018 — stop **before** Join investigation MVP ([DESIGN.md](../../../docs/DESIGN.md) §9).
+Complete the **foundation slice** of ADR-0018 — stop **before** Join investigation MVP ([DESIGN.md](../../../docs/technical/DESIGN.md) §9).
 
 | In scope | Out of scope (later) |
 |----------|----------------------|
@@ -35,5 +35,5 @@ Join grid diagnostics, expectation persistence, two-way text, dbt v2 producer, e
 ## References
 
 - [ADR-0018](../../../docs/adr/0018-return-and-edit.md)  
-- [DESIGN.md](../../../docs/DESIGN.md) §10 A–C  
+- [DESIGN.md](../../../docs/technical/DESIGN.md) §10 A–C  
 - Existing emit/schema code in `crates/dwh-pipeline`  

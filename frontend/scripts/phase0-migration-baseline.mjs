@@ -202,7 +202,8 @@ if (run.status !== 0) {
   process.exit(run.status ?? 1);
 }
 
-const outDir = join(repoRoot, "docs/plans");
+// Historical baselines belong under technical/ (not active plans). Prefer /tmp for ad-hoc runs.
+const outDir = join(repoRoot, "docs/technical/baselines");
 mkdirSync(outDir, { recursive: true });
 const jsonPath = join(outDir, "rust-domain-authority-phase0.1-baseline.json");
 writeFileSync(jsonPath, run.stdout);

@@ -109,7 +109,7 @@ test("GroupBy formatting survives commit, recompute and mounted Mapping/Matching
   await expect(aggs).toHaveValue(" count(*) as n ,  min(product_name) as first_name ");
   expect((await project(page)).workspace.queries[0].steps[1].payload.aggregates)
     .toEqual(["count(*) as n", "min(product_name) as first_name"]);
-  await page.screenshot({ path: "docs/stabilization/pr05-inspector-group.png" });
+  await page.screenshot({ path: "docs/technical/assets/pr05-inspector-group.png" });
 });
 
 test("Fields retains exact text after Apply and late upstream schema choices", async () => {
@@ -162,7 +162,7 @@ test("held Join columns cannot hydrate newer query/step drafts", async () => {
   await expect(editor(page).locator("select").filter({ has: page.locator('option[value="full"]') })).toHaveValue("full");
   await editor(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await project(page)).workspace.queries[1].steps[1].payload.join_type).toBe("full");
-  await page.screenshot({ path: "docs/stabilization/pr05-inspector-join.png" });
+  await page.screenshot({ path: "docs/technical/assets/pr05-inspector-join.png" });
 });
 
 test("Inspector commit uses real dirty guard and Save; selection keeps export focus until Set focus", async () => {

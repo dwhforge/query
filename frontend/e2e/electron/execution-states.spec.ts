@@ -15,7 +15,7 @@ test.describe("execution confidence", () => {
       await page.evaluate(() => (window as any).__dwhE2eWaitPreviewStarted());
       await expect(page.getByRole("heading", { name: "catalog_wide", exact: true })).toBeVisible();
       await page.screenshot({ path: info.outputPath("pending-query.png") });
-      if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/stabilization/execution-pending-after.png" });
+      if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/technical/assets/execution-pending-after.png" });
       await expect(page.getByRole("row")).toHaveCount(0, { timeout: 3000 });
       await expect(page.getByText("Computing preview…", { exact: true })).toBeVisible();
     } finally {
@@ -57,7 +57,7 @@ test.describe("execution confidence", () => {
     await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/missing-pr04-data/).first()).toBeVisible();
     await page.screenshot({ path: info.outputPath("failed-preview.png") });
-    if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/stabilization/execution-error-after.png" });
+    if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/technical/assets/execution-error-after.png" });
     await expect(page.getByText("Preview failed. See the error above, then recompute.", { exact: true })).toBeVisible({ timeout: 3000 });
     errorGuard.clearAllow();
     await page.evaluate((original: any) => (window as any).__dwhE2ePatchProject(() => original), original);

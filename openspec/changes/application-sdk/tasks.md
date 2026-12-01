@@ -4,7 +4,7 @@ Baseline: `abfe796d254bcdde4992542fe1cb95699f15d221`
 
 ## 1. Audit + ADR
 
-- [x] Responsibility matrix (`docs/plans/application-sdk-responsibility-matrix.md`)
+- [x] Responsibility matrix (`docs/technical/application-sdk-responsibility-matrix.md`)
 - [x] ADR-0055 Accepted (+ implementation status section)
 - [x] OpenSpec change scaffold
 - [x] Note ADR-0054 TS layout superseded

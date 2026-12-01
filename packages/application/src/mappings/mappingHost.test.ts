@@ -11,7 +11,12 @@ import type {
 } from "@dwhforge/contracts";
 import type { HostClient } from "../ports/hostClient";
 import type { Project, Workspace } from "../models/pipeline";
-import { acceptMappingResult, createMappingService, STALE_MAPPING_RESULT } from "./mappingHost";
+import {
+  acceptMappingResult,
+  commitMappingProjectEdit,
+  createMappingService,
+  STALE_MAPPING_RESULT,
+} from "./mappingHost";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
@@ -120,6 +125,77 @@ async function main() {
     assert(moved.stale && moved.project === newer, "stale result discarded");
     assert(STALE_MAPPING_RESULT.length > 0, "stale message exists");
   }
+
+  // Pure / idempotent compute may retry after a stale CAS.
+  {
+    let bases = [project, { ...project, id: "b2" } as Project];
+    let idx = 0;
+    let computes = 0;
+    const accepted = await commitMappingProjectEdit(
+      () => bases[Math.min(idx, bases.length - 1)]!,
+      async (base) => {
+        computes += 1;
+        return { ...base, id: `next-${computes}` } as Project;
+      },
+      async (base, _next) => {
+        // First accept fails (concurrent replace); second succeeds.
+        if (idx === 0) {
+          idx = 1;
+          return false;
+        }
+        return true;
+      },
+      "retry",
+    );
+    assert(computes === 2, `pure op retried after stale: computes=${computes}`);
+    assert(accepted.id === "next-2", "published second compute");
+  }
+
+  // Non-idempotent compute (ID mint / applyMap) must run once.
+  {
+    let computes = 0;
+    let thrown = false;
+    try {
+      await commitMappingProjectEdit(
+        () => project,
+        async (base) => {
+          computes += 1;
+          return { ...base, id: "minted-once" } as Project;
+        },
+        async () => false, // always stale
+        "once",
+      );
+    } catch (e) {
+      thrown = e instanceof Error && e.message === STALE_MAPPING_RESULT;
+    }
+    assert(computes === 1, `once policy must not retry: computes=${computes}`);
+    assert(thrown, "stale once → STALE_MAPPING_RESULT");
+  }
+
+  // Concurrent apply: second once-commit loses CAS without re-invoking Host.
+  {
+    const atStart = project;
+    let hostCalls = 0;
+    const replaced = { ...project, id: "replaced-during-flight" } as Project;
+    let current = atStart;
+    try {
+      await commitMappingProjectEdit(
+        () => current,
+        async (base) => {
+          hostCalls += 1;
+          current = replaced; // project replaced mid-flight
+          return { ...base, id: "apply-result" } as Project;
+        },
+        async (base, next) => acceptMappingResult(current, base, next).stale === false,
+        "once",
+      );
+      assert(false, "must refuse stale apply");
+    } catch (e) {
+      assert(e instanceof Error && e.message === STALE_MAPPING_RESULT, "stale apply");
+    }
+    assert(hostCalls === 1, "apply Host op once");
+  }
+
   console.log("mappingHost.test.ts: ok");
 }
 

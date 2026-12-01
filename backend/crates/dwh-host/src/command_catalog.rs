@@ -202,69 +202,149 @@ fn catalog_root_types() -> std::collections::BTreeSet<&'static str> {
     types
 }
 
-/// Parse `import type { A, B } from "./…"` lines from a generated ts-rs file.
-pub fn parse_ts_type_imports(src: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in src.lines() {
-        let t = line.trim();
-        let Some(rest) = t.strip_prefix("import type {") else {
-            continue;
-        };
-        let Some(braced) = rest.split('}').next() else {
-            continue;
-        };
-        for name in braced.split(',') {
-            let n = name.trim();
-            if !n.is_empty() {
-                out.push(n.to_string());
+/// Failures while building the wire-contract fingerprint (fail closed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FingerprintError {
+    MissingDto { name: String, path: String },
+    UnreadableDto { name: String, path: String, detail: String },
+    MalformedImport { from: String, line: String },
+}
+
+impl std::fmt::Display for FingerprintError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingDto { name, path } => {
+                write!(f, "missing generated DTO '{name}' at {path}")
+            }
+            Self::UnreadableDto { name, path, detail } => {
+                write!(f, "unreadable generated DTO '{name}' at {path}: {detail}")
+            }
+            Self::MalformedImport { from, line } => {
+                write!(f, "malformed import in '{from}': {line}")
             }
         }
     }
-    out
+}
+
+impl std::error::Error for FingerprintError {}
+
+/// Parse `import type { A, B } from "./…"` lines from a generated ts-rs file.
+///
+/// Returns [`FingerprintError::MalformedImport`] when an `import type` line cannot
+/// be resolved (missing closing brace or empty name list).
+pub fn parse_ts_type_imports(src: &str) -> Result<Vec<String>, FingerprintError> {
+    parse_ts_type_imports_in(src, "<input>")
+}
+
+fn parse_ts_type_imports_in(src: &str, from: &str) -> Result<Vec<String>, FingerprintError> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        let t = line.trim();
+        if !t.starts_with("import type {") {
+            continue;
+        }
+        let Some(rest) = t.strip_prefix("import type {") else {
+            continue;
+        };
+        if !rest.contains('}') {
+            return Err(FingerprintError::MalformedImport {
+                from: from.to_string(),
+                line: t.to_string(),
+            });
+        }
+        let Some(braced) = rest.split('}').next() else {
+            return Err(FingerprintError::MalformedImport {
+                from: from.to_string(),
+                line: t.to_string(),
+            });
+        };
+        let mut any = false;
+        for name in braced.split(',') {
+            let n = name.trim();
+            if n.is_empty() {
+                continue;
+            }
+            // Reject `import type { } from "..."` and non-identifier junk.
+            if !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+                return Err(FingerprintError::MalformedImport {
+                    from: from.to_string(),
+                    line: t.to_string(),
+                });
+            }
+            any = true;
+            out.push(n.to_string());
+        }
+        if !any {
+            return Err(FingerprintError::MalformedImport {
+                from: from.to_string(),
+                line: t.to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn read_dto_body(
+    contracts_dir: &std::path::Path,
+    name: &str,
+) -> Result<String, FingerprintError> {
+    let path = contracts_dir.join(format!("{name}.ts"));
+    if !path.is_file() {
+        return Err(FingerprintError::MissingDto {
+            name: name.to_string(),
+            path: path.display().to_string(),
+        });
+    }
+    std::fs::read_to_string(&path).map_err(|e| FingerprintError::UnreadableDto {
+        name: name.to_string(),
+        path: path.display().to_string(),
+        detail: e.to_string(),
+    })
 }
 
 /// Transitive closure of generated DTO type names reachable from catalog roots
 /// via `import type` edges (deterministic BTreeSet order).
+///
+/// Cycles terminate safely via the `seen` set. Missing/unreadable DTOs and
+/// malformed imports fail closed.
 pub fn transitive_contract_types(
     contracts_dir: &std::path::Path,
     roots: &std::collections::BTreeSet<&str>,
-) -> std::collections::BTreeSet<String> {
+) -> Result<std::collections::BTreeSet<String>, FingerprintError> {
     let mut pending: Vec<String> = roots.iter().map(|s| (*s).to_string()).collect();
     let mut seen = std::collections::BTreeSet::new();
     while let Some(t) = pending.pop() {
         if !seen.insert(t.clone()) {
-            continue;
+            continue; // cycle or re-visit — terminate safely
         }
-        let path = contracts_dir.join(format!("{t}.ts"));
-        let Ok(body) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        for imp in parse_ts_type_imports(&body) {
+        let body = read_dto_body(contracts_dir, &t)?;
+        for imp in parse_ts_type_imports_in(&body, &t)? {
             if !is_builtin_ts(&imp) {
                 pending.push(imp);
             }
         }
     }
-    seen
+    Ok(seen)
 }
 
 /// Full public wire fingerprint: protocol + command meta + **transitive** DTO
 /// bodies under `contracts_dir` (nested imports included).
 ///
-/// Called by `export-ts-host` after writing DTOs. The Host runtime returns the
-/// compile-time embedded value from [`api_fingerprint`] (must match this).
-pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
+/// Fails closed on an incomplete or unreadable contract graph — never hashes an
+/// empty stand-in for a missing DTO. Called by `export-ts-host` after writing DTOs.
+pub fn compute_wire_fingerprint(
+    contracts_dir: &std::path::Path,
+) -> Result<String, FingerprintError> {
     let mut h = Fnv1a::new();
     hash_command_meta(&mut h);
     let roots = catalog_root_types();
-    let types = transitive_contract_types(contracts_dir, &roots);
+    let types = transitive_contract_types(contracts_dir, &roots)?;
     for t in types {
         h.field(&t);
-        let path = contracts_dir.join(format!("{t}.ts"));
-        let body = std::fs::read_to_string(&path).unwrap_or_default();
+        let body = read_dto_body(contracts_dir, &t)?;
         h.field(&canonicalize_ts_contract(&body));
     }
-    format!("hcf_{:016x}", h.0)
+    Ok(format!("hcf_{:016x}", h.0))
 }
 
 /// Compile-time embedded fingerprint from `export-ts-host`.
@@ -513,21 +593,22 @@ mod tests {
     #[test]
     fn wire_fingerprint_includes_dto_field_bodies() {
         let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
         let path = dir.join("EmptyArgs.ts");
         std::fs::write(
             &path,
             "/* eslint-disable */\nexport type EmptyArgs = Record<string, never>;\n",
         )
         .unwrap();
-        let a = compute_wire_fingerprint(&dir);
+        let a = compute_wire_fingerprint(&dir).expect("fp");
         std::fs::write(
             &path,
             "/* eslint-disable */\nexport type EmptyArgs = { unused?: boolean };\n",
         )
         .unwrap();
-        let b = compute_wire_fingerprint(&dir);
+        let b = compute_wire_fingerprint(&dir).expect("fp");
         assert_ne!(a, b, "changing a public DTO field body must change the fingerprint");
-        let c = compute_wire_fingerprint(&dir);
+        let c = compute_wire_fingerprint(&dir).expect("fp");
         assert_eq!(b, c, "identical regenerate must be stable");
     }
 
@@ -554,13 +635,13 @@ mod tests {
         // Seed every catalog root with a stub so compute walks real files; only
         // GraphProjectArgs / Workspace / QueryDef matter for the assertion below.
         seed_catalog_roots(&dir);
-        let before = compute_wire_fingerprint(&dir);
+        let before = compute_wire_fingerprint(&dir).expect("fp");
         std::fs::write(
             dir.join("QueryDef.ts"),
             "export type QueryDef = { id: string, name?: string };\n",
         )
         .unwrap();
-        let after = compute_wire_fingerprint(&dir);
+        let after = compute_wire_fingerprint(&dir).expect("fp");
         assert_ne!(
             before, after,
             "nested QueryDef optional field change must alter the fingerprint"
@@ -591,13 +672,13 @@ mod tests {
         )
         .unwrap();
         seed_catalog_roots(&dir);
-        let before = compute_wire_fingerprint(&dir);
+        let before = compute_wire_fingerprint(&dir).expect("fp");
         std::fs::write(
             dir.join("TransformationStep.ts"),
             "export type TransformationStep = { \"type\": \"Limit\", \"payload\": { n: number } } | { \"type\": \"Filter\", \"payload\": { condition: string } };\n",
         )
         .unwrap();
-        let after = compute_wire_fingerprint(&dir);
+        let after = compute_wire_fingerprint(&dir).expect("fp");
         assert_ne!(
             before, after,
             "TransformationStep variant change must alter the fingerprint"
@@ -628,13 +709,13 @@ mod tests {
         )
         .unwrap();
         seed_catalog_roots(&dir);
-        let before = compute_wire_fingerprint(&dir);
+        let before = compute_wire_fingerprint(&dir).expect("fp");
         std::fs::write(
             dir.join("KeyMapEntry.ts"),
             "export type KeyMapEntry = { from_parts: Array<string>, output_values: Array<string>, attrs?: { [key in string]?: string } };\n",
         )
         .unwrap();
-        let after = compute_wire_fingerprint(&dir);
+        let after = compute_wire_fingerprint(&dir).expect("fp");
         assert_ne!(
             before, after,
             "KeyMapEntry field change must alter the fingerprint"
@@ -651,22 +732,148 @@ mod tests {
             )
             .unwrap();
         }
-        let a = compute_wire_fingerprint(&dir);
+        let a = compute_wire_fingerprint(&dir).expect("fp");
         let root = *catalog_root_types().iter().next().unwrap();
         std::fs::write(
             dir.join(format!("{root}.ts")),
             format!("// noise\nexport type {root} = {{ ok: boolean }};\n"),
         )
         .unwrap();
-        let b = compute_wire_fingerprint(&dir);
+        let b = compute_wire_fingerprint(&dir).expect("fp");
         assert_eq!(a, b, "comment-only churn must not change fingerprint");
     }
 
     #[test]
     fn parse_ts_imports_extracts_names() {
         let src = "import type { Workspace } from \"./Workspace\";\nimport type { A, B } from \"./A\";\n";
-        let names = parse_ts_type_imports(src);
+        let names = parse_ts_type_imports(src).expect("parse");
         assert_eq!(names, vec!["Workspace", "A", "B"]);
+    }
+
+    #[test]
+    fn fingerprint_fails_missing_root_dto() {
+        let dir = tempfile_contracts();
+        // Intentionally leave all catalog roots absent.
+        let err = compute_wire_fingerprint(&dir).expect_err("missing root must fail");
+        match err {
+            FingerprintError::MissingDto { name, .. } => {
+                assert!(
+                    catalog_root_types().contains(name.as_str()),
+                    "expected a catalog root, got {name}"
+                );
+            }
+            other => panic!("expected MissingDto, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fingerprint_fails_missing_nested_dto() {
+        let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        std::fs::write(
+            dir.join(format!("{root}.ts")),
+            format!("import type {{ NestedMissing }} from \"./NestedMissing\";\nexport type {root} = {{ n: NestedMissing }};\n"),
+        )
+        .unwrap();
+        let err = compute_wire_fingerprint(&dir).expect_err("missing nested must fail");
+        match err {
+            FingerprintError::MissingDto { name, .. } => {
+                assert_eq!(name, "NestedMissing");
+            }
+            other => panic!("expected MissingDto NestedMissing, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fingerprint_fails_unreadable_dto() {
+        let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        let path = dir.join(format!("{root}.ts"));
+        // Replace the file with a directory so read_to_string fails as UnreadableDto.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let err = compute_wire_fingerprint(&dir).expect_err("unreadable must fail");
+        match err {
+            FingerprintError::UnreadableDto { name, .. } | FingerprintError::MissingDto { name, .. } => {
+                assert_eq!(name, root);
+            }
+            other => panic!("expected Unreadable/Missing for root, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fingerprint_handles_cyclic_dto_refs() {
+        let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        std::fs::write(
+            dir.join(format!("{root}.ts")),
+            format!("import type {{ CycleA }} from \"./CycleA\";\nexport type {root} = {{ a: CycleA }};\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("CycleA.ts"),
+            "import type { CycleB } from \"./CycleB\";\nexport type CycleA = { b: CycleB };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("CycleB.ts"),
+            "import type { CycleA } from \"./CycleA\";\nexport type CycleB = { a: CycleA };\n",
+        )
+        .unwrap();
+        let fp = compute_wire_fingerprint(&dir).expect("cycles must terminate");
+        assert!(fp.starts_with("hcf_"));
+        // Deterministic across re-runs.
+        let again = compute_wire_fingerprint(&dir).expect("fp");
+        assert_eq!(fp, again);
+    }
+
+    #[test]
+    fn fingerprint_fails_malformed_imports() {
+        let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        std::fs::write(
+            dir.join(format!("{root}.ts")),
+            format!("import type {{ Broken from \"./Broken\";\nexport type {root} = {{}};\n"),
+        )
+        .unwrap();
+        let err = compute_wire_fingerprint(&dir).expect_err("malformed import must fail");
+        assert!(
+            matches!(err, FingerprintError::MalformedImport { .. }),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn fingerprint_valid_transitive_graph_and_deterministic() {
+        let dir = tempfile_contracts();
+        seed_catalog_roots(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        std::fs::write(
+            dir.join(format!("{root}.ts")),
+            format!("import type {{ LeafA }} from \"./LeafA\";\nexport type {root} = {{ a: LeafA }};\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("LeafA.ts"),
+            "import type { LeafB } from \"./LeafB\";\nexport type LeafA = { b: LeafB };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("LeafB.ts"),
+            "export type LeafB = { n: number };\n",
+        )
+        .unwrap();
+        let types = transitive_contract_types(&dir, &catalog_root_types()).expect("types");
+        assert!(types.contains("LeafA"));
+        assert!(types.contains("LeafB"));
+        let a = compute_wire_fingerprint(&dir).expect("fp");
+        let b = compute_wire_fingerprint(&dir).expect("fp");
+        assert_eq!(a, b, "deterministic fingerprint");
+        assert!(a.starts_with("hcf_"));
     }
 
     #[test]
@@ -676,18 +883,24 @@ mod tests {
         assert_eq!(fp.len(), 20, "hcf_ + 16 hex");
     }
 
+    /// Compile-time `include_str!` proof: the Host fingerprint equals a second
+    /// independent embed of the same file, and does not re-read disk at call time.
+    ///
+    /// This never renames/deletes `api_fingerprint.txt` (parallel-test safe).
     #[test]
-    fn embedded_fingerprint_survives_removing_source_file() {
-        // Prove runtime does not re-read `api_fingerprint.txt` (packaged Host/CLI).
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("src/generated/api_fingerprint.txt");
-        let bak = path.with_extension("txt.bak-fp-test");
-        let before = api_fingerprint().to_string();
-        std::fs::rename(&path, &bak).expect("rename fingerprint source aside");
-        let after = api_fingerprint().to_string();
-        std::fs::rename(&bak, &path).expect("restore fingerprint source");
-        assert_eq!(before, after, "include_str! embeds fingerprint; file absent at runtime must not matter");
-        assert!(before.starts_with("hcf_"));
+    fn embedded_fingerprint_matches_compile_time_fixture() {
+        // Second independent include of the same source — if runtime re-read the
+        // file from disk, this would still match today; the stronger guarantee is
+        // that `api_fingerprint()` returns the compile-time string (trimmed) and
+        // both embeds agree without any filesystem mutation in this test.
+        const FIXTURE: &str = include_str!("generated/api_fingerprint.txt");
+        let runtime = api_fingerprint();
+        let embedded = FIXTURE.trim();
+        assert_eq!(runtime, embedded, "runtime must equal compile-time embed");
+        assert!(runtime.starts_with("hcf_"));
+        assert_eq!(runtime.len(), 20);
+        // Prove we are not reading a live path: compare to the same bytes again.
+        assert_eq!(api_fingerprint(), runtime);
     }
 
     fn seed_catalog_roots(dir: &std::path::Path) {

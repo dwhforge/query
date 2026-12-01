@@ -262,4 +262,22 @@ mod tests {
         let rpc = RpcError::from(e);
         assert!(matches!(rpc.detail(), HostError::Conflict { .. }));
     }
+
+    #[test]
+    fn residual_string_is_internal_never_classified_by_wording() {
+        let rpc = RpcError::from("refused: looks like Conflict".to_string());
+        assert!(
+            matches!(rpc.detail(), HostError::Internal { .. }),
+            "String must not become Conflict via wording"
+        );
+        let rpc2 = RpcError::from("cancelled by user");
+        assert!(matches!(rpc2.detail(), HostError::Internal { .. }));
+    }
+
+    #[test]
+    fn join_changed_tuple_conflict_preserves_kind() {
+        let e = DomainError::conflict("Join changed. Reopen Suggest Right before adding a Mapping.");
+        let rpc = RpcError::from(e);
+        assert!(matches!(rpc.detail(), HostError::Conflict { message } if message.contains("Join changed")));
+    }
 }

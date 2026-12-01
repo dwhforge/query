@@ -182,3 +182,122 @@ fn sigterm_removes_socket_file() {
     assert!(exit.success(), "graceful exit: {exit:?}");
     assert!(!Path::new(&path).exists(), "SockGuard removes the socket");
 }
+
+fn empty_project(name: &str) -> Value {
+    json!({
+        "format_version": 6,
+        "id": name,
+        "name": name,
+        "project_uid": format!("{name}-uid"),
+        "workspace": { "queries": [], "focus_query_id": "", "key_maps": [] }
+    })
+}
+
+#[test]
+fn concurrent_saves_same_project_serialize_without_corruption() {
+    let host = Host::start("save-race", true);
+    let dir = host._home.0.join("projects");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("shared.json");
+    let path_s = path.to_string_lossy().to_string();
+    std::fs::write(&path, serde_json::to_string_pretty(&empty_project("v0")).unwrap()).unwrap();
+
+    let mut a = tcp(&host);
+    let mut b = tcp(&host);
+    // Two connections save different ids to the same path concurrently.
+    send(
+        &mut a,
+        Some(1),
+        "save_project",
+        json!({ "path": path_s, "project": empty_project("from-a") }),
+    );
+    send(
+        &mut b,
+        Some(2),
+        "save_project",
+        json!({ "path": path_s, "project": empty_project("from-b") }),
+    );
+    let mut ok = 0;
+    for s in [&mut a, &mut b] {
+        let r = recv(s);
+        assert_eq!(r["ok"], true, "{r}");
+        ok += 1;
+    }
+    assert_eq!(ok, 2);
+    let body: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let id = body["id"].as_str().unwrap();
+    assert!(id == "from-a" || id == "from-b", "final id={id}");
+    // File must be valid JSON (no interleaved corruption).
+    assert_eq!(body["format_version"], 6);
+}
+
+#[test]
+fn independent_project_saves_proceed_on_two_connections() {
+    let host = Host::start("save-indep", true);
+    let dir = host._home.0.join("projects");
+    std::fs::create_dir_all(&dir).unwrap();
+    let pa = dir.join("a.json");
+    let pb = dir.join("b.json");
+    let mut a = tcp(&host);
+    let mut b = tcp(&host);
+    send(
+        &mut a,
+        Some(1),
+        "save_project",
+        json!({ "path": pa.to_string_lossy(), "project": empty_project("a") }),
+    );
+    send(
+        &mut b,
+        Some(2),
+        "save_project",
+        json!({ "path": pb.to_string_lossy(), "project": empty_project("b") }),
+    );
+    assert_eq!(recv(&mut a)["ok"], true);
+    assert_eq!(recv(&mut b)["ok"], true);
+    assert_eq!(
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&pa).unwrap()).unwrap()["id"],
+        "a"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&pb).unwrap()).unwrap()["id"],
+        "b"
+    );
+}
+
+#[test]
+fn concurrent_settings_writes_serialize() {
+    let host = Host::start("settings-race", true);
+    let mut a = tcp(&host);
+    let mut b = tcp(&host);
+    // Fetch defaults, then race two panel-width writes.
+    send(&mut a, Some(1), "get_app_settings", json!({}));
+    let s = recv(&mut a);
+    assert_eq!(s["ok"], true);
+    let mut settings = s["result"].clone();
+    settings["explorer_width_px"] = json!(111);
+    let mut settings2 = s["result"].clone();
+    settings2["explorer_width_px"] = json!(222);
+    send(&mut a, Some(2), "set_app_settings", json!({ "settings": settings }));
+    send(&mut b, Some(3), "set_app_settings", json!({ "settings": settings2 }));
+    assert_eq!(recv(&mut a)["ok"], true);
+    assert_eq!(recv(&mut b)["ok"], true);
+    send(&mut a, Some(4), "get_app_settings", json!({}));
+    let final_s = recv(&mut a);
+    let w = final_s["result"]["explorer_width_px"].as_u64().unwrap();
+    assert!(w == 111 || w == 222, "width={w}");
+}
+
+#[test]
+fn empty_postgres_connection_is_typed_validation() {
+    let host = Host::start("pg-empty", true);
+    let mut s = tcp(&host);
+    send(
+        &mut s,
+        Some(1),
+        "test_postgres_connection",
+        json!({ "connectionString": "  " }),
+    );
+    let r = recv(&mut s);
+    assert_eq!(r["ok"], false, "{r}");
+    assert_eq!(r["error_detail"]["kind"], "validation", "{r}");
+}

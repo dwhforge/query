@@ -914,6 +914,34 @@ mod tests {
     }
 
     #[test]
+    fn find_apply_traces_rename_chains_before_join() {
+        // Apply(sku0) → Rename(sku0→sku1) → Rename(sku1→sku) → Join(left_on=sku)
+        let apply = TransformationStep::ApplyKeyMap {
+            columns: vec!["sku0".into()],
+            output_bindings: vec![],
+            as_of_column: None,
+            map_id: "m_chain".into(),
+            entries: vec![],
+        };
+        let r1 = TransformationStep::RenameColumn {
+            from: "sku0".into(),
+            to: "sku1".into(),
+        };
+        let r2 = TransformationStep::RenameColumn {
+            from: "sku1".into(),
+            to: "sku".into(),
+        };
+        let mut m = map();
+        m.id = "m_chain".into();
+        let p = project(vec![apply, r1, r2, join()], vec![m]);
+        let probe = ctx("fact", 3).probe();
+        assert_eq!(
+            find_apply_key_map_id_for_join(&p.workspace, &probe).as_deref(),
+            Some("m_chain")
+        );
+    }
+
+    #[test]
     fn upsert_syncs_snapshots_and_source_maps_drop_row_bodies() {
         let apply = TransformationStep::ApplyKeyMap {
             columns: vec!["sku".into()], output_bindings: vec![], as_of_column: None, map_id: "m1".into(), entries: vec![],

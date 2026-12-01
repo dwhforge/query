@@ -270,3 +270,32 @@ export function acceptMappingResult(current: Project, base: Project, next: Proje
 
 /** User-facing refusal for a discarded (stale) Host result. */
 export const STALE_MAPPING_RESULT = "Project changed while the Mapping operation was in flight. Review the current state and retry.";
+
+/**
+ * Policy for publishing a Host-computed Project edit via CAS.
+ *
+ * - `retry` — pure / idempotent compute (re-run against a fresher base is safe).
+ * - `once` — compute may mint IDs or perform non-idempotent Host work; never auto-retry.
+ */
+export type MappingCommitPolicy = "retry" | "once";
+
+export type MappingCommitAccept = (base: Project, next: Project) => Promise<boolean>;
+
+/**
+ * Sequence a Mapping Project mutation: compute against the latest base, then CAS-publish.
+ * Retries only when `policy === "retry"` (max 3). Non-idempotent ops must use `"once"`.
+ */
+export async function commitMappingProjectEdit(
+  getBase: () => Project,
+  compute: (base: Project) => Promise<Project>,
+  accept: MappingCommitAccept,
+  policy: MappingCommitPolicy = "retry",
+): Promise<Project> {
+  const attempts = policy === "retry" ? 3 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const base = getBase();
+    const next = await compute(base);
+    if (await accept(base, next)) return next;
+  }
+  throw new Error(STALE_MAPPING_RESULT);
+}

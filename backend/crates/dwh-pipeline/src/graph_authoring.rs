@@ -303,6 +303,36 @@ mod tests {
         assert_eq!(g.reverse_closures["a"], vec!["a", "b"]);
         assert_eq!(g.queries[0].upstream, vec!["b", "missing"]);
     }
+
+    #[test]
+    fn reverse_closure_covers_fan_in_and_downstream_traversal() {
+        // leaf → mid → {fan_a, fan_b} → sink
+        let ws = Workspace {
+            queries: vec![
+                query("leaf", vec![]),
+                query("mid", vec!["leaf"]),
+                query("fan_a", vec!["mid"]),
+                query("fan_b", vec!["mid"]),
+                query("sink", vec!["fan_a", "fan_b"]),
+            ],
+            focus_query_id: "sink".into(),
+            key_maps: vec![],
+        };
+        let g = project_graph(
+            &ws,
+            true,
+            &["leaf".into(), "fan_a".into()],
+        );
+        let from_leaf = &g.reverse_closures["leaf"];
+        assert!(from_leaf.contains(&"leaf".into()));
+        assert!(from_leaf.contains(&"mid".into()));
+        assert!(from_leaf.contains(&"fan_a".into()));
+        assert!(from_leaf.contains(&"fan_b".into()));
+        assert!(from_leaf.contains(&"sink".into()));
+        assert_eq!(from_leaf.len(), 5);
+        let from_fan = &g.reverse_closures["fan_a"];
+        assert_eq!(from_fan, &vec!["fan_a".to_string(), "sink".to_string()]);
+    }
     #[test]
     fn deep_chain_uses_iterative_traversal() {
         let queries = (0..12000).map(|i| QueryDef {

@@ -1,32 +1,46 @@
 # Rust SoT stabilization — status
 
 **Branch:** `feature/moving_to_rust`  
-**Base HEAD:** `2af4b6fc95df48db5f135c38b3154d817de8ffb7`  
-**Worktree:** uncommitted  
-**API fingerprint:** `hcf_99880cd36530e261`  
-**Report:** [rust-sot-stabilization-completion-report.md](./rust-sot-stabilization-completion-report.md)
+**Base HEAD (fetched):** `6a9aa9ff6c2e2845ddb2bb69431432aef2483f2d`  
+**Worktree:** uncommitted stabilization delta on that HEAD  
+**API fingerprint:** `hcf_e711c57470882bb0` (embed + `HOST_API_FINGERPRINT` + live `host_api_info`)
+
+**Reports:** [rust-sot-final-hardening-report.md](./rust-sot-final-hardening-report.md), [query-edit-ipc-perf.md](./query-edit-ipc-perf.md), [rust-sot-invariant-coverage-matrix.md](./rust-sot-invariant-coverage-matrix.md), [host-concurrency-model-tokio.md](./host-concurrency-model-tokio.md) §11
 
 ## Done
 
-- P0 typed registry 93/93; llm intake; full wire fingerprint  
-- UNTYPED=0; dynamic invoker removed; X-025 closed  
-- Mutation queue bound; Sources sync near-linear  
-- High-priority invariant tests; coverage matrix updated  
-- typecheck / architecture / types:check / unit (hostProcess) / cli green  
-- Packaged Desktop host fingerprint matches  
-- Automatic verify no longer treats lookup-installed candidates as shortlist  
-- Electron E2E fail-fast on unexpected App ErrorBanner (`helpers/appErrors.mjs`)  
-- Host stdio Pipe RangeError (errno 232) no longer shows main-process modal  
-- Incomplete Join ON → unknown schema (no workspace poison); emit still refuses empty ON  
-- Query-edit queue syncs `projectRef` on accept (batched Limit+Filter)
+- Fingerprint fail-closed + parallel-safe embed test
+- Single `REGISTRY` + `DbAffinity` (prior)
+- `ResourceGate` for shared filesystem mutations (+ Unix flock)
+- Mapping commit retry policy (`once` vs `retry`)
+- Typed `DomainError` at Mapping tuple / references / Postgres Host boundaries
+- Prioritized invariant Partials closed
+- `query_edit` IPC measured; full-Project retained with documented reason
+- Full acceptance on this tree (below)
 
-## Electron E2E (latest)
+## Acceptance (this tree)
 
-**110 passed, 0 failed, 2 skipped** (~8.5m) with App ErrorBanner fail-fast guard.
+| Check | Command | Result |
+|---|---|---|
+| cargo check | `(cd backend && cargo check -p dwh-host)` | OK |
+| Rust pipeline unit | `cargo test -p dwh-pipeline --lib` | **248** passed |
+| Rust engine unit | `cargo test -p dwh-engine --lib` | **216** passed, 1 ignored |
+| Rust host unit | `cargo test -p dwh-host --lib` | **102** passed |
+| Host transport | `cargo test -p dwh-host --test transport` | **10** passed |
+| perf_sot | release `--ignored` sizes 100/1000/10000 | OK (see perf doc) |
+| Contracts | `bash frontend/scripts/check-generated-types.sh` | OK / `hcf_e711c57470882bb0` |
+| Typecheck | `npm run typecheck` | OK (application/ui/desktop/node-adapter/cli) |
+| Architecture | `npm run test:architecture` | OK |
+| Application/unit | `npm run test:unit` | **59** files OK |
+| Node adapter | `hostProcess.test.ts` (via unit) | OK |
+| CLI | `npm run cli:test` | **1** passed |
+| Dist independence | `npm run test:dist-independence` | OK |
+| Host fingerprint | live `host_api_info` | `apiFingerprint=hcf_e711c57470882bb0` |
+| Electron E2E | `npm run test:e2e:electron` | **110** passed, **0** failed, **2** skipped (~6.5m) |
 
-Allowlisted (intentional) banners only in asserting specs: os error 2/21, empty Join ON, missing preview path, Mapping protect JOIN, Mapping drafts refusal.
+**Environment:** Linux 6.8, Rust 1.98, Node 20.20.2, release `target/release/dwh-host`.
 
-## Not done
+## Deferred
 
-- Compact `query_edit` payload (deferred — ADR).  
-- Commit (not requested).  
+- Compact `query_edit` DTO (measured; ADR required — [query-edit-ipc-perf.md](./query-edit-ipc-perf.md)).
+- Commit (not requested).

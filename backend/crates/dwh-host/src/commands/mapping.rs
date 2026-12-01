@@ -82,7 +82,10 @@ pub fn tuple_plan(a: MappingTuplePlanArgs) -> Result<MappingTuplePlanResponse, R
     let out = match a.op {
         MappingTuplePlanOp::Resolve { probe, strict } => match resolve_tuple_mapping(&a.workspace, &probe, strict) {
             Ok(resolution) => MappingTuplePlanResponse::Resolution { resolution },
-            Err(message) => MappingTuplePlanResponse::Refused { message },
+            // Domain refusals stay as typed response outcomes (not transport errors).
+            Err(e) => MappingTuplePlanResponse::Refused {
+                message: e.message().to_string(),
+            },
         },
         MappingTuplePlanOp::Plan { ctx, selections, batch, authorized } => {
             let planned = if batch {
@@ -90,12 +93,16 @@ pub fn tuple_plan(a: MappingTuplePlanArgs) -> Result<MappingTuplePlanResponse, R
             } else {
                 match selections.as_slice() {
                     [one] => plan_tuple_mapping(&a.workspace, &ctx, one),
-                    _ => Err("Suggest Right plans exactly one complete tuple.".to_owned()),
+                    _ => Err(dwh_pipeline::DomainError::validation(
+                        "Suggest Right plans exactly one complete tuple.",
+                    )),
                 }
             };
             match planned {
                 Ok(plan) => MappingTuplePlanResponse::Plan { plan },
-                Err(message) => MappingTuplePlanResponse::Refused { message },
+                Err(e) => MappingTuplePlanResponse::Refused {
+                    message: e.message().to_string(),
+                },
             }
         }
     };

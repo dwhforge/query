@@ -287,7 +287,14 @@ fn main() {
 
     // Full wire fingerprint (command meta + transitive DTO bodies). Embed into the
     // Host binary via include_str!; also stamp HOST_API_FINGERPRINT in commands.ts.
-    let fp = dwh_host::compute_wire_fingerprint(&out);
+    // Fail closed: incomplete/unreadable DTO graph → non-zero exit (no empty stand-ins).
+    let fp = match dwh_host::compute_wire_fingerprint(&out) {
+        Ok(fp) => fp,
+        Err(e) => {
+            eprintln!("error: wire fingerprint failed (incomplete contract graph): {e}");
+            std::process::exit(1);
+        }
+    };
     let gen_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/generated");
     std::fs::create_dir_all(&gen_dir).expect("create generated/");
     std::fs::write(gen_dir.join("api_fingerprint.txt"), format!("{fp}\n"))

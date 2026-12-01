@@ -2,6 +2,7 @@
 //! See [ADR-0021](../../../docs/adr/0021-app-options-recent-projects.md),
 //! [ADR-0023](../../../docs/adr/0023-dbt-setup-onboarding.md).
 
+use crate::atomic_fs::atomic_write_with_mode;
 use crate::secrets_io::dwh_home_dir;
 use dwh_pipeline::{DbtTarget, DestinationKind, ExecutionEngine, WarehouseDialect};
 use serde::{Deserialize, Serialize};
@@ -145,13 +146,13 @@ pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("settings.json");
     let json = serde_json::to_string_pretty(&normalized).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())?;
-    // The API key lives in this file. Tighten the mode once a key is present.
-    #[cfg(unix)]
-    if !normalized.llm.api_key.is_empty() {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
+    // API key lives here — create/replace with 0600 when a key is present.
+    let mode = if normalized.llm.api_key.is_empty() {
+        None
+    } else {
+        Some(0o600)
+    };
+    atomic_write_with_mode(&path, json.as_bytes(), mode)?;
     Ok(())
 }
 

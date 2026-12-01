@@ -41,9 +41,12 @@ export {
 export {
   createMappingService,
   acceptMappingResult,
+  commitMappingProjectEdit,
   STALE_MAPPING_RESULT,
   type MappingService,
   type AppliedMap,
+  type MappingCommitPolicy,
+  type MappingCommitAccept,
   type Refused as MappingRefusal,
 } from "./mappings/mappingHost";
 

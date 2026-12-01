@@ -14,6 +14,7 @@ pub mod handlers;
 pub mod heavy_scheduler;
 pub mod llm;
 pub mod matching_run_cache;
+pub mod resource_gate;
 pub mod secrets_io;
 pub mod settings_io;
 pub mod ts_wire;
@@ -24,7 +25,7 @@ pub use error::{HostError, RpcError};
 pub use api::{configure_paths, HostState};
 pub use command_catalog::{
     api_fingerprint, commands, compute_wire_fingerprint, generate_commands_ts,
-    generate_commands_ts_with, generate_commands_ts_with_fp, lookup,
+    generate_commands_ts_with, generate_commands_ts_with_fp, lookup, FingerprintError,
 };
 pub use dto::{EmptyArgs, GraphProjectArgs, HostApiInfo, HOST_RPC_PROTOCOL_VERSION};
 pub use matching_run_cache::{

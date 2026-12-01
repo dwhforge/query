@@ -8,7 +8,7 @@
 
 use crate::matching::{MatchingMergeItem, MatchingMergeOutcome};
 use dwh_pipeline::{
-    find_apply_key_map_id_for_join, resolve_join_step, ApplyKeyMapOutputBinding, JoinBindingProbe,
+    DomainError, find_apply_key_map_id_for_join, resolve_join_step, ApplyKeyMapOutputBinding, JoinBindingProbe,
     KeyMapDef, KeyMapEntry, KeyMapJoinCtx, KeyMapStorage, ProbeSide, Workspace,
 };
 use dwh_pipeline::query_edit::new_id;
@@ -63,17 +63,17 @@ pub fn tuple_mapping_block(parts: &[String]) -> Option<&'static str> {
 }
 
 /// Aligned, named, non-null, non-blank tuple Mapping gate.
-pub fn confirm_tuple_mapping(left_on: &[String], right_on: &[String], from: &[String], to: &[String]) -> Result<(), String> {
+pub fn confirm_tuple_mapping(left_on: &[String], right_on: &[String], from: &[String], to: &[String]) -> Result<(), DomainError> {
     let n = left_on.len();
     if n == 0 || n != right_on.len() || from.len() != n || to.len() != n {
-        return Err("Mapping requires all aligned source and candidate Join fields.".into());
+        return Err(DomainError::validation("Mapping requires all aligned source and candidate Join fields."));
     }
     let unique: HashSet<String> = left_on.iter().map(|c| c.to_lowercase()).collect();
     if left_on.iter().any(|c| c.trim().is_empty()) || right_on.iter().any(|c| c.trim().is_empty()) || unique.len() != n {
-        return Err("Full tuple Mapping requires named Join fields and unique left destination columns.".into());
+        return Err(DomainError::validation("Full tuple Mapping requires named Join fields and unique left destination columns."));
     }
     match tuple_mapping_block(from).or_else(|| tuple_mapping_block(to)) {
-        Some(block) => Err(block.into()),
+        Some(block) => Err(DomainError::validation(block)),
         None => Ok(()),
     }
 }
@@ -91,7 +91,7 @@ pub fn resolve_tuple_mapping(
     ws: &Workspace,
     probe: &JoinBindingProbe,
     strict_attached: bool,
-) -> Result<TupleMappingResolution, String> {
+) -> Result<TupleMappingResolution, DomainError> {
     let from_columns: Vec<String> = probe.left_on.iter().enumerate().map(|(i, c)| format!("from_{}_{c}", i + 1)).collect();
     let output_columns: Vec<String> = probe.right_on.iter().enumerate().map(|(i, c)| format!("to_{}_{c}", i + 1)).collect();
     let name = format!(
@@ -104,7 +104,7 @@ pub fn resolve_tuple_mapping(
     let preferred_id = find_apply_key_map_id_for_join(ws, probe);
     let preferred = preferred_id.as_ref().and_then(|id| ws.key_maps.iter().find(|m| &m.id == id));
     if strict_attached && preferred_id.is_some() && !preferred.is_some_and(|m| compatible(m, &from_columns, &output_columns)) {
-        return Err("The Join already uses an incompatible Mapping. Review it before applying full tuples; no Mapping was changed.".into());
+        return Err(DomainError::conflict("The Join already uses an incompatible Mapping. Review it before applying full tuples; no Mapping was changed."));
     }
     let map = match preferred.filter(|m| compatible(m, &from_columns, &output_columns)) {
         Some(m) => Some(m.clone()),
@@ -120,12 +120,12 @@ pub fn plan_batch_tuple_mapping(
     ctx: &KeyMapJoinCtx,
     selections: &[TupleMappingSelection],
     authorized: Option<&[MatchingMergeItem]>,
-) -> Result<TupleMappingPlan, String> {
+) -> Result<TupleMappingPlan, DomainError> {
     prepare_tuples(ws, ctx, selections, true, authorized)
 }
 
 /// Suggest Right retains its single-row behavior and never authorizes replacement.
-pub fn plan_tuple_mapping(ws: &Workspace, ctx: &KeyMapJoinCtx, selection: &TupleMappingSelection) -> Result<TupleMappingPlan, String> {
+pub fn plan_tuple_mapping(ws: &Workspace, ctx: &KeyMapJoinCtx, selection: &TupleMappingSelection) -> Result<TupleMappingPlan, DomainError> {
     prepare_tuples(ws, ctx, std::slice::from_ref(selection), false, None)
 }
 
@@ -135,12 +135,12 @@ fn prepare_tuples(
     selections: &[TupleMappingSelection],
     batch: bool,
     authorized: Option<&[MatchingMergeItem]>,
-) -> Result<TupleMappingPlan, String> {
+) -> Result<TupleMappingPlan, DomainError> {
     if selections.is_empty() {
-        return Err("Select at least one complete tuple before applying a batch.".into());
+        return Err(DomainError::validation("Select at least one complete tuple before applying a batch."));
     }
     if resolve_join_step(ws, ctx) != Some(ctx.join_step_index) {
-        return Err("Join changed. Reopen Suggest Right before adding a Mapping.".into());
+        return Err(DomainError::conflict("Join changed. Reopen Suggest Right before adding a Mapping."));
     }
     let resolved = resolve_tuple_mapping(ws, &ctx.probe(), batch)?;
     let TupleMappingResolution { map: existing, name, from_columns, output_columns } = resolved;
@@ -162,18 +162,34 @@ fn prepare_tuples(
     let merge: Option<HashMap<String, &MatchingMergeItem>> =
         authorized.map(|items| items.iter().map(|item| (tuple_identity(&item.map_key), item)).collect());
     let mut seen: HashSet<String> = HashSet::new();
-    let fail = |key: &str, message: &str| -> String {
-        if batch { format!("Source tuple {key}: {message}") } else { message.to_owned() }
+    let fail = |key: &str, message: &str| -> DomainError {
+        let msg = if batch {
+            format!("Source tuple {key}: {message}")
+        } else {
+            message.to_owned()
+        };
+        DomainError::validation(msg)
     };
     for selection in selections {
         let key = tuple_identity(&selection.from_parts);
         if ctx.left_on != selection.left_on || ctx.right_on != selection.right_on {
-            return Err(fail(&key, "Join fields changed. Reopen Find Matches before applying a batch."));
+            return Err(fail(
+                &key,
+                "Join fields changed. Reopen Find Matches before applying a batch.",
+            ));
         }
-        confirm_tuple_mapping(&selection.left_on, &selection.right_on, &selection.from_parts, &selection.output_values)
-            .map_err(|e| fail(&key, &e))?;
+        confirm_tuple_mapping(
+            &selection.left_on,
+            &selection.right_on,
+            &selection.from_parts,
+            &selection.output_values,
+        )
+        .map_err(|e| fail(&key, e.message()))?;
         if seen.contains(&key) || duplicates.contains(&key) {
-            return Err(fail(&key, "Mapping contains duplicate From tuples. Resolve duplicates in Mapping first."));
+            return Err(fail(
+                &key,
+                "Mapping contains duplicate From tuples. Resolve duplicates in Mapping first.",
+            ));
         }
         seen.insert(key.clone());
         let index = positions.get(&key).copied();
@@ -195,7 +211,10 @@ fn prepare_tuples(
                     }
             });
             if !authorized_ok {
-                return Err(fail(&key, "Mapping changed or tuple is not authorized. Review changes again."));
+                return Err(fail(
+                    &key,
+                    "Mapping changed or tuple is not authorized. Review changes again.",
+                ));
             }
             if item.is_some_and(|i| i.outcome == MatchingMergeOutcome::AlreadyMatches)
                 && tuple_identity(old_outputs.as_deref().unwrap_or(&[])) != proposed
@@ -222,17 +241,32 @@ fn prepare_tuples(
     }
     if batch {
         if !duplicates.is_empty() {
-            return Err("Mapping contains duplicate From tuples. Resolve duplicates in Mapping first.".into());
+            return Err(DomainError::validation("Mapping contains duplicate From tuples. Resolve duplicates in Mapping first."));
         }
         // Validate the entire ready map without publishing any trim/clean result.
         for entry in &entries {
-            confirm_tuple_mapping(&ctx.left_on, &ctx.right_on, &entry.from_parts, &entry.output_values).map_err(|e| {
-                format!("Mapping source tuple {} is not ready to Apply: {e}", tuple_identity(&entry.from_parts))
+            confirm_tuple_mapping(
+                &ctx.left_on,
+                &ctx.right_on,
+                &entry.from_parts,
+                &entry.output_values,
+            )
+            .map_err(|e| {
+                DomainError::validation(format!(
+                    "Mapping source tuple {} is not ready to Apply: {}",
+                    tuple_identity(&entry.from_parts),
+                    e.message()
+                ))
             })?;
         }
-        let candidate = KeyMapDef { entries: entries.clone(), ..base.clone() };
+        let candidate = KeyMapDef {
+            entries: entries.clone(),
+            ..base.clone()
+        };
         candidate.validate().map_err(|e| {
-            format!("Mapping cannot represent this batch under the existing KeyMap validation rules: {e}. No tuple values were normalized or written.")
+            DomainError::validation(format!(
+                "Mapping cannot represent this batch under the existing KeyMap validation rules: {e}. No tuple values were normalized or written."
+            ))
         })?;
     }
     let bindings = |on: &[String]| -> Vec<ApplyKeyMapOutputBinding> {
@@ -332,10 +366,13 @@ mod tests {
         let same = plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", "2"], ["p", "q"])], None).unwrap();
         assert_eq!(same.map.entries.len(), 1);
         let err = plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", "2"], ["p", "DIFF"])], None).unwrap_err();
-        assert!(err.to_string().contains("no values were overwritten") && err.starts_with("Source tuple"), "{err}");
+        assert!(
+            err.message().contains("no values were overwritten") && err.message().starts_with("Source tuple"),
+            "{err}"
+        );
         // Single-row (Suggest Right) never authorizes replacement and does not prefix the key.
         let single = plan_tuple_mapping(&w, &ctx(), &sel(["1", "2"], ["p", "DIFF"])).unwrap_err();
-        assert!(single.starts_with("This From tuple"));
+        assert!(single.message().starts_with("This From tuple"));
     }
 
     #[test]

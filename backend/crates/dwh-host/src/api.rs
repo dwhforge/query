@@ -905,6 +905,8 @@ pub struct HostState {
     pub(crate) matching_run_cache: Mutex<crate::matching_run_cache::MatchingRunCache>,
     /// Prepare progress — readable without taking `db` (poll while TEMP builds).
     pub(crate) join_prep_progress: Mutex<JoinPrepareProgress>,
+    /// Cross-connection filesystem mutation gate (export dirs, projects, settings, …).
+    pub(crate) resources: crate::resource_gate::ResourceGate,
 }
 
 impl HostState {
@@ -918,6 +920,7 @@ impl HostState {
             preview_cache: Mutex::new(PreviewCache::new(8)),
             matching_run_cache: Mutex::new(crate::matching_run_cache::MatchingRunCache::default()),
             join_prep_progress: Mutex::new(JoinPrepareProgress::default()),
+            resources: crate::resource_gate::ResourceGate::new(),
         }))
     }
 

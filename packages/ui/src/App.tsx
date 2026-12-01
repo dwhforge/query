@@ -163,7 +163,13 @@ import {
 } from "./lib/previewTransport";
 import { graphEvidence, mappingServiceFor } from "./lib/bridge";
 import { joinBindingProbe, useJoinMapBindings } from "./lib/useJoinMapBindings";
-import { isGraphEvidenceFor, STALE_MAPPING_RESULT, type AppliedMap } from "@dwhforge/application";
+import {
+  commitMappingProjectEdit,
+  isGraphEvidenceFor,
+  STALE_MAPPING_RESULT,
+  type AppliedMap,
+  type MappingCommitPolicy,
+} from "@dwhforge/application";
 import type { GraphProjection, ApplyCommitResult, ConfirmRemapCommitResult, ConfirmRemapPlan } from "@dwhforge/contracts";
 import type {
   MappingCheck,
@@ -739,7 +745,7 @@ function App() {
       setError(null);
       return;
     }
-    // Check creation (binding integrity, id minting, projection normalization) is Rust-owned.
+    // Check creation mints IDs on the Host — never auto-retry (non-idempotent).
     // Accept only while the Project is still the snapshot the Host computed from (ADR-0056 CAS).
     let createdNote = "";
     try {
@@ -757,7 +763,7 @@ function App() {
         }
         createdNote = created.note;
         return appendMappingCheck(base, created.check);
-      });
+      }, "once");
     } catch (e) {
       setError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
       return;
@@ -1760,16 +1766,20 @@ function App() {
   }
 
   /**
-   * orchestration: run a Host Mapping edit against the latest project and publish it by CAS,
-   * retrying on a concurrent edit (never overwrites newer state).
+   * orchestration: run a Host Mapping edit against the latest project and publish it by CAS.
+   * Default `retry` is for pure/idempotent AST transforms only. Use `once` when compute mints
+   * IDs or performs non-idempotent Host work (createCheck, applyMap).
    */
-  async function commitMappingEdit(compute: (base: Project) => Promise<Project>): Promise<Project> {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const base = projectRef.current;
-      const next = await compute(base);
-      if (await acceptProjectEdit(base, next)) return next;
-    }
-    throw new Error(STALE_MAPPING_RESULT);
+  async function commitMappingEdit(
+    compute: (base: Project) => Promise<Project>,
+    policy: MappingCommitPolicy = "retry",
+  ): Promise<Project> {
+    return commitMappingProjectEdit(
+      () => projectRef.current,
+      compute,
+      acceptProjectEdit,
+      policy,
+    );
   }
 
   // After apply_keymap commits into projectBag — close tab or show error (never
@@ -3486,14 +3496,14 @@ function App() {
       };
     }
     // One atomic Host transaction: upsert Mapping → resolve ApplyPlan → fold into the Join.
-    // Rust refuses without publishing the fold; the scalar path still keeps the mapping rows.
+    // Non-idempotent warehouse/fold side effects — commit once (no CAS auto-retry).
     let outcome: AppliedMap | null = null;
     let publishError: string | null = null;
     try {
       await commitMappingEdit(async (base) => {
         outcome = await mapping.apply.applyMap(base, merged, joinCtx, "left");
         return outcome.status === "applied" ? outcome.project : (outcome.project ?? base);
-      });
+      }, "once");
     } catch (e) {
       publishError = e instanceof Error ? e.message : String(e);
     }

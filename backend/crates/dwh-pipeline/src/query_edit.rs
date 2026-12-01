@@ -1306,6 +1306,21 @@ mod tests {
     }
 
     #[test]
+    fn derive_query_preserves_key_maps_and_identity() {
+        let mut p = base();
+        let mut km = crate::model::KeyMapDef::new("map_keep", "Keep");
+        km.entries.push(crate::model::KeyMapEntry::pair("a", "b"));
+        p.workspace.key_maps = vec![km.clone()];
+        let before_maps = p.workspace.key_maps.clone();
+        let r = derive_query(&p, "orders");
+        assert!(r.is_ok());
+        assert_eq!(r.project().workspace.key_maps, before_maps);
+        let derived_id = r.navigation().unwrap().query_id.clone().unwrap();
+        assert_ne!(derived_id, "orders");
+        assert!(r.project().workspace.queries.iter().any(|q| q.id == derived_id));
+    }
+
+    #[test]
     fn derive_query_mirrors_load_steps_into_sources() {
         let p = base();
         let next = derive_query(&p, "orders");
@@ -1623,6 +1638,60 @@ mod tests {
         let r2 = remove_step(&p, "report", 1, Some(2));
         assert_eq!(query(r2.project(), "report").steps.len(), 2);
         assert_eq!(r2.navigation().unwrap().step_index, Some(1));
+    }
+
+    #[test]
+    fn root_required_for_sql_model_and_all_load_variants() {
+        assert!(is_query_root(&TransformationStep::SqlModel {
+            raw_sql: "select 1".into()
+        }));
+        assert!(is_query_root(&TransformationStep::LoadParquet {
+            path: "x.parquet".into(),
+            path_kind: Default::default(),
+            connection_id: None,
+        }));
+        assert!(is_query_root(&TransformationStep::LoadPostgres {
+            connection_id: Some("c".into()),
+            connection_string: String::new(),
+            schema: "public".into(),
+            table_name: "t".into(),
+            source_alias: None,
+        }));
+        assert!(is_query_root(&TransformationStep::LoadDuckdb {
+            connection_id: None,
+            path: "x.duckdb".into(),
+            path_kind: Default::default(),
+            schema: "main".into(),
+            table_name: "t".into(),
+            source_alias: None,
+        }));
+        assert!(is_query_root(&TransformationStep::FromQuery {
+            query_id: "orders".into()
+        }));
+        assert!(is_query_root(&TransformationStep::LoadCsv {
+            path: "x.csv".into(),
+            path_kind: Default::default(),
+        }));
+        // SqlModel root cannot be removed or swapped below Limit.
+        let p = project(json!([csv("orders", "Orders"), {
+            "id": "sqlq", "name": "SqlQ",
+            "steps": [
+                { "type": "SqlModel", "payload": { "raw_sql": "select 1 as x" } },
+                { "type": "Limit", "payload": { "n": 1 } }
+            ]
+        }]));
+        assert_eq!(
+            remove_step(&p, "sqlq", 0, None).error().unwrap().code,
+            QueryEditErrorCode::RootRequired
+        );
+        // Moving Limit onto the root slot is a no-op (root slot protected).
+        let moved = move_step(&p, "sqlq", 1, -1);
+        assert!(moved.is_ok() && !moved.changed());
+        assert_eq!(query(moved.project(), "sqlq").steps.len(), 2);
+        assert!(matches!(
+            query(moved.project(), "sqlq").steps[0],
+            TransformationStep::SqlModel { .. }
+        ));
     }
 
     #[test]

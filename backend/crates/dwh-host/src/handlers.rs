@@ -19,6 +19,7 @@ use crate::connections_io;
 use crate::dbt_setup;
 use crate::dto::{EmptyArgs, GraphProjectArgs, HostApiInfo};
 use crate::error::{HostError, RpcError};
+use crate::resource_gate::ResourceKind;
 use crate::settings_io::{self, AppSettings};
 use crate::wire_dto::*;
 use dwh_engine::{
@@ -994,8 +995,11 @@ pub fn matching_dataset_publish_source(
 }
 
 pub fn matching_progress_save(state: &HostState, a: MatchingProgressArgs) -> R<MatchingCheckpoint> {
-    let db = state.db()?;
     let root = api::matching_progress_root(&a.project_file, &a.project_uid)?;
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::MatchingProgress, &root, true)?;
+    let db = state.db()?;
     let run = a.run.ok_or_else(|| RpcError::validation("Matching Save Progress requires run"))?;
     let plan = a
         .plan
@@ -1041,21 +1045,33 @@ pub fn read_key_map(state: &HostState, a: commands::keymap::KeyMapWhArgs) -> R<K
     commands::keymap::read_key_map(&db, a)
 }
 
-pub fn sync_key_maps_from_export_cmd(_state: &HostState, a: SyncKeyMapsArgs) -> R<SyncKeyMapsOut> {
+pub fn sync_key_maps_from_export_cmd(state: &HostState, a: SyncKeyMapsArgs) -> R<SyncKeyMapsOut> {
+    let export_dir = PathBuf::from(&a.export_path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let mut ws = a.workspace;
     let result: KeyMapSyncResult = sync_key_maps_from_export(&mut ws, Path::new(&a.export_path))?;
     Ok(SyncKeyMapsOut { workspace: ws, result })
 }
 
-pub fn push_key_map_to_export_cmd(_state: &HostState, a: PushKeyMapArgs) -> R<KeyMapSeedPushResult> {
+pub fn push_key_map_to_export_cmd(state: &HostState, a: PushKeyMapArgs) -> R<KeyMapSeedPushResult> {
+    let export_dir = PathBuf::from(&a.export_path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let path = push_key_map_to_export(Path::new(&a.export_path), &a.key_map)?;
     Ok(KeyMapSeedPushResult { path })
 }
 
 pub fn remove_key_map_from_export_cmd(
-    _state: &HostState,
+    state: &HostState,
     a: RemoveKeyMapSeedArgs,
 ) -> R<KeyMapSeedRemoveResult> {
+    let export_dir = PathBuf::from(&a.export_path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let path = remove_key_map_from_export(Path::new(&a.export_path), &a.map_id)?;
     Ok(KeyMapSeedRemoveResult { path })
 }
@@ -1095,6 +1111,10 @@ pub fn preview_dbt_model(state: &HostState, a: PreviewDbtArgs) -> R<PreviewDbtMo
 }
 
 pub fn export_dbt(state: &HostState, a: ExportArgs) -> R<ExportResult> {
+    let export_dir = PathBuf::from(&a.output_dir);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let db = state.db()?;
     let target = a.dbt_target.unwrap_or(DbtTarget::V1);
     let dialect = a.target_dialect.unwrap_or_default();
@@ -1229,7 +1249,11 @@ fn resolve_dbt_cli_env(a: &PathArg) -> HashMap<String, String> {
     )
 }
 
-pub fn parse_export(_state: &HostState, a: PathArg) -> R<DbtCommandOutcome> {
+pub fn parse_export(state: &HostState, a: PathArg) -> R<DbtCommandOutcome> {
+    let export_dir = PathBuf::from(&a.path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let candidates = api::dbt_bin_candidates();
     let bin = resolve_dbt_bin(&candidates);
     let env = resolve_dbt_cli_env(&a);
@@ -1237,7 +1261,11 @@ pub fn parse_export(_state: &HostState, a: PathArg) -> R<DbtCommandOutcome> {
     Ok(DbtCommandOutcome { ok: outcome.ok, log: outcome.log })
 }
 
-pub fn build_export(_state: &HostState, a: PathArg) -> R<DbtCommandOutcome> {
+pub fn build_export(state: &HostState, a: PathArg) -> R<DbtCommandOutcome> {
+    let export_dir = PathBuf::from(&a.path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ExportDir, &export_dir, true)?;
     let candidates = api::dbt_bin_candidates();
     let bin = resolve_dbt_bin(&candidates);
     let env = resolve_dbt_cli_env(&a);
@@ -1254,8 +1282,12 @@ pub fn list_export_tree(_state: &HostState, a: PathArg) -> R<Vec<String>> {
 // ---------------------------------------------------------------------------
 
 pub fn list_postgres_objects(state: &HostState, a: ConnStrArgs) -> R<Vec<PostgresObject>> {
+    if a.connection_string.trim().is_empty() {
+        return Err(dwh_pipeline::DomainError::validation("Connection string is empty").into());
+    }
     let db = state.db()?;
-    Ok(run_list_postgres_objects(&db, &a.connection_string)?)
+    run_list_postgres_objects(&db, &a.connection_string)
+        .map_err(|e| dwh_pipeline::DomainError::validation(e).into())
 }
 
 pub fn pg_import_fingerprint(
@@ -1295,8 +1327,12 @@ pub fn describe_postgres_object(state: &HostState, a: DescribeArgs) -> R<Vec<Pos
 }
 
 pub fn test_postgres_connection(state: &HostState, a: ConnStrArgs) -> R<()> {
+    if a.connection_string.trim().is_empty() {
+        return Err(dwh_pipeline::DomainError::validation("Connection string is empty").into());
+    }
     let db = state.db()?;
-    run_test_postgres_connection(&db, &a.connection_string)?;
+    run_test_postgres_connection(&db, &a.connection_string)
+        .map_err(|e| dwh_pipeline::DomainError::validation(e))?;
     Ok(())
 }
 
@@ -1309,24 +1345,26 @@ pub fn reference_statuses_cmd(_state: &HostState, a: ReferenceStatusesArgs) -> R
 }
 
 pub fn make_project_reference_cmd(_state: &HostState, a: MakeReferenceArgs) -> R<ProjectReference> {
-    Ok(make_project_reference(
+    make_project_reference(
         Path::new(&a.project_file),
         Path::new(&a.owner_file),
         &a.alias,
-    )?)
+    )
+    .map_err(|e| dwh_pipeline::DomainError::validation(e).into())
 }
 
 pub fn relink_reference_cmd(_state: &HostState, a: RelinkReferenceArgs) -> R<ProjectReference> {
-    Ok(relink_reference(
+    relink_reference(
         Path::new(&a.project_file),
         &a.reference,
         Path::new(&a.owner_file),
-    )?)
+    )
+    .map_err(|e| dwh_pipeline::DomainError::validation(e).into())
 }
 
 pub fn refresh_reference_cmd(_state: &HostState, a: RefreshReferenceArgs) -> R<ProjectReference> {
     let available: Vec<String> = a.connections.iter().map(|c| c.id.clone()).collect();
-    Ok(refresh_reference(
+    refresh_reference(
         &ResolveInput {
             root_file: Path::new(&a.project_file),
             project_uid: &a.project_uid,
@@ -1341,7 +1379,8 @@ pub fn refresh_reference_cmd(_state: &HostState, a: RefreshReferenceArgs) -> R<P
             kind: ResolveKind::ValidateAll,
         },
         &a.reference_id,
-    )?)
+    )
+    .map_err(|e| dwh_pipeline::DomainError::validation(e).into())
 }
 
 pub fn reference_consumers_cmd(_state: &HostState, a: ReferenceConsumersArgs) -> R<Vec<String>> {
@@ -1350,7 +1389,7 @@ pub fn reference_consumers_cmd(_state: &HostState, a: ReferenceConsumersArgs) ->
 
 pub fn copy_referenced_object_cmd(_state: &HostState, a: CopyReferencedArgs) -> R<CopiedObject> {
     let available: Vec<String> = a.connections.iter().map(|c| c.id.clone()).collect();
-    Ok(copy_referenced_object(
+    copy_referenced_object(
         Path::new(&a.project_file),
         &a.references,
         &a.connection_bindings,
@@ -1361,7 +1400,8 @@ pub fn copy_referenced_object_cmd(_state: &HostState, a: CopyReferencedArgs) -> 
         &a.object_id,
         &a.new_local_id,
         &a.new_name,
-    )?)
+    )
+    .map_err(|e| dwh_pipeline::DomainError::validation(e).into())
 }
 
 // ---------------------------------------------------------------------------
@@ -1370,19 +1410,27 @@ pub fn copy_referenced_object_cmd(_state: &HostState, a: CopyReferencedArgs) -> 
 
 /// Standalone tool saves must not alter the last-opened project.
 pub fn save_project_tool(
-    _state: &HostState,
+    state: &HostState,
     a: commands::project::SaveProjectArgs,
 ) -> R<commands::project::ProjectContext> {
+    let path = PathBuf::from(&a.path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ProjectFile, &path, true)?;
     commands::project::save_project(a)
 }
 
 pub fn save_project(
-    _state: &HostState,
+    state: &HostState,
     a: commands::project::SaveProjectArgs,
 ) -> R<commands::project::ProjectContext> {
-    let path = a.path.clone();
+    let path = PathBuf::from(&a.path);
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::ProjectFile, &path, true)?;
+    let path_str = a.path.clone();
     let ctx = commands::project::save_project(a)?;
-    api::remember_project_path(&path)?;
+    api::remember_project_path(&path_str)?;
     Ok(ctx)
 }
 
@@ -1418,14 +1466,21 @@ pub fn get_app_settings(_state: &HostState, _args: EmptyArgs) -> R<AppSettings> 
     Ok(s)
 }
 
-pub fn set_app_settings(_state: &HostState, a: SetAppSettingsArgs) -> R<()> {
+pub fn set_app_settings(state: &HostState, a: SetAppSettingsArgs) -> R<()> {
+    let settings_path = crate::secrets_io::dwh_home_dir()
+        .map_err(|e| RpcError::from(dwh_pipeline::DomainError::internal(e)))?
+        .join("settings.json");
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::Settings, &settings_path, true)?;
     let mut settings = a.settings;
     // Panel-width / Options / Recent saves must not clobber llm (base URL, model, key).
     if let Ok(prev) = settings_io::load_settings() {
         settings.llm = prev.llm;
     }
     settings.normalize_for_save();
-    settings_io::save_settings(&settings)?;
+    settings_io::save_settings(&settings)
+        .map_err(|e| RpcError::from(dwh_pipeline::DomainError::validation(e)))?;
     Ok(())
 }
 
@@ -1448,8 +1503,15 @@ pub fn get_global_connections(
     Ok(connections_io::load_global_connections()?)
 }
 
-pub fn set_global_connections(_state: &HostState, a: GlobalConnectionsArgs) -> R<()> {
-    connections_io::save_global_connections(&a.connections)?;
+pub fn set_global_connections(state: &HostState, a: GlobalConnectionsArgs) -> R<()> {
+    let path = crate::secrets_io::dwh_home_dir()
+        .map_err(|e| RpcError::from(dwh_pipeline::DomainError::internal(e)))?
+        .join("connections.json");
+    let _res = state
+        .resources
+        .lock_path(ResourceKind::Connections, &path, true)?;
+    connections_io::save_global_connections(&a.connections)
+        .map_err(|e| RpcError::from(dwh_pipeline::DomainError::validation(e)))?;
     Ok(())
 }
 

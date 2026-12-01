@@ -536,14 +536,23 @@ Tokio transport now accepts **multiple connections** into one `HostState`. Per-c
 | DuckDB session (`HostState.db`) | Process-global mutex; HeavyScheduler lanes | Mutations FIFO; Preview/Analysis supersede peers only |
 | Heavy job queue | Single `HeavyScheduler` per Host process | Bounded admission → structured Conflict |
 | Matching run cache | Process-global, keyed by session/project | Eviction is authoritative in Rust |
-| App settings / secrets / global connections | Filesystem under user config dir | Process-local file IO; no cross-Host-process lock |
-| Project document | Client-held snapshot + Host CAS on accept | Application `accept*Result` refuses stale bases |
-| Export directory / dbt venv | Path args on commands | Concurrent writers to the same path are undefined; UI serializes |
+| App settings / secrets / global connections | `HostState.resources` keyed lock + Unix `flock` | Canonical path key; independent paths concurrent |
+| Project document file | `ResourceKind::ProjectFile` + `atomic_fs` | Cross-connection + cross-process flock; Application CAS for in-memory Project |
+| Export directory / dbt parse-build | `ResourceKind::ExportDir` on `export_dbt` / `build_export` / seed push | Same dir serializes; other dirs proceed |
+| Matching progress root | `ResourceKind::MatchingProgress` | Path under project uid |
 | External I/O (`llm_chat`) | `DbAffinity::ExternalIo` permit | Bounded separately from DuckDB |
 
+### Process-local vs multi-process
+
+- **Process-local:** `ResourceGate` keyed `Mutex` map (`resource_gate.rs`) — Desktop+CLI sharing one Host.
+- **Multi-process:** sibling `.dwh-resource.lock` + exclusive `flock` (Unix). A Tokio mutex alone never
+  claims multi-process safety. Conflict replies use `HostError::Conflict` when flock times out.
+- Locks acquire in **sorted key order**; RAII drop releases on cancel/failure (no stale holds).
+
 Independent db-free commands may run concurrently across connections. Commands that mutate the same
-resource must not race: Heavy mutations share the scheduler FIFO; settings/project file writers rely
-on atomic replace helpers (`atomic_fs`) plus Application CAS for in-memory Project snapshots.
+resource must not race: Heavy mutations share the scheduler FIFO; path mutations take `ResourceGate`
+then `atomic_fs` / producer writes. Application `accept*Result` / `commitMappingProjectEdit` still
+owns in-memory Project CAS (retry only when compute is idempotent).
 
 `command_catalog` / `register_cmd!` now carries explicit `DbAffinity` + `reader_inline` so transport
 routing does not maintain a second name table.

@@ -3,6 +3,7 @@
  * Main resolves an ok/false envelope so `errorDetail` survives Electron handle.
  */
 import type { HostError } from "@dwhforge/contracts";
+import { isAbortError } from "../matching/abortable";
 
 export class HostRpcError extends Error {
   readonly errorDetail: HostError | null;
@@ -33,34 +34,23 @@ export function isHostRpcError(e: unknown): e is HostRpcError {
 }
 
 /**
- * Typed path: a structured `errorDetail` is authoritative — only its `kind` is consulted
- * (ADR-0029). The message regexes below exist for **untyped legacy** Host failures
- * (`RpcError::Message`, still emitted by commands not yet migrated to `HostError`) and
- * for non-Host errors such as aborted fetches. Tracked in the exception register
- * (docs/plans/zero-manual-domain-mapping-audit.md, "Untyped Host error fallbacks");
- * delete when no Host command returns a bare string error.
+ * Classification uses **only** the structured `errorDetail.kind` (ADR-0029 / ADR-0056).
+ * Every Host dispatch failure carries a `HostError` (Rust `RpcError` has no kind-less form;
+ * X-025 closed), so Host message text is never inspected. A client-side `AbortError`
+ * (our own AbortSignal) is the only non-Host cancellation. Transport disconnect/timeout
+ * errors are Application-level and are neither cancelled nor conflict.
  */
-const LEGACY_CANCELLED_MESSAGE = /preview cancelled|superseded|cancelled/i;
-const LEGACY_CONFLICT_MESSAGE = /refused|hash mismatch|conflict|concurrently/i;
-
 function kindOf(e: unknown): HostError["kind"] | null {
   return e instanceof HostRpcError ? e.kind : null;
 }
-function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 export function isHostCancelled(e: unknown): boolean {
-  const kind = kindOf(e);
-  if (kind !== null) return kind === "cancelled";
-  return LEGACY_CANCELLED_MESSAGE.test(messageOf(e));
+  return kindOf(e) === "cancelled" || isAbortError(e);
 }
 
 /** `Conflict` is also the documented mapping for stale-revision transport failures. */
 export function isHostConflict(e: unknown): boolean {
-  const kind = kindOf(e);
-  if (kind !== null) return kind === "conflict";
-  return LEGACY_CONFLICT_MESSAGE.test(messageOf(e));
+  return kindOf(e) === "conflict";
 }
 
 export function isHostNotFound(e: unknown): boolean {

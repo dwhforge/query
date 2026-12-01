@@ -24,6 +24,22 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::{oneshot, Notify};
 
+/// Default max **pending** mutation jobs (not including the one currently executing).
+/// Override with `DWH_HOST_MUTATION_QUEUE_DEPTH` (positive integer).
+pub const DEFAULT_MUTATION_QUEUE_DEPTH: usize = 64;
+
+/// Resolve the mutation pending-queue admission limit (process-wide).
+pub fn mutation_queue_depth() -> usize {
+    static DEPTH: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *DEPTH.get_or_init(|| {
+        std::env::var("DWH_HOST_MUTATION_QUEUE_DEPTH")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(DEFAULT_MUTATION_QUEUE_DEPTH)
+    })
+}
+
 /// Work executed by the scheduler. `execute` runs on the blocking pool and may take
 /// the DuckDB lock; everything else is cheap and must not block.
 pub trait HeavyBackend: Send + Sync + 'static {
@@ -50,12 +66,25 @@ struct HeavyJob {
     reply: Reply,
 }
 
-#[derive(Default)]
 struct HeavyPending {
     preview: Option<HeavyJob>,
     analysis: Option<HeavyJob>,
-    /// Ordered warehouse / KeyMap jobs (read + write). No replace.
+    /// Ordered warehouse / KeyMap jobs (read + write). No replace / no supersession.
+    /// Bounded by [`mutation_queue_depth`]; admission refuses when full.
     mutations: VecDeque<HeavyJob>,
+    /// Max pending mutations (excludes the job currently executing on the worker).
+    mutation_limit: usize,
+}
+
+impl Default for HeavyPending {
+    fn default() -> Self {
+        Self {
+            preview: None,
+            analysis: None,
+            mutations: VecDeque::new(),
+            mutation_limit: mutation_queue_depth(),
+        }
+    }
 }
 
 impl HeavyPending {
@@ -110,9 +139,18 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 impl HeavyScheduler {
     /// Spawn the scheduler task on the current Tokio runtime.
     pub fn start(backend: Arc<dyn HeavyBackend>) -> Self {
+        Self::start_with_mutation_limit(backend, mutation_queue_depth())
+    }
+
+    /// Like [`start`], but with an explicit pending-mutation admission limit (tests / embeds).
+    pub fn start_with_mutation_limit(backend: Arc<dyn HeavyBackend>, mutation_limit: usize) -> Self {
+        let limit = mutation_limit.max(1);
         let inner = Arc::new(Inner {
             backend,
-            pending: Mutex::new(HeavyPending::default()),
+            pending: Mutex::new(HeavyPending {
+                mutation_limit: limit,
+                ..HeavyPending::default()
+            }),
             notify: Notify::new(),
         });
         tokio::spawn(run(Arc::clone(&inner)));
@@ -161,7 +199,18 @@ impl HeavyScheduler {
                         let _ = old.reply.send(Err(superseded()));
                     }
                 }
-                HeavyLane::Mutation => q.mutations.push_back(job),
+                HeavyLane::Mutation => {
+                    // Pending-only admission: the executing job is not in this deque.
+                    if q.mutations.len() >= q.mutation_limit {
+                        let limit = q.mutation_limit;
+                        let _ = job.reply.send(Err(HostError::conflict(format!(
+                            "Mutation queue full ({limit} pending); retry after in-flight warehouse work completes."
+                        ))
+                        .into()));
+                        return Queued::Wait(rx);
+                    }
+                    q.mutations.push_back(job);
+                }
             }
         }
         // `notify_one` stores a permit when the worker is busy: no lost wake-up.
@@ -288,7 +337,7 @@ mod tests {
     }
 
     fn kind(e: &RpcError) -> Option<&HostError> {
-        e.detail()
+        Some(e.detail())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -379,5 +428,34 @@ mod tests {
         busy.await.unwrap().unwrap();
         pending.await.unwrap().unwrap();
         assert_eq!(*fk.order.lock().unwrap(), vec!["busy", "pending"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mutation_queue_refuses_when_pending_full_without_dropping_accepted() {
+        let (fk, gate, started) = fake();
+        let sched = HeavyScheduler::start_with_mutation_limit(fk.clone(), 2);
+        let busy = tokio::spawn(sched.submit("write_key_map".into(), json!({"tag":"m0","gate":1})));
+        assert_eq!(wait_started(&started).await, "m0");
+
+        let m1 = tokio::spawn(sched.submit("write_key_map".into(), json!({"tag":"m1"})));
+        let m2 = tokio::spawn(sched.submit("write_key_map".into(), json!({"tag":"m2"})));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let refused = sched
+            .submit("write_key_map".into(), json!({"tag":"m3"}))
+            .await
+            .unwrap_err();
+        match kind(&refused) {
+            Some(HostError::Conflict { message }) => {
+                assert!(message.contains("Mutation queue full"), "{message}");
+            }
+            other => panic!("expected conflict refusal, got {other:?}"),
+        }
+
+        gate.send(()).unwrap();
+        busy.await.unwrap().unwrap();
+        m1.await.unwrap().unwrap();
+        m2.await.unwrap().unwrap();
+        // Accepted mutations ran in FIFO order; refused job never executed.
+        assert_eq!(*fk.order.lock().unwrap(), vec!["m0", "m1", "m2"]);
     }
 }

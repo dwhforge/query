@@ -9,6 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, _electron as electron } from "@playwright/test";
+import { attachAppErrorGuard, raceAppError } from "./appErrors.mjs";
+
+export { attachAppErrorGuard, raceAppError } from "./appErrors.mjs";
 
 const frontendRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -173,50 +176,81 @@ function electronExecutable() {
  */
 export async function launchApp() {
   const host = ensureHostAndUiBuilt();
-  const home = prepareIsolatedHome();
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "dwh-e2e-ud-"));
   const electronBin = electronExecutable();
-  const app = await electron.launch({
-    executablePath: electronBin,
-    args: [
-      ".",
-      `--user-data-dir=${userData}`,
-      "--no-sandbox",
-      "--disable-gpu-sandbox",
-      "--disable-gpu",
-    ],
-    cwd: desktopRoot,
-    env: (() => {
-      const env = {
-        ...process.env,
-        HOME: home,
-        ELECTRON_DISABLE_SANDBOX: "1",
-        DWH_DEVTOOLS: "0",
-      };
-      // Prefer dist/index.html (no Vite) for deterministic smoke.
-      delete env.VITE_DEV_SERVER_URL;
-      // Agent / IDE shells often set this; Electron then behaves as Node and
-      // rejects --remote-debugging-port (Playwright cannot attach).
-      delete env.ELECTRON_RUN_AS_NODE;
-      delete env.NODE_OPTIONS;
-      return env;
-    })(),
-    timeout: 120_000,
-  });
-  const page = await app.firstWindow({ timeout: 120_000 });
-  await page.waitForLoadState("domcontentloaded");
-  // Menubar is always present once React mounts.
-  await page.getByRole("button", { name: "File" }).waitFor({
-    state: "visible",
-    timeout: 60_000,
-  });
-  // E2E hooks must exist — proves dist was built with DWH_E2E=1.
-  await page.waitForFunction(
-    () => typeof window.__dwhE2eOpenProject === "function",
-    null,
-    { timeout: 60_000 },
-  );
-  return { app, page, home, userData, host };
+  const attempts = 3;
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    const home = prepareIsolatedHome();
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "dwh-e2e-ud-"));
+    let app;
+    try {
+      app = await electron.launch({
+        executablePath: electronBin,
+        args: [
+          ".",
+          `--user-data-dir=${userData}`,
+          "--no-sandbox",
+          "--disable-gpu-sandbox",
+          "--disable-gpu",
+        ],
+        cwd: desktopRoot,
+        env: (() => {
+          const env = {
+            ...process.env,
+            HOME: home,
+            ELECTRON_DISABLE_SANDBOX: "1",
+            DWH_DEVTOOLS: "0",
+          };
+          // Prefer dist/index.html (no Vite) for deterministic smoke.
+          delete env.VITE_DEV_SERVER_URL;
+          // Agent / IDE shells often set this; Electron then behaves as Node and
+          // rejects --remote-debugging-port (Playwright cannot attach).
+          delete env.ELECTRON_RUN_AS_NODE;
+          delete env.NODE_OPTIONS;
+          return env;
+        })(),
+        timeout: 120_000,
+      });
+      const page = await app.firstWindow({ timeout: 120_000 });
+      // Prefer File menubar over domcontentloaded — Electron can miss load
+      // events under worker pressure / about:blank races.
+      await page.getByRole("button", { name: "File" }).waitFor({
+        state: "visible",
+        timeout: 90_000,
+      });
+      // E2E hooks must exist — proves dist was built with DWH_E2E=1.
+      await page.waitForFunction(
+        () => typeof window.__dwhE2eOpenProject === "function",
+        null,
+        { timeout: 60_000 },
+      );
+      // Unexpected red App ErrorBanner → abort the window so in-flight waits
+      // die quickly instead of burning the 30–180s expect/test timeout.
+      const errorGuard = attachAppErrorGuard(page, {
+        onUnexpected: async () => {
+          await app.close().catch(() => {});
+        },
+      });
+      page.__dwhAppErrorGuard = errorGuard;
+      return { app, page, home, userData, host, errorGuard };
+    } catch (err) {
+      lastErr = err;
+      await app?.close().catch(() => {});
+      for (const p of [home, userData]) {
+        try {
+          fs.rmSync(p, { recursive: true, force: true });
+        } catch {
+          /* ignore */
+        }
+      }
+      if (i + 1 < attempts) {
+        console.warn(
+          `launchApp attempt ${i + 1}/${attempts} failed: ${err?.message ?? err}; retrying…`,
+        );
+      }
+    }
+  }
+  throw lastErr;
 }
 
 /**
@@ -234,12 +268,18 @@ export async function openFixtureProject(page) {
   await page.evaluate((p) => {
     window.__dwhE2eOpenProject(p);
   }, projectPath);
-  await page.getByText(/Opened /, { timeout: 60_000 }).waitFor({
-    state: "visible",
-  });
-  await page
-    .getByRole("heading", { name: "supplier_products", exact: true })
-    .waitFor({ state: "visible", timeout: 60_000 });
+  await raceAppError(
+    page,
+    page.getByText(/Opened /, { timeout: 60_000 }).waitFor({
+      state: "visible",
+    }),
+  );
+  await raceAppError(
+    page,
+    page
+      .getByRole("heading", { name: "supplier_products", exact: true })
+      .waitFor({ state: "visible", timeout: 60_000 }),
+  );
   return { projectPath, dir };
 }
 
@@ -248,14 +288,27 @@ export async function openFixtureProject(page) {
  * @returns {Promise<{ app, page, home, userData, fixtureWorkDir, projectPath, host }>}
  */
 export async function launchIsolatedSession() {
-  const { app, page, home, userData, host } = await launchApp();
-  const { dir: fixtureWorkDir, projectPath } = await openFixtureProject(page);
-  return { app, page, home, userData, fixtureWorkDir, projectPath, host };
+  const launched = await launchApp();
+  const { dir: fixtureWorkDir, projectPath } = await openFixtureProject(launched.page);
+  // Always expose the guard (page.__dwhAppErrorGuard is the same instance).
+  return {
+    ...launched,
+    fixtureWorkDir,
+    projectPath,
+    errorGuard: launched.errorGuard ?? launched.page.__dwhAppErrorGuard,
+  };
 }
 
 export async function closeIsolatedSession(session) {
   if (!session) return;
-  await session.app?.close().catch(() => {});
+  const unexpected = session.errorGuard?.failure ?? null;
+  // Close the window first so any in-flight locator waits in the error guard
+  // abort; then stop the watcher (must not sit on a long detached wait).
+  await Promise.race([
+    session.app?.close().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 15_000)),
+  ]);
+  await session.errorGuard?.stop?.().catch(() => {});
   for (const p of [session.home, session.userData, session.fixtureWorkDir]) {
     try {
       if (p) fs.rmSync(p, { recursive: true, force: true });
@@ -263,6 +316,7 @@ export async function closeIsolatedSession(session) {
       /* ignore */
     }
   }
+  if (unexpected) throw unexpected;
 }
 
 export async function openCreateWizard(page) {

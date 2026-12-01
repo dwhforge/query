@@ -10,6 +10,7 @@
 //! A domain *refusal* is a normal `refused` response with a message (never a transport error).
 
 use crate::error::{HostError, RpcError};
+use serde_json::Value;
 use dwh_engine::{
     confirm_frozen_check_remap, plan_batch_tuple_mapping, plan_tuple_mapping, resolve_tuple_mapping,
     ConfirmRemapPlan, MatchingMergeItem, OpenTabDraft, TupleMappingPlan, TupleMappingResolution,
@@ -26,16 +27,7 @@ use dwh_pipeline::{
     MappingCreatePlan, Project, SchemaEvidence, Workspace,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use ts_rs::TS;
-
-fn decode<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError> {
-    serde_json::from_value(args).map_err(|e| RpcError::from(HostError::validation(e.to_string())))
-}
-
-fn encode<T: Serialize>(value: T, what: &'static str) -> Result<Value, RpcError> {
-    serde_json::to_value(value).map_err(|e| RpcError::from(HostError::internal(e.to_string(), what)))
-}
 
 // ---------------------------------------------------------------------------
 // mapping_tuple_plan — full-tuple plan / resolve (db-free, workspace only)
@@ -86,8 +78,7 @@ pub enum MappingTuplePlanResponse {
     Refused { message: String },
 }
 
-pub fn handle_tuple_plan(args: Value) -> Result<Value, RpcError> {
-    let a: MappingTuplePlanArgs = decode(args)?;
+pub fn tuple_plan(a: MappingTuplePlanArgs) -> Result<MappingTuplePlanResponse, RpcError> {
     let out = match a.op {
         MappingTuplePlanOp::Resolve { probe, strict } => match resolve_tuple_mapping(&a.workspace, &probe, strict) {
             Ok(resolution) => MappingTuplePlanResponse::Resolution { resolution },
@@ -108,7 +99,7 @@ pub fn handle_tuple_plan(args: Value) -> Result<Value, RpcError> {
             }
         }
     };
-    encode(out, "mapping_tuple_plan_encode")
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -230,8 +221,7 @@ pub enum MappingApplyResponse {
     },
 }
 
-pub fn handle_apply_plan(args: Value) -> Result<Value, RpcError> {
-    let a: MappingApplyArgs = decode(args)?;
+pub fn apply_plan(a: MappingApplyArgs) -> Result<MappingApplyResponse, RpcError> {
     let project = a.project;
     let out = match a.op {
         MappingApplyOp::Resolve { map, ctx, side, choice } => {
@@ -266,7 +256,7 @@ pub fn handle_apply_plan(args: Value) -> Result<Value, RpcError> {
         MappingApplyOp::JoinBindings {} => MappingApplyResponse::JoinBindings { bindings: join_map_bindings(&project.workspace) },
         MappingApplyOp::JoinStep { ctx } => MappingApplyResponse::JoinStep { index: resolve_join_step(&project.workspace, &ctx) },
     };
-    encode(out, "mapping_apply_plan_encode")
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -330,8 +320,7 @@ pub enum MappingCreateResponse {
     Refused { message: String },
 }
 
-pub fn handle_create_plan(args: Value) -> Result<Value, RpcError> {
-    let a: MappingCreateArgs = decode(args)?;
+pub fn create_plan(a: MappingCreateArgs) -> Result<MappingCreateResponse, RpcError> {
     let out = match a.op {
         MappingCreateOp::Evidence { query_id, output_columns, upstream_columns } => {
             match make_schema_evidence(&a.project.workspace, &query_id, output_columns, upstream_columns) {
@@ -352,7 +341,7 @@ pub fn handle_create_plan(args: Value) -> Result<Value, RpcError> {
             MappingCreateResponse::Committed { project, result }
         }
     };
-    encode(out, "mapping_create_plan_encode")
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -440,8 +429,7 @@ pub enum MappingCheckGateResponse {
     Refused { message: String },
 }
 
-pub fn handle_check_gate(args: Value) -> Result<Value, RpcError> {
-    let a: MappingCheckGateArgs = decode(args)?;
+pub fn check_gate(a: MappingCheckGateArgs) -> Result<MappingCheckGateResponse, RpcError> {
     let project = a.project;
     let ws = &project.workspace;
     let out = match a.op {
@@ -482,13 +470,36 @@ pub fn handle_check_gate(args: Value) -> Result<Value, RpcError> {
             MappingCheckGateResponse::Committed { project, result }
         }
     };
-    encode(out, "mapping_check_gate_encode")
+    Ok(out)
+}
+
+fn wire_value<A: serde::de::DeserializeOwned, R: Serialize>(
+    f: fn(A) -> Result<R, RpcError>,
+    args: Value,
+) -> Result<Value, RpcError> {
+    let a = serde_json::from_value(args)
+        .map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+    serde_json::to_value(f(a)?).map_err(|e| RpcError::internal(e.to_string(), "mapping_serialize"))
+}
+
+/// Value-in / Value-out adapters for legacy `api.rs` dispatch arms.
+pub fn handle_tuple_plan(args: Value) -> Result<Value, RpcError> {
+    wire_value(tuple_plan, args)
+}
+pub fn handle_apply_plan(args: Value) -> Result<Value, RpcError> {
+    wire_value(apply_plan, args)
+}
+pub fn handle_create_plan(args: Value) -> Result<Value, RpcError> {
+    wire_value(create_plan, args)
+}
+pub fn handle_check_gate(args: Value) -> Result<Value, RpcError> {
+    wire_value(check_gate, args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     fn project() -> Value {
         json!({
@@ -542,7 +553,7 @@ mod tests {
         .unwrap();
         assert_eq!(refused["kind"], "refused");
         match handle_tuple_plan(json!({ "workspace": ws, "op": { "op": "nope" } })) {
-            Err(e) => assert!(matches!(e.detail(), Some(HostError::Validation { .. }))),
+            Err(e) => assert!(matches!(e.detail(), HostError::Validation { .. })),
             Ok(_) => panic!("unknown op must fail"),
         }
         let gone = handle_apply_plan(json!({

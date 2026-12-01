@@ -9,9 +9,11 @@ use std::path::Path;
 /// Conflict copies live outside dbt resource dirs so `dbt seed` never loads them.
 pub const KEYMAP_CONFLICT_DIR: &str = ".dwhforge/keymap-conflicts";
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct KeyMapSyncResult {
+    #[ts(type = "number")]
     pub updated_maps: usize,
+    #[ts(type = "number")]
     pub created_maps: usize,
     pub seed_files: Vec<String>,
 }

@@ -1298,9 +1298,11 @@ export function MatchingWorkspace({
                   : ""
               }`}
             >
-            {/* SetView owns Basic set-first review. Advanced still uses explorers
-                until residual lookup/inspector chrome is migrated (ADR-0051). */}
-            {session.basicRun && !session.advancedRun ? (
+            {/* ADR-0051 SetView is the Basic set-first default. ADR-0052 record
+                explorers remain available via "Browse records" so reverse
+                investigation / workbench E2E keep a real Host path without
+                forcing Advanced acquisition. */}
+            {session.basicRun && !session.advancedRun && session.reviewLayout !== "explorers" ? (
               <MatchingSetView
                 session={session}
                 checked={selectedIds}
@@ -1313,6 +1315,7 @@ export function MatchingWorkspace({
                 onPin={setPinnedEvaluation}
                 showReview={showFinal} onShowReview={setShowFinal} reviewResult={previewResult} reviewError={previewError}
                 onAgreeReplace={agreeReplace}
+                onBrowseRecords={() => onChange({ ...session, reviewLayout: "explorers" })}
               />
             ) : !hasProposals ? (
               <>
@@ -1377,7 +1380,9 @@ export function MatchingWorkspace({
                 <div className="flex h-[190px] max-h-[23%] min-h-[145px] shrink-0 flex-col overflow-hidden border-t border-slate-800">
                   <RelationshipInspector key={session.id} session={session} baseline={baseline}
                     focusEpoch={focusEpoch} browsedTarget={rightFocus ?? selectedRight} autoPickedTargetId={!rightFocus ? selectedRight?.targetId : undefined} onLookupAdvanced={onLookupAdvanced} proposal={selected} onChange={changeReview} onInspectTarget={inspectRight}
-                    onAgreeReplace={agreeReplace} />
+                    onAgreeReplace={agreeReplace}
+                    advanceAfterConfirm={advanceAfterConfirm}
+                    onAdvanceAfterConfirm={setAdvanceAfterConfirm} />
                 </div>
 
                 <div className="shrink-0 space-y-1 border-t border-slate-800 p-1.5">

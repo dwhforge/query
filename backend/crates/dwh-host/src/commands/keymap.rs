@@ -9,7 +9,6 @@ use dwh_engine::{
 use dwh_pipeline::pg_import::source_write_refusal;
 use dwh_pipeline::{KeyMapDef, KeyMapStorage};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use ts_rs::TS;
 
 /// IPC args for `read_key_map` / `write_key_map` (ADR-0029 wire DTO).
@@ -46,7 +45,7 @@ pub struct KeyMapWhArgs {
 }
 
 fn map_keymap_engine_err(e: String) -> RpcError {
-    if e.contains("refused:") || e.contains("concurrently") || e.contains("hash mismatch") {
+    if crate::error::is_engine_conflict_message(&e) {
         HostError::conflict(e).into()
     } else if e.contains("invalid") || e.contains("missing") {
         HostError::validation(e).into()
@@ -55,34 +54,30 @@ fn map_keymap_engine_err(e: String) -> RpcError {
     }
 }
 
-pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcError> {
+pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapWriteResult, RpcError> {
     if matches!(args.key_map.storage, KeyMapStorage::Source { .. }) {
         if let Some(reason) = source_write_refusal(args.import_registry.as_ref(), &args.key_map) {
             return Err(HostError::validation(reason).into());
         }
     }
-    let out: KeyMapWriteResult = run_write_key_map_with_delta(
+    run_write_key_map_with_delta(
         db,
         &args.key_map,
         &args.connection_string,
         args.delta.as_ref(),
         args.expected_content_hash.as_deref(),
     )
-    .map_err(map_keymap_engine_err)?;
-    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+    .map_err(map_keymap_engine_err)
 }
 
-pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<Value, RpcError> {
+pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapReadResult, RpcError> {
     let q = KeyMapReadQuery {
         limit: args.limit,
         offset: args.offset,
         from_prefix: args.from_prefix,
         from_exact: args.from_exact,
     };
-    let out: KeyMapReadResult =
-        run_read_key_map_paged(db, &args.key_map, &args.connection_string, &q)
-            .map_err(map_keymap_engine_err)?;
-    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+    run_read_key_map_paged(db, &args.key_map, &args.connection_string, &q).map_err(map_keymap_engine_err)
 }
 
 #[cfg(test)]

@@ -56,7 +56,7 @@ export {
   type ProjectRefContext,
   type PreviewWorkspaceOpts,
 } from "./rpc/hostOperations";
-export { createInvoker, createDynamicInvoker, type Invoker, type DynamicInvoker } from "./rpc/createInvoker";
+export { createInvoker } from "./rpc/createInvoker";
 export type { TypedInvoker, WireInvoke, HostCommandName, HostCommandRequest, HostCommandResponse } from "./rpc/typedInvoke";
 export { checkHostApiCompat, assertHostApiCompatible, HostApiMismatchError } from "./rpc/hostApiCompat";
 export {

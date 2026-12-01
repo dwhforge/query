@@ -7,16 +7,18 @@ use dwh_pipeline::{DbtTarget, DestinationKind, ExecutionEngine, WarehouseDialect
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
 
 /// OpenAI-compatible chat endpoint. Empty until the user fills Connect LLM.
 /// `api_key` stays in this file (mode 0600 once set).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LlmSettings {
     #[serde(default)]
     pub base_url: String,
     #[serde(default)]
     pub model: String,
     /// Bearer token. Empty means the Join Lens chat is not connected.
+    /// Cleared on `get_app_settings` responses.
     #[serde(default)]
     pub api_key: String,
 }
@@ -33,7 +35,7 @@ impl Default for LlmSettings {
 
 pub const RECENT_PROJECTS_MAX: usize = 10;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct AppSettings {
     #[serde(default)]
     pub default_target_dialect: WarehouseDialect,
@@ -41,8 +43,10 @@ pub struct AppSettings {
     pub default_dbt_target: DbtTarget,
     /// Soft-migrate: absent in old files → derive from `default_target_dialect`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub default_execution_engine: Option<ExecutionEngine>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub default_destination_kind: Option<DestinationKind>,
     /// Absolute path to a Python venv root that contains `bin/dbt` (or Windows `Scripts`).
     #[serde(default)]
@@ -53,8 +57,10 @@ pub struct AppSettings {
     #[serde(default)]
     pub recent_projects: Vec<String>,
     #[serde(default = "default_explorer_width")]
+    #[ts(type = "number")]
     pub explorer_width_px: u32,
     #[serde(default = "default_inspector_width")]
+    #[ts(type = "number")]
     pub inspector_width_px: u32,
     #[serde(default)]
     pub llm: LlmSettings,

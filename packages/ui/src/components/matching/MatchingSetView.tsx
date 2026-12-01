@@ -30,6 +30,8 @@ type Props = {
   reviewResult?: MatchingAuthorizeJoinSaveResult;
   reviewError?: string;
   onAgreeReplace: (token: string) => void;
+  /** ADR-0052: switch Basic SetView to LEFT/RIGHT record explorers. */
+  onBrowseRecords?: () => void;
 };
 
 const categories = ["all", "proposed", "ambiguous", "below_threshold", "no_proposal", "incomplete", "confirmed_draft", "other"] as const;
@@ -41,7 +43,7 @@ function category(row: SetEvaluationRow): Category {
   return row.outcome as Category;
 }
 
-export function MatchingSetView({ session, checked, onChecked, onChange, onCommit, commitBlocked, commitReason, previous, onPin, showReview, onShowReview, reviewResult, reviewError, onAgreeReplace }: Props) {
+export function MatchingSetView({ session, checked, onChecked, onChange, onCommit, commitBlocked, commitReason, previous, onPin, showReview, onShowReview, reviewResult, reviewError, onAgreeReplace, onBrowseRecords }: Props) {
   const evaluation = useMemo(() => evaluationFromSession(session), [session]);
   const [filter, setFilter] = useState<Category>("all");
   const [query, setQuery] = useState("");
@@ -107,6 +109,11 @@ export function MatchingSetView({ session, checked, onChecked, onChange, onCommi
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-[12px] text-teal-100">Relationship set · {current.producer === "basic" ? "Basic" : "Advanced"}</strong>
         <span className="text-slate-400">Rule revision {current.planRevision} · {current.sourceScope} LEFT scope · {stats.acquiredKeys} keys / {stats.acquiredSourceRows} input rows</span>
+        {onBrowseRecords && (
+          <button type="button" data-testid="matching-browse-records"
+            className="rounded border border-teal-800/60 px-2 py-1 text-teal-100"
+            onClick={onBrowseRecords}>Browse records</button>
+        )}
         <button type="button" className="ml-auto rounded border border-slate-700 px-2 py-1 text-teal-100"
           onClick={() => onPin(current)}>Pin this evaluation as A</button>
       </div>

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A selectable relation in a Postgres database (table, view, …).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ts_rs::TS)]
 pub struct PostgresObject {
     pub schema: String,
     pub name: String,
@@ -20,11 +20,12 @@ pub struct PostgresObject {
 }
 
 /// Column from `information_schema.columns` for a Postgres relation.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ts_rs::TS)]
 pub struct PostgresColumn {
     pub name: String,
     pub data_type: String,
     pub is_nullable: bool,
+    #[ts(type = "number")]
     pub ordinal_position: i64,
     /// True for IDENTITY / serial-like defaults (ADR-0022 wizard excludes by default).
     #[serde(default)]

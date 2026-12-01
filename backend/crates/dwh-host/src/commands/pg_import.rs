@@ -9,13 +9,19 @@ use dwh_pipeline::pg_import::{
 };
 use dwh_pipeline::{commit_pg_import, import_fingerprint, Project};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+
 use ts_rs::TS;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]
-struct ProjectArgs {
-    project: Project,
+pub struct PgImportFingerprintArgs {
+    pub project: Project,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PgImportFingerprintResult {
+    pub fingerprint: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
@@ -87,14 +93,13 @@ impl From<(PgRelationSnapshot, bool)> for PgImportScanHit {
     }
 }
 
-pub fn pg_import_fingerprint(args: Value) -> Result<Value, RpcError> {
-    let a: ProjectArgs = serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
-    Ok(json!({ "fingerprint": import_fingerprint(&a.project) }))
+pub fn pg_import_fingerprint(a: PgImportFingerprintArgs) -> Result<PgImportFingerprintResult, RpcError> {
+    Ok(PgImportFingerprintResult {
+        fingerprint: import_fingerprint(&a.project),
+    })
 }
 
-pub fn scan_pg_import(db: &DbSession, args: Value) -> Result<Value, RpcError> {
-    let a: PgImportScanArgs =
-        serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
+pub fn scan_pg_import(db: &DbSession, a: PgImportScanArgs) -> Result<Vec<PgImportScanHit>, RpcError> {
     let pairs: Vec<(String, String)> = a
         .relations
         .into_iter()
@@ -118,13 +123,11 @@ pub fn scan_pg_import(db: &DbSession, args: Value) -> Result<Value, RpcError> {
             PgImportScanHit::from((snapshot, rule_match))
         })
         .collect();
-    serde_json::to_value(hits).map_err(|e| RpcError::from(e.to_string()))
+    Ok(hits)
 }
 
-pub fn diagnose_pg_import(db: &DbSession, args: Value) -> Result<Value, RpcError> {
-    let a: PgImportDiagnoseArgs =
-        serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
-    let out: MappingKeyDiagnosis = diagnose_mapping_relation(
+pub fn diagnose_pg_import(db: &DbSession, a: PgImportDiagnoseArgs) -> Result<MappingKeyDiagnosis, RpcError> {
+    Ok(diagnose_mapping_relation(
         db,
         &a.connection_string,
         &a.schema,
@@ -133,13 +136,10 @@ pub fn diagnose_pg_import(db: &DbSession, args: Value) -> Result<Value, RpcError
         &a.output_columns,
         a.valid_from.as_deref(),
         a.valid_to.as_deref(),
-    )?;
-    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+    )?)
 }
 
-pub fn commit_pg_import_cmd(db: &DbSession, args: Value) -> Result<Value, RpcError> {
-    let a: PgImportCommitArgs =
-        serde_json::from_value(args).map_err(|e| RpcError::from(e.to_string()))?;
+pub fn commit_pg_import_cmd(db: &DbSession, a: PgImportCommitArgs) -> Result<PgImportOutcome, RpcError> {
     let present: Vec<(String, String)> = a
         .plan
         .relations
@@ -154,15 +154,13 @@ pub fn commit_pg_import_cmd(db: &DbSession, args: Value) -> Result<Value, RpcErr
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
-                RpcError::from("connection string is required to recheck metadata".to_string())
+                RpcError::validation("connection string is required to recheck metadata")
             })?;
         let fresh = scan_postgres_import(db, dsn, &present)?;
         metadata_matches(&a.plan, &fresh)?;
         let mut plan = a.plan;
         adopt_fresh_write_metadata(&mut plan, &fresh);
-        let out: PgImportOutcome = commit_pg_import(&a.project, &plan)?;
-        return serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()));
+        return Ok(commit_pg_import(&a.project, &plan)?);
     }
-    let out: PgImportOutcome = commit_pg_import(&a.project, &a.plan)?;
-    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+    Ok(commit_pg_import(&a.project, &a.plan)?)
 }

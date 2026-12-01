@@ -24,10 +24,14 @@ const conflict = normalizeHostReject({
 });
 assert(isHostConflict(conflict), "conflict");
 
-assert(
-  isHostCancelled(new Error("Preview superseded.")),
-  "legacy cancelled string",
-);
+// No message-regex fallback (X-025): kind-less errors are never cancelled/conflict.
+assert(!isHostCancelled(new Error("Preview superseded.")), "no legacy cancelled string");
+assert(!isHostCancelled(new HostRpcError("Preview cancelled.")), "kind-less HostRpcError not cancelled");
+assert(!isHostConflict(new HostRpcError("refused: hash mismatch concurrently")), "kind-less not conflict");
+assert(!isHostCancelled("superseded"), "bare string not cancelled");
+const aborted = new Error("aborted");
+aborted.name = "AbortError";
+assert(isHostCancelled(aborted), "explicit client AbortError is cancelled");
 
 const ok = unpackInvokeReply({ ok: true as const, result: { n: 1 } });
 assert(ok.n === 1, "ok envelope");

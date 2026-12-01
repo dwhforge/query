@@ -133,6 +133,8 @@ export type MatchingTabSession = {
   basicRun?: MatchingBasicRun;
   /** Basic is the easy default. Advanced is enabled only by explicit plan confirmation. */
   matchingMode?: "basic" | "advanced";
+  /** ADR-0052: Basic defaults to SetView; explorers are an explicit browse mode. */
+  reviewLayout?: "set" | "explorers";
   advancedRun?: {
     id: string; evidenceRevision: number;
     snapshot: import("./joinSnapshot").MatchingJoinSnapshot;

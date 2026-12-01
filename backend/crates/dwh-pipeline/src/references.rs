@@ -18,8 +18,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
 pub enum ReferenceState {
     Ready,
     UpdateAvailable,
@@ -29,7 +30,7 @@ pub enum ReferenceState {
     InvalidDependencyGraph,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ReferenceStatus {
     pub reference_id: String,
     pub state: ReferenceState,
@@ -1613,8 +1614,9 @@ fn materialize_map_for_reference(
 }
 
 /// Result of copying one external definition into the consumer (ADR-0025).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(tag = "kind", rename_all = "snake_case")]
 pub enum CopiedObject {
     Query { query: QueryDef },
     Mapping { key_map: KeyMapDef },

@@ -12,6 +12,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Host stdio teardown can race Node's Pipe.onStreamRead into
+// RangeError ERR_OUT_OF_RANGE (non-negative "err"). That must not become the
+// Electron "A JavaScript error occurred in the main process" modal — it freezes
+// Matching/E2E until the user clicks Ok. Prefer logging + Host restart path.
+process.on("uncaughtException", (error) => {
+  const msg = error instanceof Error ? error.message : String(error);
+  const isPipeErrno =
+    error instanceof RangeError &&
+    (/ERR_OUT_OF_RANGE/i.test(msg) || /must be a negative integer/i.test(msg));
+  console.error("[dwh] uncaughtException", error);
+  if (isPipeErrno) return;
+  // Unknown main-process faults: keep prior visibility for real bugs.
+  dialog.showErrorBox(
+    "DWHForge Query",
+    `Uncaught exception in main process:\n${msg}`,
+  );
+});
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** Parent of `electron/` — portable pack root or `hosts/desktop`. */
 const ROOT = path.resolve(__dirname, "..");

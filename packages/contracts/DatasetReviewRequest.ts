@@ -5,4 +5,4 @@
  * Confirm requires exact candidate membership in the scored set; no renderer-provided
  * outputs or identity are trusted. Mapping writes remain a separate guarded operation.
  */
-export type DatasetReviewRequest = { runId: string, leftId: bigint, rightId: number | null, action: string, };
+export type DatasetReviewRequest = { runId: string, leftId: number, rightId?: number, action: string, };

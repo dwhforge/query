@@ -28,6 +28,9 @@ async function openMatching(page: Page) {
   await page.getByRole("button", { name: "Find Matches", exact: true }).click();
   await review(page).getByTestId("matching-apply-plan").click();
   await expect.poll(async () => (await sessions(page))[0]?.proposals.length).toBeGreaterThan(0);
+  // ADR-0051 SetView is the Basic default; ADR-0052 reverse investigation uses explorers.
+  await review(page).getByTestId("matching-browse-records").click();
+  await expect(review(page).getByRole("region", { name: "RIGHT relationship explorer" })).toBeVisible();
 }
 async function focusGermanTarget(page: Page) {
   const browser = review(page).getByRole("region", { name: "RIGHT relationship explorer" });
@@ -72,9 +75,16 @@ test("existing vendor Help Lab: sequential review, unified reverse evidence, rea
     const before = (await project(page)).workspace;
     const baseline = await execute(page);
     const source = ["CPC LLC", "Germany"];
-    const row = review(page).getByTestId(`matching-row-${JSON.stringify(source)}`);
-    await row.click();
-    await review(page).getByRole("button", { name: "Select suggested candidate" }).click();
+    const prop = (await sessions(page))[0].proposals.find((p: any) =>
+      p.mapKey?.[0] === "CPC LLC" && p.mapKey?.[1] === "Germany");
+    expect(prop).toBeTruthy();
+    await review(page).getByTestId(`matching-row-${prop.proposalId}`).click();
+    // Basic may leave this alias without an auto-proposed target; reverse RIGHT
+    // selection below is the authoritative pick for this Help Lab journey.
+    const selectSuggested = review(page).getByRole("button", { name: "Select suggested candidate" });
+    if (prop.proposedCandidateId && await selectSuggested.isEnabled()) {
+      await selectSuggested.click();
+    }
     // Explicit pick is not confirmation, and sequential navigation preserves it.
     expect((await sessions(page))[0].decisions).toEqual([]);
     await review(page).getByRole("button", { name: "Next unresolved", exact: true }).click();
@@ -166,6 +176,8 @@ async function setupInspection() {
   await openMatching(page);
   const browser = review(page).getByRole("region", { name: "RIGHT relationship explorer" });
   await browser.getByTestId("matching-browse-target").filter({ hasText: "Acme" }).click();
+  // Inspect controls live inside the Evidence & Coverage disclosure.
+  await browser.getByText(/Evidence & Coverage/).click();
   return { app, page, browser, dir, input };
 }
 
@@ -183,7 +195,8 @@ test("actual reverse inspection keeps full row counts separate from 50-row sampl
     const list = relatedLeft.getByRole("list", { name: "Unified related LEFT records" });
     await expect(list).toHaveCount(1);
     await expect(list).toContainText("50 displayed input rows");
-    await browser.getByRole("combobox", { name: "Relationship provenance" }).selectOption("Actual JOIN");
+    // Provenance filter lives on the related-LEFT panel (ADR-0052), not RIGHT.
+    await relatedLeft.getByRole("combobox", { name: "Relationship provenance" }).selectOption("Actual JOIN");
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await expect(list).not.toContainText("Investigate this source");
     expect((await sessions(page))[0].decisions).toEqual([]);

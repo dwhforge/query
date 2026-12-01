@@ -161,12 +161,14 @@ test.describe("safe Help Lab project replacement", () => {
   });
 
   test("failed Save leaves the current project intact and permits retry", async () => {
-    const { page, app, fixtureWorkDir } = session;
+    const { page, app, fixtureWorkDir, errorGuard } = session;
     await editProject(page, { root_path: undefined });
     await savePicker(app, fixtureWorkDir); // A directory is not a writable project file.
     await openReconLab(page);
     const before = await currentProject(page);
+    errorGuard.allow([/Is a directory|os error 21/i]);
     await switchDialog(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/Is a directory|os error 21/i).first()).toBeVisible();
     expect(await currentProject(page)).toEqual(before);
     await openReconLab(page);
@@ -182,7 +184,7 @@ test.describe("safe Help Lab project replacement", () => {
   });
 
   test("Open uses the same Cancel and failed-load protection", async () => {
-    const { page, app, fixtureWorkDir } = session;
+    const { page, app, fixtureWorkDir, errorGuard } = session;
     await editProject(page);
     const before = await currentProject(page);
     await openPicker(app, path.join(fixtureWorkDir, "missing.dwhproj.json"));
@@ -190,8 +192,10 @@ test.describe("safe Help Lab project replacement", () => {
     await expect(switchDialog(page)).toBeVisible();
     await switchDialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
     expect(await currentProject(page)).toEqual(before);
+    errorGuard.allow([/No such file|os error 2/i]);
     await fileMenu(page, /^Open…/);
     await switchDialog(page).getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/No such file|os error 2/i).first()).toBeVisible();
     // A completed preview must not erase an unrelated project-load failure.
     const recompute = page.getByTestId("preview-recompute");
@@ -215,7 +219,7 @@ test.describe("safe Help Lab project replacement", () => {
   });
 
   test("Mapping drafts survive Cancel and are not silently treated as project Save", async () => {
-    const { page } = session;
+    const { page, errorGuard } = session;
     await openReconLab(page);
     await expect.poll(async () => (await currentProject(page)).name).toBe("demo_recon_ship_sales");
     const lab = await currentProject(page);
@@ -229,7 +233,12 @@ test.describe("safe Help Lab project replacement", () => {
     await page.getByTestId(`pg-keymap-${map.name}`).click();
     await expect(cell).toHaveValue("unsaved_mapping_value");
     await openReconLab(page);
+    // Refusal lands on App ErrorBanner — allow before Save.
+    const guard = errorGuard ?? (page as any).__dwhAppErrorGuard;
+    if (!guard) throw new Error("app error guard missing");
+    guard.allow([/Save Mapping and Matching drafts in their editors first/i]);
     await switchDialog(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/Save Mapping and Matching drafts in their editors first/)).toBeVisible();
     expect((await currentProject(page)).project_uid).toBe(lab.project_uid);
     await page.getByTestId(`pg-keymap-${map.name}`).click();
@@ -249,11 +258,13 @@ test.describe("safe Help Lab project replacement", () => {
   });
 
   test("failed Open Recent still prunes the unavailable recent entry", async () => {
-    const { page, projectPath } = session;
+    const { page, projectPath, errorGuard } = session;
     fs.unlinkSync(projectPath);
+    errorGuard.allow([/No such file|os error 2/i]);
     await page.getByRole("button", { name: "File", exact: true }).click();
     await page.getByRole("button", { name: /Open Recent/ }).hover();
     await page.locator("button[title]").filter({ hasText: projectPath }).click();
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/No such file|os error 2/i).first()).toBeVisible();
     await page.getByRole("button", { name: "File", exact: true }).click();
     await page.getByRole("button", { name: /Open Recent/ }).hover();
@@ -261,12 +272,14 @@ test.describe("safe Help Lab project replacement", () => {
   });
 
   test("load failure after successful Save keeps the saved working project open", async () => {
-    const { page, app, projectPath, fixtureWorkDir } = session;
+    const { page, app, projectPath, fixtureWorkDir, errorGuard } = session;
     await editProject(page);
     const uid = (await currentProject(page)).project_uid;
     await openPicker(app, path.join(fixtureWorkDir, "missing.dwhproj.json"));
     await fileMenu(page, /^Open…/);
+    errorGuard.allow([/No such file|os error 2/i]);
     await switchDialog(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/No such file|os error 2/i).first()).toBeVisible();
     expect(JSON.parse(fs.readFileSync(projectPath, "utf8")).workspace.queries[0].name).toBe("unsaved_work");
     expect((await currentProject(page)).project_uid).toBe(uid);

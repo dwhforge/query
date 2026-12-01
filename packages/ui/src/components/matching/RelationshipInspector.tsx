@@ -19,6 +19,8 @@ export function RelationshipInspector({
   focusEpoch,
   browsedTarget,
   autoPickedTargetId,
+  advanceAfterConfirm,
+  onAdvanceAfterConfirm,
 }: {
   session: MatchingTabSession;
   onLookupAdvanced?: (proposalId: string, page: MatchingLookupPage) => Promise<MatchingJoinLookupResult>;
@@ -31,6 +33,9 @@ export function RelationshipInspector({
   proposal: MatchingProposalView | null;
   onChange: (s: MatchingTabSession) => void;
   onAgreeReplace: (token: string) => void;
+  /** ADR-0052: keep sequential-advance control visible while RIGHT-focused. */
+  advanceAfterConfirm?: boolean;
+  onAdvanceAfterConfirm?: (next: boolean) => void;
 }) {
   // Temporary picks are per-source and per-run (the parent keys this panel by run).
   // They never mutate producer suggestions or the authoritative decision ledger.
@@ -240,6 +245,12 @@ export function RelationshipInspector({
       <button type="button" className="rounded border border-teal-700 p-2 disabled:opacity-40"
         disabled={!picked || candidateLocked || !!decision || !!sourceBlock || !!tupleMappingBlock(picked.outputValues) || (!!browsedTarget && picked.candidateId !== browsedTarget.candidateId)}
         onClick={confirmPicked}>Confirm selected candidate</button>
+      {onAdvanceAfterConfirm && (
+        <label className="text-[11px] text-slate-300">
+          <input type="checkbox" checked={!!advanceAfterConfirm}
+            onChange={e => onAdvanceAfterConfirm(e.target.checked)} /> Advance after confirm
+        </label>
+      )}
       </section>
       {(session.basicRun ?? session.advancedRun) && <section aria-label="Candidate evidence" className="space-y-2">
         <p>{proposal.coverage?.rightRetrieved}/{proposal.coverage?.rightTotal ?? "unknown"} retrieved right tuples · {proposal.coverage?.shortlistOmitted ?? 0} alternatives omitted from display · {proposal.coverage?.competitorsUnknown ?? "unknown"} unknown competitors</p>

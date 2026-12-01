@@ -14,7 +14,6 @@ use dwh_engine::{
 };
 use dwh_pipeline::{PgImportRegistry, Workspace};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
@@ -115,7 +114,10 @@ pub struct MatchingJoinVerifyDecision {
 }
 
 fn default_verify_confirm_mode() -> MatchingConfirmMode {
-    MatchingConfirmMode::Manual
+    // Absent confirmMode is Automatic: beyond-shortlist targets require an explicit
+    // manualLookup (or confirmMode=manual with allowlist install). Matches Host wire
+    // tests and ADR-0050/0051 freshness for unattended verify.
+    MatchingConfirmMode::Automatic
 }
 
 pub fn matching_acquire_join(
@@ -252,16 +254,10 @@ fn candidate_in_fresh_deterministic_shortlist(
             return true;
         }
     }
-    if proposal.proposed_candidate_id.as_deref() == Some(candidate.candidate_id.as_str())
+    // Only the ranked shortlist / proposed id — not the full candidate registry
+    // (lookup-installed rows live there and must not satisfy Automatic freshness).
+    proposal.proposed_candidate_id.as_deref() == Some(candidate.candidate_id.as_str())
         || proposal.proposed_candidate_id.as_deref() == Some(det_id.as_str())
-    {
-        return true;
-    }
-    fresh
-        .retrieval
-        .candidates
-        .iter()
-        .any(|c| c.candidate_id == candidate.candidate_id || c.target_id == candidate.target_id)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -654,10 +650,21 @@ pub fn matching_lookup_join_candidates(
     matching_lookup_page(&fresh, &lookup.source_parts, &lookup.page)
 }
 
+/// `matching_run_cache_evict` response: cache occupancy after the eviction.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchingRunCacheEvictResult {
+    pub ok: bool,
+    #[ts(type = "number")]
+    pub cached_runs: usize,
+    #[ts(type = "number")]
+    pub cached_bytes: usize,
+}
+
 pub fn matching_run_cache_evict(
     cache: &mut crate::matching_run_cache::MatchingRunCache,
     args: MatchingRunCacheEvictArgs,
-) -> Result<Value, RpcError> {
+) -> Result<MatchingRunCacheEvictResult, RpcError> {
     use crate::matching_run_cache::MatchingRunCache;
     let pk = MatchingRunCache::project_key(args.project_uid.as_deref(), args.project_file.as_deref());
     if args.all_for_project {
@@ -669,11 +676,11 @@ pub fn matching_run_cache_evict(
     } else {
         return Err(HostError::validation("matching_run_cache_evict requires sessionId or allForProject").into());
     }
-    Ok(serde_json::json!({
-        "ok": true,
-        "cachedRuns": cache.len(),
-        "cachedBytes": cache.total_bytes(),
-    }))
+    Ok(MatchingRunCacheEvictResult {
+        ok: true,
+        cached_runs: cache.len(),
+        cached_bytes: cache.total_bytes(),
+    })
 }
 
 fn map_err(e: MatchingValidateError) -> RpcError {
@@ -693,13 +700,12 @@ pub struct MatchingCapsDto {
     pub max_llm_calls_per_run: u32,
 }
 
-pub fn matching_retrieve_cmd(args: MatchingRetrieveRequest) -> Result<Value, RpcError> {
-    let out = matching_retrieve(args).map_err(|e| RpcError::from(HostError::validation(e)))?;
-    serde_json::to_value(out).map_err(|e| RpcError::from(e.to_string()))
+pub fn matching_retrieve_cmd(args: MatchingRetrieveRequest) -> Result<dwh_engine::MatchingRetrieveResult, RpcError> {
+    matching_retrieve(args).map_err(|e| RpcError::from(HostError::validation(e)))
 }
 
-pub fn matching_caps() -> Result<Value, RpcError> {
-    let dto = MatchingCapsDto {
+pub fn matching_caps() -> Result<MatchingCapsDto, RpcError> {
+    Ok(MatchingCapsDto {
         trial_unique_keys: TRIAL_UNIQUE_KEYS as u32,
         mass_run_unique_keys: MASS_RUN_UNIQUE_KEYS as u32,
         retrieval_shortlist_per_key: RETRIEVAL_SHORTLIST_PER_KEY as u32,
@@ -708,8 +714,7 @@ pub fn matching_caps() -> Result<Value, RpcError> {
         parallel_llm_requests: PARALLEL_LLM_REQUESTS as u32,
         llm_retries_per_request: LLM_RETRIES_PER_REQUEST as u32,
         max_llm_calls_per_run: MAX_LLM_CALLS_PER_RUN as u32,
-    };
-    serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
+    })
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -722,22 +727,22 @@ pub struct MatchingLlmIntakeArgs {
     pub request: LlmIntakeRequest,
 }
 
-pub fn matching_validate_llm_intake(args: MatchingLlmIntakeArgs) -> Result<Value, RpcError> {
+/// Validates LLM intake and returns the authorized [`MatchingCandidate`] (not a retrieve result).
+pub fn matching_validate_llm_intake(args: MatchingLlmIntakeArgs) -> Result<MatchingCandidate, RpcError> {
     let reg: HashMap<_, _> = args
         .candidates
         .into_iter()
         .map(|c| (c.candidate_id.clone(), c))
         .collect();
     let allow: HashSet<_> = args.allowlist_target_ids.into_iter().collect();
-    let cand = validate_llm_intake(
+    validate_llm_intake(
         &args.plan,
         &args.session_id,
         &reg,
         &allow,
         &args.request,
     )
-    .map_err(map_err)?;
-    serde_json::to_value(cand).map_err(|e| RpcError::from(e.to_string()))
+    .map_err(map_err)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -760,7 +765,7 @@ pub struct MatchingDraftAcceptResult {
     pub materialized: Option<MaterializedDecision>,
 }
 
-pub fn matching_accept_draft(args: MatchingDraftAcceptArgs) -> Result<Value, RpcError> {
+pub fn matching_accept_draft(args: MatchingDraftAcceptArgs) -> Result<MatchingDraftAcceptResult, RpcError> {
     let proposals: HashMap<_, _> = args
         .proposals
         .into_iter()
@@ -780,11 +785,10 @@ pub fn matching_accept_draft(args: MatchingDraftAcceptArgs) -> Result<Value, Rpc
         args.confirm_mode,
     )
     .map_err(map_err)?;
-    let dto = MatchingDraftAcceptResult {
+    Ok(MatchingDraftAcceptResult {
         accepted: true,
         materialized: mat,
-    };
-    serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
+    })
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
@@ -841,14 +845,16 @@ fn matching_default_page_size() -> u64 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingDatasetPageArgs {
     pub run_id: String,
+    /// Omitted on the wire → 0 (serde default). Exported as required `number` for JS.
     #[serde(default)]
     #[ts(type = "number")]
     pub page: u64,
+    /// Omitted on the wire → 50. Exported as required `number` for JS.
     #[serde(default = "matching_default_page_size")]
     #[ts(type = "number")]
     pub page_size: u64,
     #[serde(default)]
-    #[ts(type = "number | null")]
+    #[ts(optional, type = "number")]
     pub left_id: Option<i64>,
     #[serde(default)]
     #[ts(optional)]
@@ -874,6 +880,7 @@ pub struct MatchingProgressArgs {
     #[ts(optional)]
     pub plan: Option<MatchingCheckpointPlan>,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     pub finished: bool,
     #[serde(default)]
     #[ts(optional)]
@@ -898,7 +905,7 @@ pub struct MatchingPublishSourceArgs {
     #[ts(optional)]
     pub import_registry: Option<PgImportRegistry>,
     #[serde(default)]
-    #[ts(type = "number | null")]
+    #[ts(optional, type = "number")]
     pub max_batches: Option<u64>,
 }
 
@@ -1457,7 +1464,7 @@ fn finish_join_authorization(
 /// On conflict/stale/needs-replace in the set → ok=false, no implied partial Save.
 /// Persistence receipt binds the exact decision set and delta; Saved only after KeyMap write.
 /// JOIN Apply paths use matching_authorize_join_save instead of dirty-delta.
-pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcError> {
+pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<MatchingPlanCommitResult, RpcError> {
     gate_commit_write_policy(args.write_allowed, args.write_refusal_reason.as_deref())
         .map_err(map_err)?;
     let baseline: HashMap<_, _> = args
@@ -1485,26 +1492,25 @@ pub fn matching_plan_commit(args: MatchingPlanCommitArgs) -> Result<Value, RpcEr
                 (Some(delta), Some(receipt))
             }
             Err(reason) => {
-                return Ok(serde_json::to_value(MatchingPlanCommitResult {
+                return Ok(MatchingPlanCommitResult {
                     ok: false,
                     blocked_reason: Some(reason.to_string()),
                     items,
                     dirty_delta: None,
                     persist_receipt: None,
-                }).map_err(|e| RpcError::from(e.to_string()))?);
+                });
             }
         }
     } else {
         (None, None)
     };
-    let dto = MatchingPlanCommitResult {
+    Ok(MatchingPlanCommitResult {
         ok: blocked.is_none(),
         blocked_reason: blocked,
         items,
         dirty_delta,
         persist_receipt,
-    };
-    serde_json::to_value(dto).map_err(|e| RpcError::from(e.to_string()))
+    })
 }
 
 #[cfg(test)]
@@ -1643,6 +1649,7 @@ mod forged_host_tests {
             write_refusal_reason: None,
             output_columns: vec!["id".into()],
         })
+        .map(|r| serde_json::to_value(r).unwrap())
         .expect("rpc ok");
         assert_eq!(out["ok"], false);
         assert_eq!(out["blockedReason"], "stale_baseline");
@@ -1667,6 +1674,7 @@ mod forged_host_tests {
             write_refusal_reason: None,
             output_columns: vec!["id".into()],
         })
+        .map(|r| serde_json::to_value(r).unwrap())
         .expect("rpc ok");
         assert_eq!(out["ok"], true);
         assert_eq!(out["dirtyDelta"]["upserts"].as_array().unwrap().len(), 1);
@@ -1677,7 +1685,7 @@ mod forged_host_tests {
 
     #[test]
     fn caps_rpc_exposes_shared_constants() {
-        let v = matching_caps().unwrap();
+        let v = serde_json::to_value(matching_caps().unwrap()).unwrap();
         assert_eq!(v["massRunUniqueKeys"], 200);
         assert_eq!(v["retrievalShortlistPerKey"], 40);
         assert_eq!(v["llmCandidatesPerKey"], 10);

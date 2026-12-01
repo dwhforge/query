@@ -710,13 +710,32 @@ fn source_key(s: &SourceDef) -> String {
     }
 }
 
+/// Allocate `prefix_slug` / `prefix_slug_N` against a live id set (O(1) amortized).
+fn alloc_source_id(prefix: &str, name_hint: &str, taken: &mut HashSet<String>) -> String {
+    let slug = slugify(name_hint, 40);
+    let mut id = format!("{prefix}_{slug}");
+    let mut n = 2;
+    while taken.contains(id.as_str()) {
+        id = format!("{prefix}_{slug}_{n}");
+        n += 1;
+    }
+    taken.insert(id.clone());
+    id
+}
+
 /// Mirror Load* root steps into the Sources catalog (idempotent; `syncSourcesFromQueries`).
+///
+/// Near-linear in `|queries| + |sources|`: ids and keys live in HashSets. The previous
+/// implementation rebuilt the full id list and HashSet on every newly inserted source
+/// (O(n²) for large unsynchronized catalogs — pathological on 10k fan-in projects).
 pub fn sync_sources_from_queries(sources: &[SourceDef], queries: &[QueryDef]) -> Vec<SourceDef> {
     let mut next: Vec<SourceDef> = sources.to_vec();
     let mut seen: HashSet<String> = next.iter().map(source_key).collect();
-    let existing: Vec<(String, bool)> =
-        sources.iter().map(|s| (source_key(s), s.hive_partitioning)).collect();
-    let ids = |next: &[SourceDef]| next.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+    let mut taken: HashSet<String> = next.iter().map(|s| s.id.clone()).collect();
+    let existing_hive: std::collections::HashMap<String, bool> = sources
+        .iter()
+        .map(|s| (source_key(s), s.hive_partitioning))
+        .collect();
 
     for q in queries {
         let Some(step) = q.steps.first() else { continue };
@@ -727,9 +746,8 @@ pub fn sync_sources_from_queries(sources: &[SourceDef], queries: &[QueryDef]) ->
                     continue;
                 }
                 let file_name = path.rsplit(['/', '\\']).next().unwrap_or(&q.name).to_owned();
-                let taken = ids(&next);
                 next.push(SourceDef {
-                    id: new_id("src", &file_name, taken.iter().map(String::as_str)),
+                    id: alloc_source_id("src", &file_name, &mut taken),
                     name: file_name,
                     kind: SourceKind::Csv,
                     path: Some(path.clone()),
@@ -747,10 +765,9 @@ pub fn sync_sources_from_queries(sources: &[SourceDef], queries: &[QueryDef]) ->
                     continue;
                 }
                 let file_name = parquet_source_name(path, &q.name);
-                let hive = existing.iter().find(|(k, _)| *k == key).is_some_and(|(_, h)| *h);
-                let taken = ids(&next);
+                let hive = existing_hive.get(&key).copied().unwrap_or(false);
                 next.push(SourceDef {
-                    id: new_id("src", &file_name, taken.iter().map(String::as_str)),
+                    id: alloc_source_id("src", &file_name, &mut taken),
                     name: file_name,
                     kind: SourceKind::Parquet,
                     path: Some(path.clone()),
@@ -772,9 +789,8 @@ pub fn sync_sources_from_queries(sources: &[SourceDef], queries: &[QueryDef]) ->
                     continue;
                 }
                 let label = format!("{schema}.{table_name}");
-                let taken = ids(&next);
                 next.push(SourceDef {
-                    id: new_id("src", &label, taken.iter().map(String::as_str)),
+                    id: alloc_source_id("src", &label, &mut taken),
                     name: label,
                     kind: SourceKind::Postgres,
                     path: None,
@@ -1452,6 +1468,13 @@ mod tests {
         assert_eq!(r.error().unwrap().code, QueryEditErrorCode::QueryInUse);
         assert!(r.error().unwrap().message.contains("in SQL"));
 
+        // CustomSql cites are protected the same way as SqlModel.
+        let custom = project(json!([csv("a", "A"), { "id": "m", "name": "M", "steps": [
+            { "type": "CustomSql", "payload": { "raw_sql": "select * from {{query:a}}" } } ] }]));
+        let r = remove_query(&custom, "a", None, None);
+        assert_eq!(r.error().unwrap().code, QueryEditErrorCode::QueryInUse);
+        assert!(r.error().unwrap().message.contains("in SQL"));
+
         // Stale deletion token after the graph changed.
         let PrepareRemoveQueryResult::Ok(prep) = prepare_remove_query(&p, "customers") else {
             panic!()
@@ -1493,6 +1516,42 @@ mod tests {
             panic!("expected refusal")
         };
         assert!(f.error.message.starts_with("Mapping Check \"Check\""));
+    }
+
+    #[test]
+    fn remove_query_scrubs_outputs_canvas_and_ignores_seed_mapping_provenance() {
+        let mut p = base();
+        p.outputs = vec!["customers".into(), "orders".into()];
+        p.canvas = Some(CanvasLayout {
+            positions: [
+                ("customers".into(), crate::CanvasPosition { x: 1.0, y: 2.0 }),
+                ("orders".into(), crate::CanvasPosition { x: 3.0, y: 4.0 }),
+            ]
+            .into_iter()
+            .collect(),
+        });
+        // Seed authoring_context is provenance only — not a live binding that blocks delete.
+        p.workspace.key_maps.push(serde_json::from_value(json!({
+            "id": "seed",
+            "name": "Seed",
+            "storage": { "kind": "seed" },
+            "from_columns": ["from"],
+            "output_columns": ["to"],
+            "authoring_context": {
+                "source_query_id": "customers",
+                "source_columns": ["id"],
+                "target_query_id": "orders",
+                "target_columns": ["cid"]
+            }
+        })).unwrap());
+        let before_maps = p.workspace.key_maps.clone();
+        let r = remove_query(&p, "customers", None, None);
+        assert!(r.is_ok() && r.changed());
+        assert_eq!(r.project().outputs, vec!["orders".to_string()]);
+        let canvas = r.project().canvas.as_ref().unwrap();
+        assert!(!canvas.positions.contains_key("customers"));
+        assert!(canvas.positions.contains_key("orders"));
+        assert_eq!(r.project().workspace.key_maps, before_maps);
     }
 
     #[test]
@@ -1585,6 +1644,126 @@ mod tests {
     }
 
     #[test]
+    fn remove_edge_duplicate_join_honors_step_index_without_fallback() {
+        let p = project(json!([
+            csv("left", "L"), csv("right", "R"),
+            { "id": "host", "name": "Host", "steps": [
+                { "type": "FromQuery", "payload": { "query_id": "left" } },
+                { "type": "Join", "payload": { "right_query_id": "right", "join_type": "inner",
+                    "left_on": ["a"], "right_on": ["a"] } },
+                { "type": "Join", "payload": { "right_query_id": "right", "join_type": "left",
+                    "left_on": ["b"], "right_on": ["b"] } },
+            ] },
+        ]));
+        // Stale index must refuse — never fall back to another Join to the same right.
+        let stale = remove_edge(&p, "host", QueryEdgeKind::Join, &"right".into(), Some(9), None);
+        assert_eq!(stale.error().unwrap().code, QueryEditErrorCode::InvalidStepIndex);
+        assert_eq!(query(&p, "host").steps.len(), 3);
+
+        let only_second = remove_edge(&p, "host", QueryEdgeKind::Join, &"right".into(), Some(2), None);
+        assert!(only_second.changed());
+        let steps = &query(only_second.project(), "host").steps;
+        assert_eq!(steps.len(), 2);
+        let TransformationStep::Join { join_type, left_on, .. } = &steps[1] else { panic!() };
+        assert_eq!(*join_type, JoinType::Inner);
+        assert_eq!(left_on, &vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn remove_query_blocked_by_attrs_check_and_input_refs() {
+        let mut p = base();
+        // Free leaf cited only by the Check — not by Join/From graph edges.
+        p.workspace.queries.push(serde_json::from_value(csv("extra", "Extra")).unwrap());
+        p.mapping_checks.push(serde_json::from_value(json!({
+            "id": "chk_attrs", "name": "Attrs check", "map_id": "km",
+            "input_refs": ["extra"],
+            "projection": {
+                "kind": "attrs",
+                "host_query_id": "report",
+                "left_attr": "a", "right_attr": "b", "sample_column": "a"
+            }
+        })).unwrap());
+        let PrepareRemoveQueryResult::Err(f) = prepare_remove_query(&p, "extra") else {
+            panic!("input_refs must protect extra")
+        };
+        assert_eq!(f.error.code, QueryEditErrorCode::QueryInUse);
+        assert!(
+            f.error.message.contains("Attrs check"),
+            "got {}",
+            f.error.message
+        );
+
+        let PrepareRemoveQueryResult::Err(f2) = prepare_remove_query(&p, "report") else {
+            panic!("Attrs host_query_id must protect report")
+        };
+        assert_eq!(f2.error.code, QueryEditErrorCode::QueryInUse);
+        assert!(f2.error.message.contains("Attrs check"), "got {}", f2.error.message);
+    }
+
+    #[test]
+    fn prepare_remove_stales_when_new_consumer_appears() {
+        let p = base();
+        let PrepareRemoveQueryResult::Ok(prep) = prepare_remove_query(&p, "customers") else {
+            panic!("expected ok prepare")
+        };
+        // New consumer without editing the deletion target still changes the removal token.
+        let with_consumer = append_step(
+            &p,
+            "orders",
+            TransformationStep::Join {
+                right_query_id: "customers".into(),
+                join_type: JoinType::Inner,
+                left_on: vec!["cid".into()],
+                right_on: vec!["id".into()],
+            },
+        );
+        assert!(with_consumer.changed());
+        let stale = remove_query(
+            with_consumer.project(),
+            "customers",
+            None,
+            Some(&prep.revision),
+        );
+        assert_eq!(stale.error().unwrap().code, QueryEditErrorCode::StaleQuery);
+    }
+
+    #[test]
+    fn apply_join_to_registered_external_reference_appends_distinct_join() {
+        let mut p = project(json!([csv("a", "A")]));
+        p.references.push(serde_json::from_value(json!({
+            "id": "r1",
+            "alias": "Other",
+            "locator": "../other.dwhq.json",
+            "expected_project_uid": "uid-other",
+            "locked_revision": "hash"
+        })).unwrap());
+        let ext = ObjectTarget::external("r1", ObjectKind::Query, "foreign_q");
+        let first = apply_join(&p, "a", &ext, &[], Some(JoinType::Left));
+        assert!(first.changed());
+        assert_eq!(query(first.project(), "a").steps.len(), 2);
+        let second = apply_join(
+            first.project(),
+            "a",
+            &ObjectTarget::external("r1", ObjectKind::Query, "other_q"),
+            &[],
+            Some(JoinType::Inner),
+        );
+        assert!(second.changed());
+        let steps = &query(second.project(), "a").steps;
+        assert_eq!(steps.len(), 3, "distinct external object ids append separate Joins");
+        assert!(matches!(
+            &steps[1],
+            TransformationStep::Join { right_query_id: ObjectTarget::External { id, .. }, .. }
+                if id == "foreign_q"
+        ));
+        assert!(matches!(
+            &steps[2],
+            TransformationStep::Join { right_query_id: ObjectTarget::External { id, .. }, .. }
+                if id == "other_q"
+        ));
+    }
+
+    #[test]
     fn move_replace_append_step_semantics() {
         let p = base();
         // Root stays pinned.
@@ -1664,5 +1843,37 @@ mod tests {
         .unwrap();
         assert_eq!(fail["ok"], false);
         assert_eq!(fail["error"]["code"], "root_required");
+    }
+
+    /// Unsynchronized Sources used to rebuild the id HashSet per insert (O(n²)).
+    /// 5k LoadCsv roots must stay comfortably sub-second on a quiet CI runner.
+    #[test]
+    fn sync_sources_from_queries_near_linear_for_large_unsynced_catalog() {
+        use std::time::Instant;
+        let n = 5_000usize;
+        let queries: Vec<QueryDef> = (0..n)
+            .map(|i| QueryDef {
+                id: format!("q{i}"),
+                name: format!("Q{i}"),
+                steps: vec![TransformationStep::LoadCsv {
+                    path: format!("/data/file_{i}.csv"),
+                    path_kind: FilePathKind::default(),
+                }],
+                execution: Default::default(),
+            })
+            .collect();
+        let t0 = Instant::now();
+        let sources = sync_sources_from_queries(&[], &queries);
+        let elapsed = t0.elapsed();
+        assert_eq!(sources.len(), n);
+        assert!(
+            elapsed.as_millis() < 2_000,
+            "unsynced sync_sources took {elapsed:?} for {n} queries (expected near-linear << 2s)"
+        );
+        // Second pass (already synced) stays cheap and idempotent.
+        let t1 = Instant::now();
+        let again = sync_sources_from_queries(&sources, &queries);
+        assert_eq!(again.len(), n);
+        assert!(t1.elapsed().as_millis() < 1_000, "synced resync too slow: {:?}", t1.elapsed());
     }
 }

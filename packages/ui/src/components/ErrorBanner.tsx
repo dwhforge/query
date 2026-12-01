@@ -53,7 +53,12 @@ export function ErrorBanner({
   const long = plain.length > summary.length + 40 || plain.includes("\n");
 
   return (
-    <div className="rounded-lg border border-rose-900/50 bg-rose-950/40 px-3 py-2 text-sm text-rose-200">
+    <div
+      role="alert"
+      data-testid="app-error-banner"
+      data-error-text={plain}
+      className="rounded-lg border border-rose-900/50 bg-rose-950/40 px-3 py-2 text-sm text-rose-200"
+    >
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 leading-snug">{summary}</p>
         <div className="flex shrink-0 items-center gap-1">

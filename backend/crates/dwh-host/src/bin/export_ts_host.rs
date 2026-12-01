@@ -93,6 +93,10 @@ fn main() {
     PgImportCommitArgs::export_all_to(&out).expect("export PgImportCommitArgs");
     PgImportDiagnoseArgs::export_all_to(&out).expect("export PgImportDiagnoseArgs");
     PgImportScanHit::export_all_to(&out).expect("export PgImportScanHit");
+    dwh_host::commands::pg_import::PgImportFingerprintArgs::export_all_to(&out)
+        .expect("export PgImportFingerprintArgs");
+    dwh_host::commands::pg_import::PgImportFingerprintResult::export_all_to(&out)
+        .expect("export PgImportFingerprintResult");
 
     // ADR-0056 Z3: Matching Host DTOs.
     MatchingCapsDto::export_all_to(&out).expect("export MatchingCapsDto");
@@ -167,6 +171,7 @@ fn main() {
         .expect("export MatchingRegisterRunCandidatesResult");
     MatchingCandidateObservation::export_all_to(&out).expect("export MatchingCandidateObservation");
     MatchingScoreEdge::export_all_to(&out).expect("export MatchingScoreEdge");
+    dwh_engine::MatchingCandidate::export_all_to(&out).expect("export MatchingCandidate");
 
     // ADR-0056 Phase 1c: Graph Authority + Host API handshake DTOs.
     dwh_pipeline::graph_authoring::GraphProjection::export_all_to(&out)
@@ -194,6 +199,73 @@ fn main() {
     dwh_host::commands::mapping::MappingCheckGateResponse::export_all_to(&out)
         .expect("export MappingCheckGateResponse");
 
+    // Formerly-untyped Host request DTOs (wire_dto) — shrink UNTYPED_HOST_COMMAND_TYPES.
+    use dwh_host::wire_dto::*;
+    PreviewArgs::export_all_to(&out).expect("export PreviewArgs");
+    PrepSideArgs::export_all_to(&out).expect("export PrepSideArgs");
+    JoinDiagArgs::export_all_to(&out).expect("export JoinDiagArgs");
+    JoinTupleVerification::export_all_to(&out).expect("export JoinTupleVerification");
+    JoinTupleVerifyDecision::export_all_to(&out).expect("export JoinTupleVerifyDecision");
+    ExplainArgs::export_all_to(&out).expect("export ExplainArgs");
+    ExplainKeyArgs::export_all_to(&out).expect("export ExplainKeyArgs");
+    BlameKeyArgs::export_all_to(&out).expect("export BlameKeyArgs");
+    KeyMapFuzzyArgs::export_all_to(&out).expect("export KeyMapFuzzyArgs");
+    MatchingDatasetArgs::export_all_to(&out).expect("export MatchingDatasetArgs");
+    MatchingDatasetReleased::export_all_to(&out).expect("export MatchingDatasetReleased");
+    MatchingJoinTuplesVerified::export_all_to(&out).expect("export MatchingJoinTuplesVerified");
+    JoinKeyFuzzySuggestResult::export_all_to(&out).expect("export JoinKeyFuzzySuggestResult");
+    SyncKeyMapsArgs::export_all_to(&out).expect("export SyncKeyMapsArgs");
+    SyncKeyMapsOut::export_all_to(&out).expect("export SyncKeyMapsOut");
+    PushKeyMapArgs::export_all_to(&out).expect("export PushKeyMapArgs");
+    KeyMapSeedPushResult::export_all_to(&out).expect("export KeyMapSeedPushResult");
+    RemoveKeyMapSeedArgs::export_all_to(&out).expect("export RemoveKeyMapSeedArgs");
+    KeyMapSeedRemoveResult::export_all_to(&out).expect("export KeyMapSeedRemoveResult");
+    PreviewDbtArgs::export_all_to(&out).expect("export PreviewDbtArgs");
+    ExportArgs::export_all_to(&out).expect("export ExportArgs");
+    dwh_pipeline::ExportResult::export_all_to(&out).expect("export ExportResult");
+    PathArg::export_all_to(&out).expect("export PathArg");
+    DbtCommandOutcome::export_all_to(&out).expect("export DbtCommandOutcome");
+    ConnStrArgs::export_all_to(&out).expect("export ConnStrArgs");
+    DescribeArgs::export_all_to(&out).expect("export DescribeArgs");
+    ReferenceStatusesArgs::export_all_to(&out).expect("export ReferenceStatusesArgs");
+    MakeReferenceArgs::export_all_to(&out).expect("export MakeReferenceArgs");
+    RelinkReferenceArgs::export_all_to(&out).expect("export RelinkReferenceArgs");
+    RefreshReferenceArgs::export_all_to(&out).expect("export RefreshReferenceArgs");
+    ReferenceConsumersArgs::export_all_to(&out).expect("export ReferenceConsumersArgs");
+    CopyReferencedArgs::export_all_to(&out).expect("export CopyReferencedArgs");
+    SetLlmArgs::export_all_to(&out).expect("export SetLlmArgs");
+    LlmPublicConfig::export_all_to(&out).expect("export LlmPublicConfig");
+    LlmChatArgs::export_all_to(&out).expect("export LlmChatArgs");
+    LlmChatResult::export_all_to(&out).expect("export LlmChatResult");
+    SetAppSettingsArgs::export_all_to(&out).expect("export SetAppSettingsArgs");
+    dwh_host::AppSettings::export_all_to(&out).expect("export AppSettings");
+    GlobalConnectionsArgs::export_all_to(&out).expect("export GlobalConnectionsArgs");
+    DemoArgs::export_all_to(&out).expect("export DemoArgs");
+    dwh_engine::KeyMapMatchSource::export_all_to(&out).expect("export KeyMapMatchSource");
+    dwh_engine::KeyMatchOptions::export_all_to(&out).expect("export KeyMatchOptions");
+    dwh_pipeline::KeyMapSyncResult::export_all_to(&out).expect("export KeyMapSyncResult");
+
+    // Typed registry responses that previously degraded to `JsonValue` / wrong catalog names.
+    dwh_host::commands::matching::MatchingRunCacheEvictResult::export_all_to(&out)
+        .expect("export MatchingRunCacheEvictResult");
+    dwh_engine::KeyMapFuzzySuggest::export_all_to(&out).expect("export KeyMapFuzzySuggest");
+    dwh_host::dbt_setup::DbtSetupStatus::export_all_to(&out).expect("export DbtSetupStatus");
+    dwh_host::dbt_setup::DbtInstallScript::export_all_to(&out).expect("export DbtInstallScript");
+    dwh_host::dbt_setup::DbtInstallResult::export_all_to(&out).expect("export DbtInstallResult");
+    dwh_pipeline::PreviewDbtModel::export_all_to(&out).expect("export PreviewDbtModel");
+    dwh_engine::PostgresObject::export_all_to(&out).expect("export PostgresObject");
+    dwh_engine::PostgresColumn::export_all_to(&out).expect("export PostgresColumn");
+    dwh_pipeline::ReferenceStatus::export_all_to(&out).expect("export ReferenceStatus");
+    dwh_pipeline::CopiedObject::export_all_to(&out).expect("export CopiedObject");
+    dwh_pipeline::ProjectReference::export_all_to(&out).expect("export ProjectReference");
+    dwh_host::demo_help_labs::HelpLabCard::export_all_to(&out).expect("export HelpLabCard");
+    dwh_pipeline::pg_import::MappingKeyDiagnosis::export_all_to(&out).expect("export MappingKeyDiagnosis");
+    dwh_pipeline::pg_import::PgImportOutcome::export_all_to(&out).expect("export PgImportOutcome");
+    dwh_pipeline::Workspace::export_all_to(&out).expect("export Workspace");
+    dwh_pipeline::ConnectionDef::export_all_to(&out).expect("export ConnectionDef");
+    dwh_pipeline::QueryEditArgs::export_all_to(&out).expect("export QueryEditArgs");
+    dwh_pipeline::QueryEditResponse::export_all_to(&out).expect("export QueryEditResponse");
+
     // Barrel: every ts-rs file in the directory (stable order). No hand-listed types to forget.
     let mut names: Vec<String> = std::fs::read_dir(&out)
         .expect("read contracts dir")
@@ -204,7 +276,7 @@ fn main() {
                 return None;
             }
             let stem = path.file_stem()?.to_str()?.to_string();
-            if stem == "index" {
+            if stem == "index" || stem == "commands" {
                 return None;
             }
             let head = std::fs::read_to_string(&path).ok()?;
@@ -213,9 +285,18 @@ fn main() {
         .collect();
     names.sort();
 
+    // Full wire fingerprint (command meta + DTO bodies) — Host and TS clients compare this.
+    let fp = dwh_host::compute_wire_fingerprint(&out);
+    let gen_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/generated");
+    std::fs::create_dir_all(&gen_dir).expect("create generated/");
+    std::fs::write(gen_dir.join("api_fingerprint.txt"), format!("{fp}\n"))
+        .expect("write api_fingerprint.txt");
+    eprintln!("api fingerprint → {fp}");
+
     // `commands.ts`: typed command map. Types without a generated ts-rs DTO degrade to
     // `UntypedArgs`/`JsonValue` and are listed in `UNTYPED_HOST_COMMAND_TYPES`.
     let generated: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+    // api_fingerprint() reads the file we just wrote.
     std::fs::write(
         out.join("commands.ts"),
         dwh_host::generate_commands_ts_with(&|t| generated.contains(t)),

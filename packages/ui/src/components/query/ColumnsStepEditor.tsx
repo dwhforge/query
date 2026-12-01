@@ -20,9 +20,9 @@ export function ColumnsStepEditor(props: Pick<StepEditorProps, "step" | "index" 
         <SelectColumnsEditor
           initialColumns={selectedColumns}
           choices={columnChoices}
-          onApply={(columns) => {
+          onApply={async (columns) => {
             setSelectedColumns(columns);
-            replaceStepAt(selectedStepIndex, {
+            await replaceStepAt(selectedStepIndex, {
               type: "SelectColumns",
               payload: { columns },
             });

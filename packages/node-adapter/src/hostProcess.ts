@@ -152,6 +152,17 @@ export class HostProcess {
       cwd: this.options.cwd,
     });
     this.child = child;
+    // Pipe teardown after kill/close can emit libuv codes Node rejects as
+    // RangeError ERR_OUT_OF_RANGE (e.g. errno 232). Without listeners those
+    // become uncaughtException and Electron shows a modal that bricks E2E.
+    const ignorePipeTeardown = (error: Error) => {
+      if (this.phase === "closed") return;
+      this.terminate(
+        error instanceof Error ? error : new HostTransportError(String(error)),
+      );
+    };
+    child.stdout.on("error", ignorePipeTeardown);
+    child.stderr.on("error", ignorePipeTeardown);
     if (this.options.forwardLogs) {
       child.stdout.on("data", chunk => process.stderr.write(chunk));
       child.stderr.on("data", chunk => process.stderr.write(chunk));
@@ -205,6 +216,10 @@ export class HostProcess {
     this.socket = null;
     this.child = null;
     socket?.destroy();
+    // Drop stdio before kill so destroy/EPIPE races stay on handled streams.
+    try { child?.stdout?.destroy(); } catch { /* ignore */ }
+    try { child?.stderr?.destroy(); } catch { /* ignore */ }
+    try { child?.stdin?.destroy(); } catch { /* ignore */ }
     try { child?.kill(); } catch { /* restricted environments may deny kill */ }
     for (const pending of this.waiting.values()) pending.reject(error);
     this.waiting.clear();

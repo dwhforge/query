@@ -33,7 +33,10 @@ async function openMap(id = "canvas", name = "Reserved map") {
     const w = window as any;
     w.__dwhE2ePatchProject((p: any) => ({ ...p, workspace: { ...p.workspace,
       key_maps: [...(p.workspace.key_maps ?? []).filter((m: any) => m.id !== id), {
-        id, name, storage: { kind: "seed" }, entries: [{ from: "alpha", to: "one" }],
+        // ADR-0057: canonical from_parts/output_values only (no legacy from/to).
+        id, name, storage: { kind: "seed" },
+        from_columns: ["from"], output_columns: ["to"],
+        entries: [{ from_parts: ["alpha"], output_values: ["one"] }],
       }],
     } }));
   }, { id, name });

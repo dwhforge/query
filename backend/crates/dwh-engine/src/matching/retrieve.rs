@@ -390,7 +390,13 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
             .cloned()
             .collect();
 
-        let mut incomplete = eligible_count > RETRIEVAL_SHORTLIST_PER_KEY;
+        // Truncation/expand drive proposal *state* (IncompleteSearch).
+        // Shortlist that omits any acquired target additionally marks
+        // search_incomplete so high-confidence bulk cannot manufacture a gap
+        // from a proper subset of the right universe (E2E Advanced honest block).
+        // Hard-empty shortlists stay NoCandidates — those targets were evaluated.
+        let truncated = eligible_count > RETRIEVAL_SHORTLIST_PER_KEY;
+        let mut incomplete = truncated;
         if shortlist.is_empty() && req.allow_expand && !ranks.is_empty() {
             // Relax the soft cutoff only. Hard failures never enter ranks.
             shortlist = ranks
@@ -400,6 +406,7 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
                 .collect();
             incomplete = true;
         }
+        let universe_uncovered = shortlist.len() < req.target_rows.len();
 
         let pid = format!("prop:{}:{}", i, src.map_key.join("|"));
         let (state, proposed, alts) = if shortlist.is_empty() {
@@ -472,7 +479,7 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
             provenance: MatchingProvenance::Fuzzy,
             semantic_plan_revision: req.plan.semantic_revision,
             evidence_revision: req.evidence_revision,
-            search_incomplete: incomplete,
+            search_incomplete: incomplete || universe_uncovered,
         });
     }
 

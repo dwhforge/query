@@ -116,7 +116,6 @@ import {
   type OpProgressState,
 } from "./components/OpProgress";
 import { ErrorBanner } from "./components/ErrorBanner";
-import { isHostCancelled } from "./lib/hostRpc";
 import {
   JoinDiagnosticsPanel,
   type JoinDiagKind,
@@ -474,6 +473,7 @@ function App() {
     default_execution_engine: "duckdb",
     default_destination_kind: "duckdb",
     dbt_venv_path: "",
+    dbt_setup_dismissed: false,
     recent_projects: [],
     explorer_width_px: 240,
     inspector_width_px: 300,
@@ -1154,8 +1154,7 @@ function App() {
     enabled: !overlayOpen && centerTab.kind === "query",
     surface: tabKey(centerTab),
     clientError: (message) => {
-      // Preview-lane newest-wins must never become the global banner (ADR-0031).
-      if (message && isHostCancelled(message)) return;
+      // Preview-lane newest-wins is filtered upstream by kind (ADR-0031); only real failures arrive.
       setError(message);
     },
   });
@@ -2442,6 +2441,11 @@ function App() {
         if (session === querySessionGenerationRef.current) setError(e instanceof Error ? e.message : String(e));
         return;
       }
+      // Mirror reducer CAS into the ref immediately so the next queued edit binds
+      // the accepted snapshot without waiting for React to re-render (batched
+      // Limit+Filter in one turn used to lose the first append under load).
+      const accepted = acceptQueryEditResult(projectRef.current, owner, result);
+      projectRef.current = accepted.project;
       dispatchProject({ type: "accept_query_edit", base: owner, result, ownerId: owner.id,
         ownerUid: owner.project_uid, session });
       // Let React commit the accepted snapshot before the next queued edit binds to it.
@@ -2645,10 +2649,10 @@ function App() {
     commitQueryEdit(editing => editing.moveStep({ queryId, index, direction: dir }));
   }
 
-  function replaceStepAt(index: number, step: TransformationStep) {
-    if (!activeQueryId) return;
+  function replaceStepAt(index: number, step: TransformationStep): Promise<void> {
+    if (!activeQueryId) return Promise.resolve();
     const queryId = activeQueryId;
-    commitQueryEdit(editing => editing.replaceStep({ queryId, index, step }));
+    return commitQueryEdit(editing => editing.replaceStep({ queryId, index, step }));
   }
 
   /** Rebind LoadCsv / local LoadParquet to another file (Sources catalog had no path edit). */
@@ -3683,7 +3687,12 @@ function App() {
           })) } });
       if (mapWritesInFlight.current !== 1 || before !== projectRef.current || !latestCurrent()
         || !verificationMatchesAuthorization(authorized, verified)) return refused("Context changed during live verification. Draft retained.");
-      const result = await applyMatchingMaterialized(session, verified.materialized, authorized.mergeItems);
+      const materialized = verified.materialized.map((row) => ({
+        candidateId: row.candidateId,
+        sourceParts: row.sourceParts.map((part) => part ?? ""),
+        outputValues: row.outputValues.map((part) => part ?? ""),
+      }));
+      const result = await applyMatchingMaterialized(session, materialized, authorized.mergeItems);
       if (result.status === "error") return { status: "error", message: result.error };
       const navigationTarget = await captureJoinTargetNow(b.hostQueryId, result.joinStepIndex);
       const current = projectRef.current;
@@ -4057,14 +4066,35 @@ function App() {
         };
         w.__dwhE2eOpenProject = openPath;
         w.__dwhE2ePatchProject = (updater) => {
-          setProject((p) => updater(p));
+          const next = updater(projectRef.current) as Project & {
+            root_path?: string | null;
+            rootPath?: string | null;
+          };
+          // ADR-0056: session path lives on ProjectContext. E2E historically
+          // cleared `root_path` on the document to force first-save / unsaved.
+          if (Object.prototype.hasOwnProperty.call(next, "root_path")
+            || Object.prototype.hasOwnProperty.call(next, "rootPath")) {
+            const path = next.root_path ?? next.rootPath ?? null;
+            setProjectPath(path);
+            projectPathRef.current = path;
+          }
+          const { root_path: _rp, rootPath: _rP, ...doc } = next;
+          // Keep the ref current for same-turn Host invokes (setState is async).
+          projectRef.current = doc as Project;
+          setProject(doc as Project);
         };
         w.__dwhE2eSaveMapping = (mapId) => {
           const map = projectRef.current.workspace.key_maps?.find(m => m.id === mapId);
           if (!map) return Promise.reject(new Error("Missing Mapping"));
           return e2eSaveMappingRef.current(map);
         };
-        w.__dwhE2eGetProject = () => projectRef.current;
+        // Session open path is ProjectContext.rootPath (ADR-0056), not Project.
+        // E2E helpers historically read `root_path` on the get-project snapshot.
+        w.__dwhE2eGetProject = () => ({
+          ...projectRef.current,
+          root_path: projectPathRef.current ?? undefined,
+          rootPath: projectPathRef.current ?? undefined,
+        });
         w.__dwhE2eOpenMatchingSession = (session) => {
           openMatchingSession(session);
         };
@@ -4137,6 +4167,7 @@ function App() {
         default_execution_engine: "duckdb",
         default_destination_kind: "duckdb",
         dbt_venv_path: "",
+        dbt_setup_dismissed: false,
         recent_projects: [],
         explorer_width_px: 240,
         inspector_width_px: 300,
@@ -5765,12 +5796,17 @@ function App() {
               const on = sameTab(centerTab, matchingTab(tab.id));
               // ADR-0051 / matching-workspace: Join Lens Find Matches opens
               // MatchingWorkspace (Basic/Advanced). Dataset Matching is only for
-              // unbound + Matching entry — not JOIN-bound Find Matches.
-              // (fullJoinContext cannot apply here: Dataset requires !joinBinding.)
+              // a fresh unbound Matching tab (+ Matching) — not JOIN-bound Find
+              // Matches and not injected review sessions that already carry
+              // proposals/plan without a targetMapId (E2E no_id refuse path).
               const useDatasetMatching =
                 !tab.joinBinding &&
                 !tab.targetMapId &&
-                tab.executionMode === "live";
+                tab.executionMode === "live" &&
+                !tab.basicRun &&
+                !tab.advancedRun &&
+                tab.proposals.length === 0 &&
+                !tab.plan;
               return (
                 <div
                   key={key}

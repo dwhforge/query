@@ -428,8 +428,10 @@ pub fn drop_dataset_matching_run(db: &DbSession, run_id: &str) -> Result<(), Str
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DatasetReviewRequest {
     pub run_id: String,
+    #[ts(type = "number")]
     pub left_id: i64,
-    #[ts(type = "number | null")]
+    #[serde(default)]
+    #[ts(optional, type = "number")]
     pub right_id: Option<i64>,
     pub action: String,
 }

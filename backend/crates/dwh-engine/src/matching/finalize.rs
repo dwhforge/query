@@ -160,6 +160,11 @@ pub fn advanced_auto_eligible_proposal_ids(
         if scores.is_empty() {
             continue;
         }
+        // Shortlist evidence that does not cover the full candidate registry
+        // leaves competitors unknown — refuse automatic eligibility.
+        if scores.len() < retrieval.candidates.len() {
+            continue;
+        }
         if !auto_eligible_scores(scores, proposed, score_cutoff, gap_threshold) {
             continue;
         }
@@ -306,7 +311,22 @@ mod tests {
     #[test]
     fn auto_eligible_requires_gap_and_cutoff() {
         let retrieval = MatchingRetrieveResult {
-            candidates: vec![],
+            candidates: vec![
+                MatchingCandidate {
+                    candidate_id: "c1".into(),
+                    session_id: "s".into(),
+                    target_id: "t1".into(),
+                    output_values: vec!["o1".into()],
+                    evidence_revision: 1,
+                },
+                MatchingCandidate {
+                    candidate_id: "c2".into(),
+                    session_id: "s".into(),
+                    target_id: "t2".into(),
+                    output_values: vec!["o2".into()],
+                    evidence_revision: 1,
+                },
+            ],
             proposals: vec![MatchingProposal {
                 proposal_id: "p1".into(),
                 session_id: "s".into(),
@@ -374,5 +394,20 @@ mod tests {
             &HashSet::new(),
         )
         .is_empty());
+        let subset = {
+            let mut r = retrieval.clone();
+            r.candidate_scores_by_proposal.get_mut("p1").unwrap().pop();
+            r
+        };
+        assert!(
+            advanced_auto_eligible_proposal_ids(
+                &subset,
+                MATCHING_HIGH_CONFIDENCE_SCORE,
+                MATCHING_AMBIGUITY_GAP,
+                &HashSet::new(),
+            )
+            .is_empty(),
+            "shortlist subset of the registry must not auto-qualify"
+        );
     }
 }

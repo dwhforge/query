@@ -4,7 +4,7 @@ import { chooseColumns, editColumnText, toggleColumn } from "./query/columnDraft
 type Props = {
   initialColumns: string[];
   choices: string[];
-  onApply: (columns: string[]) => void;
+  onApply: (columns: string[]) => void | Promise<void>;
 };
 
 function SelectColumnsEditorImpl({
@@ -69,7 +69,7 @@ function SelectColumnsEditorImpl({
       <button
         type="button"
         className="w-full rounded-lg bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 hover:bg-teal-500/25"
-        onClick={() => onApply([...selected])}
+        onClick={() => { void onApply([...selected]); }}
       >
         Apply
       </button>

@@ -45,17 +45,21 @@ test.describe("execution confidence", () => {
   });
 
   test("failed preview reports error instead of an unexplained waiting state", async ({}, info) => {
-    const { page } = session;
+    const { page, errorGuard } = session;
     await expect.poll(() => page.getByRole("row").count()).toBeGreaterThan(0);
     const original = await page.evaluate(() => (window as any).__dwhE2eGetProject());
+    // Intentional missing Load path → App ErrorBanner is the assertion surface.
+    errorGuard.allow([/missing-pr04-data/i]);
     await page.evaluate(() => (window as any).__dwhE2ePatchProject((p: any) => ({ ...p,
       workspace: { ...p.workspace, queries: p.workspace.queries.map((q: any) => q.id === "supplier_products"
         ? { ...q, steps: [{ type: "LoadCsv", payload: { path: "/missing-pr04-data.csv", path_kind: "absolute" } }] } : q) },
     })));
+    await expect(page.getByTestId("app-error-banner")).toBeVisible();
     await expect(page.getByText(/missing-pr04-data/).first()).toBeVisible();
     await page.screenshot({ path: info.outputPath("failed-preview.png") });
     if (process.env.DWH_CAPTURE_EVIDENCE === "1") await page.screenshot({ path: "docs/stabilization/execution-error-after.png" });
     await expect(page.getByText("Preview failed. See the error above, then recompute.", { exact: true })).toBeVisible({ timeout: 3000 });
+    errorGuard.clearAllow();
     await page.evaluate((original: any) => (window as any).__dwhE2ePatchProject(() => original), original);
     await page.getByTestId("preview-recompute").click();
     await expect.poll(() => page.getByRole("row").count()).toBeGreaterThan(0);

@@ -2,4 +2,4 @@
 import type { PgImportRegistry } from "./PgImportRegistry";
 import type { Workspace } from "./Workspace";
 
-export type MatchingPublishSourceArgs = { runId: string, workspace: Workspace, keyMapId: string, connectionString: string, importRegistry?: PgImportRegistry, maxBatches: number | null, };
+export type MatchingPublishSourceArgs = { runId: string, workspace: Workspace, keyMapId: string, connectionString: string, importRegistry?: PgImportRegistry, maxBatches?: number, };

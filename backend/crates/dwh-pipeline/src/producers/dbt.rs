@@ -810,7 +810,7 @@ pub fn preview_dbt_model_sql_with_seeds_and_sources(
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct PreviewDbtModel {
     pub query_id: String,
     pub model_name: String,

@@ -4,21 +4,22 @@
 //! decode typed args, call the pure domain entry, encode the typed response.
 //! Pure domain mutation — it MUST NOT take the DuckDB lock.
 
-use crate::error::{HostError, RpcError};
-use dwh_pipeline::{query_edit, QueryEditArgs};
-use serde_json::Value;
+use crate::error::RpcError;
+use dwh_pipeline::{query_edit, QueryEditArgs, QueryEditResponse};
 
-pub fn handle(args: Value) -> Result<Value, RpcError> {
-    let args: QueryEditArgs =
-        serde_json::from_value(args).map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
-    serde_json::to_value(query_edit(args))
-        .map_err(|e| RpcError::from(HostError::internal(e.to_string(), "query_edit_encode")))
+pub fn handle(args: QueryEditArgs) -> Result<QueryEditResponse, RpcError> {
+    Ok(query_edit(args))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use serde_json::json;
+    use crate::error::{HostError, RpcError};
+    use serde_json::{json, Value};
+
+    fn handle(args: Value) -> Result<Value, RpcError> {
+        let a = serde_json::from_value(args).map_err(|e| RpcError::from(HostError::validation(e.to_string())))?;
+        Ok(serde_json::to_value(super::handle(a)?).unwrap())
+    }
 
     fn project() -> Value {
         json!({
@@ -55,7 +56,7 @@ mod tests {
         let none = handle(json!({ "project": project(), "op": { "op": "revision", "queryId": "zz" } })).unwrap();
         assert!(none["revision"].is_null());
         match handle(json!({ "project": project(), "op": { "op": "nope" } })) {
-            Err(e) => assert!(matches!(e.detail(), Some(HostError::Validation { .. }))),
+            Err(e) => assert!(matches!(e.detail(), HostError::Validation { .. })),
             Ok(_) => panic!("unknown op must fail"),
         }
     }

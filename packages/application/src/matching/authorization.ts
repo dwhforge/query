@@ -1,9 +1,12 @@
 /** Request construction and reply correlation shared by Review Changes and both Save producers.
  * Domain eligibility and merge classification remain in Rust. */
 import type { MatchingAuthorizeBasicSaveArgs, MatchingAuthorizeJoinSaveArgs,
-  MatchingAuthorizeJoinSaveResult, MatchingJoinVerified, MatchingMapRowSnapshot } from "@dwhforge/contracts";
+  MatchingAuthorizeJoinSaveResult, MatchingJoinTuplesVerified, MatchingJoinVerified, MatchingMapRowSnapshot } from "@dwhforge/contracts";
 import type { MappingProjection } from "./relationships";
 import { mapKeyToken, requireStringTuple, type MatchingTabSession } from "./types";
+
+/** Basic tuple verify may surface null parts; Advanced verify uses plain strings. */
+export type MatchingVerificationReply = MatchingJoinVerified | MatchingJoinTuplesVerified;
 
 export function matchingMapRows(projection?: MappingProjection): MatchingMapRowSnapshot[] {
   if (!projection?.complete) throw new Error(projection?.coverage ?? "Mapping baseline is unavailable.");
@@ -55,14 +58,19 @@ export function authorizationMatchesReview(session: MatchingTabSession, reply: M
 }
 
 /** Verification must return the exact authorized tuples, once each (order is immaterial). */
-export function verificationMatchesAuthorization(authorized: MatchingAuthorizeJoinSaveResult, verified: MatchingJoinVerified): boolean {
+export function verificationMatchesAuthorization(
+  authorized: MatchingAuthorizeJoinSaveResult,
+  verified: MatchingVerificationReply,
+): boolean {
   if (!authorized.ok || authorized.sessionId !== verified.sessionId || authorized.runId !== verified.runId ||
     authorized.evidenceRevision !== verified.evidenceRevision || authorized.materialized.length !== verified.materialized.length) return false;
   const expected = new Map(authorized.materialized.map(row => [mapKeyToken(row.sourceParts), row]));
   if (expected.size !== authorized.materialized.length) return false;
   for (const row of verified.materialized) {
-    const key = mapKeyToken(row.sourceParts), old = expected.get(key);
-    if (!old || old.candidateId !== row.candidateId || mapKeyToken(old.outputValues) !== mapKeyToken(row.outputValues)) return false;
+    const sourceParts = row.sourceParts.map((part) => part ?? "");
+    const outputValues = row.outputValues.map((part) => part ?? "");
+    const key = mapKeyToken(sourceParts), old = expected.get(key);
+    if (!old || old.candidateId !== row.candidateId || mapKeyToken(old.outputValues) !== mapKeyToken(outputValues)) return false;
     expected.delete(key);
   }
   return expected.size === 0;

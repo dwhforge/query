@@ -43,7 +43,7 @@ pub(crate) struct MatchRecord {
     pub label: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(default, deny_unknown_fields)]
 pub struct KeyMatchOptions {
     pub score_cutoff: f64,

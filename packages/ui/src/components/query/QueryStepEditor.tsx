@@ -21,7 +21,7 @@ export interface StepEditorProps {
   step: TransformationStep;
   columns: string[];
   refCatalogs: ReferenceCatalogs;
-  commit(index: number, step: TransformationStep): void;
+  commit(index: number, step: TransformationStep): void | Promise<void>;
   changeLoadFile(): Promise<void>;
   openMap(map: KeyMapDef, options?: { suggestedFrom: string[] }): void;
   openCheck(options: { mode: "create"; mapId: string; hostQueryId: string; joinStepIndex: number }): Promise<void>;

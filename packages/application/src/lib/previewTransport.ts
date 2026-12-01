@@ -6,7 +6,7 @@
  * - Auto-preview always samples; full is on demand.
  */
 import type { GraphProjection } from "@dwhforge/contracts";
-import { assertGraphEvidence, GraphEvidenceError } from "../queries/graphEvidence";
+import { assertGraphEvidence, GraphEvidenceError, isGraphEvidenceFor } from "../queries/graphEvidence";
 import type { Workspace } from "../models/pipeline";
 
 /** Structural preview sample LIMIT — matches host / compiler default. */
@@ -68,7 +68,12 @@ export function isHeavyPreviewFocus(
 ): boolean {
   const maps = workspace.key_maps ?? [];
   if (!focusId || !maps.some(m => m.entries.length >= HEAVY_ENTRY_FLOOR)) return false;
-  const needed = keyMapIdsNeededForFocus(workspace, focusId, graph);
+  // Render-safe: evidence may lag a focus switch (upstreamRoots not yet unioned).
+  // Never throw from a boolean hint — uncovered focus is simply not heavy yet.
+  if (!graph || !isGraphEvidenceFor(graph, workspace)) return false;
+  const ids = graph.upstreamKeyMaps[focusId];
+  if (!ids) return false;
+  const needed = new Set(ids);
   return maps.some(m => needed.has(m.id) && m.entries.length >= HEAVY_ENTRY_FLOOR);
 }
 

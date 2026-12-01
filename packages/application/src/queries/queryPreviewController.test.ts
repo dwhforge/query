@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { emptyProject, type PreviewResult, type Workspace } from "../models/pipeline";
 import { evidenceFor } from "./graphEvidence.testkit";
+import { HostRpcError } from "../rpc/hostRpc";
 import { QueryPreviewController, type PreviewClock, type QueryPreviewInput, type QueryPreviewPorts } from "./queryPreviewController";
 
 function deferred<T>() {
@@ -120,7 +121,7 @@ for (const failure of [false, true]) {
   pending = h.owner.refresh();
   h.calls[1].reply.resolve({ ...result(""), rows: [] }); await pending;
   assert.equal(h.owner.getSnapshot().phase, "ready"); assert.equal(h.errors.at(-1), null);
-  pending = h.owner.run(); h.calls[2].reply.reject("Preview cancelled."); await pending;
+  pending = h.owner.run(); h.calls[2].reply.reject(new HostRpcError("Preview cancelled.", { kind: "cancelled", message: "Preview cancelled." })); await pending;
   assert.equal(h.owner.getSnapshot().phase, "cancelled");
   assert.deepEqual(h.errors, ["broken", null, null], "host cancel clears banner, not a client error");
   assert.equal(h.owner.getSnapshot().loading, false);

@@ -348,7 +348,11 @@ where
             Ok(r) => r,
             Err(e) => {
                 // No id: the client cannot correlate this; keep serving.
-                let reply = json!({ "ok": false, "error": format!("invalid json: {e}") });
+                let mut reply = rpc_error_reply(None, RpcError::validation(format!("invalid json: {e}")));
+                // No id to correlate: keep the historical id-less frame.
+                if let Some(o) = reply.as_object_mut() {
+                    o.remove("id");
+                }
                 if tx.send(encode_frame(&reply)).await.is_err() {
                     break Err("reply writer closed".to_string());
                 }
@@ -494,19 +498,12 @@ fn reply_value(id: Option<u64>, result: Result<Value, RpcError>) -> Value {
 
 fn rpc_error_reply(id: Option<u64>, error: RpcError) -> Value {
     let message = error.message();
-    match error.detail() {
-        Some(detail) => json!({
-            "id": id,
-            "ok": false,
-            "error": message,
-            "error_detail": detail,
-        }),
-        None => json!({
-            "id": id,
-            "ok": false,
-            "error": message,
-        }),
-    }
+    json!({
+        "id": id,
+        "ok": false,
+        "error": message,
+        "error_detail": error.detail(),
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -537,16 +534,14 @@ async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>, FrameErr
 fn encode_frame(value: &Value) -> Vec<u8> {
     let body = match serde_json::to_vec(value) {
         Ok(b) if b.len() <= u32::MAX as usize => b,
-        Ok(_) => return encode_frame(&json!({
-            "id": value.get("id").cloned().unwrap_or(Value::Null),
-            "ok": false,
-            "error": "reply too large for frame",
-        })),
-        Err(e) => return encode_frame(&json!({
-            "id": value.get("id").cloned().unwrap_or(Value::Null),
-            "ok": false,
-            "error": format!("serialize reply: {e}"),
-        })),
+        Ok(_) => return encode_frame(&rpc_error_reply(
+            value.get("id").and_then(Value::as_u64),
+            RpcError::internal("reply too large for frame", "reply_too_large"),
+        )),
+        Err(e) => return encode_frame(&rpc_error_reply(
+            value.get("id").and_then(Value::as_u64),
+            RpcError::internal(format!("serialize reply: {e}"), "serialize_reply"),
+        )),
     };
     let mut out = Vec::with_capacity(4 + body.len());
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -727,8 +722,10 @@ mod tests {
         assert_eq!(v["id"], 7);
         assert_eq!(v["ok"], false);
         assert_eq!(v["error_detail"]["kind"], "cancelled");
+        // Bare strings are never kind-less (X-025): they carry a structured Internal detail.
         let plain = rpc_error_reply(None, "x".into());
-        assert!(plain.get("error_detail").is_none());
+        assert_eq!(plain["error_detail"]["kind"], "internal");
+        assert_eq!(plain["error"], "x");
         assert!(plain["id"].is_null());
     }
 }

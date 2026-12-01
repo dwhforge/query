@@ -11,10 +11,18 @@ import type {
   SourceDef,
   Workspace,
 } from "../models/pipeline";
-import type { JoinDiagnostics, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress, LoadProjectArgs } from "@dwhforge/contracts";
+import type {
+  ExportArgs,
+  ExportResult,
+  JoinDiagnostics,
+  JoinPrepareResult,
+  JoinPrepareStatus,
+  JoinPrepareProgress,
+  LoadProjectArgs,
+} from "@dwhforge/contracts";
 import type { HostClient } from "../ports/hostClient";
 import { saveProjectArgs } from "./hostArgs";
-import { createDynamicInvoker, createInvoker, type DynamicInvoker } from "./createInvoker";
+import { createInvoker } from "./createInvoker";
 import type { TypedInvoker } from "./typedInvoke";
 
 export type ProjectRefContext = {
@@ -41,7 +49,8 @@ export function projectRefContext(
 
 export function projectRefArgs(projectRef?: ProjectRefContext) {
   return {
-    projectFile: projectRef?.projectFile,
+    // Host DTOs use `Option<String>` (`string | undefined`), never JSON null.
+    projectFile: projectRef?.projectFile ?? undefined,
     projectUid: projectRef?.projectUid,
     references: projectRef?.references ?? [],
     connectionBindings: projectRef?.connectionBindings ?? [],
@@ -57,8 +66,6 @@ export type PreviewWorkspaceOpts = {
 export type HostOperations = {
   /** Primary API: command names + request/response from the generated Rust catalog. */
   readonly invoke: TypedInvoker;
-  /** Legacy escape for UI bridge call sites not yet catalog-typed (exception register). */
-  readonly invokeDynamic: DynamicInvoker;
   loadProject(path: string, remember?: boolean): Promise<ProjectContext>;
   /** Desktop save path (updates last-opened when remember semantics apply in Host). */
   saveProject(path: string, project: Project): Promise<ProjectContext>;
@@ -88,16 +95,14 @@ export type HostOperations = {
   prepareJoinInputs(workspace: Workspace, hostQueryId: string, joinStepIndex: number, connections?: ConnectionDef[], sources?: SourceDef[], force?: boolean, projectRef?: ProjectRefContext): Promise<JoinPrepareResult>;
   joinPrepareStatus(workspace: Workspace, hostQueryId: string, joinStepIndex: number, sources?: SourceDef[], connections?: ConnectionDef[], projectRef?: ProjectRefContext): Promise<JoinPrepareStatus>;
   joinPrepareProgress(): Promise<JoinPrepareProgress>;
-  exportDbt(args: Record<string, unknown>): Promise<{ path: string; files: string[]; dbt_parse_ok: boolean }>;
+  exportDbt(args: ExportArgs): Promise<ExportResult>;
   cancelRunningQuery(): Promise<boolean>;
 };
 
 export function createHostOperations(client: HostClient): HostOperations {
   const invoke = createInvoker(client);
-  const invokeDynamic = createDynamicInvoker(client);
   return {
     invoke,
-    invokeDynamic,
     loadProject(path, remember = false) {
       return invoke("load_project", { path, remember } satisfies LoadProjectArgs);
     },
@@ -145,7 +150,7 @@ export function createHostOperations(client: HostClient): HostOperations {
       return invoke("join_prepare_progress");
     },
     exportDbt(args) {
-      return invokeDynamic<{ path: string; files: string[]; dbt_parse_ok: boolean }>("export_dbt", args);
+      return invoke("export_dbt", args);
     },
     cancelRunningQuery() {
       return invoke("cancel_running_query", {});

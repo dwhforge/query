@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use ts_rs::TS;
 
 const DBT_PACKAGES: &[&str] = &[
     "dbt-core>=1.7,<2",
@@ -13,20 +14,22 @@ const DBT_PACKAGES: &[&str] = &[
     "dbt-postgres>=1.7,<2",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DbtSetupStatus {
     pub found: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub dbt_path: Option<String>,
     pub python_ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub python_path: Option<String>,
     pub suggested_venv: String,
     pub dismissed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DbtInstallResult {
     pub venv_path: String,
@@ -34,7 +37,7 @@ pub struct DbtInstallResult {
     pub version_line: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DbtInstallScript {
     pub shell: String,

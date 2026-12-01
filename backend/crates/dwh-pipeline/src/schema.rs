@@ -253,7 +253,12 @@ fn join_result_schema(
 ) -> Result<StepSchema, String> {
     validate_unambiguous_ascii_names(left, "Join left")?;
     validate_unambiguous_ascii_names(right, "Join right")?;
-    if left_on.is_empty() || left_on.len() != right_on.len() {
+    // Incomplete canvas/draft ON (no invented keys) → unknown schema, not workspace failure.
+    // Emit/execute still refuse empty ON. Length mismatch with keys present stays hard.
+    if left_on.is_empty() || right_on.is_empty() {
+        return Ok(None);
+    }
+    if left_on.len() != right_on.len() {
         return Err("Join: left_on/right_on must be non-empty and same length".into());
     }
 
@@ -383,6 +388,18 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(out, vec!["id", "amt", "region"]);
+    }
+
+    #[test]
+    fn incomplete_join_on_yields_unknown() {
+        let left = vec!["id".into(), "amt".into()];
+        let right = vec!["sku".into(), "region".into()];
+        assert!(join_result_schema(&left, &right, &[], &[])
+            .unwrap()
+            .is_none());
+        assert!(join_result_schema(&left, &right, &["id".into()], &[])
+            .unwrap()
+            .is_none());
     }
 
     #[test]

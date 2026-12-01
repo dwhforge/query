@@ -374,14 +374,17 @@ Audit companion: [zero-manual-domain-mapping-audit.md](zero-manual-domain-mappin
 | Recommendation | **GENERATE** — derive `#[ts]` DTOs for each listed command (JoinDiagArgs, PreviewArgs, AppSettingsDto, …), then delete the entry; remove `DynamicInvoker` when `bridge.ts` migrates. |
 | Acceptance | `UNTYPED_HOST_COMMAND_TYPES` empty; no `invokeDynamic` callers. |
 
-### X-025 — Untyped Host error message fallbacks (`hostRpc.ts`)
+### X-025 — Untyped Host error message fallbacks (`hostRpc.ts`) — **CLOSED**
+
+Every Host dispatch failure now carries a structured `HostError` (`error_detail.kind`); TypeScript classifies failures **only** by `errorDetail.kind`. Historical record follows.
 
 | Field | Content |
 |-------|---------|
-| Location | `packages/application/src/rpc/hostRpc.ts` `LEGACY_CANCELLED_MESSAGE`, `LEGACY_CONFLICT_MESSAGE` |
-| Semantic difference | Typed failures use only `errorDetail.kind`. Regexes apply **only** when `kind === null` (bare-string `RpcError::Message` from not-yet-migrated commands, or non-Host errors). |
-| Recommendation | **ELIMINATE** when every Host command returns `HostError`. |
-| Acceptance | Regexes deleted; stale-revision is `HostError::Conflict` (no `StaleRevision` kind — documented in `error.rs`); `NotFound` / `PermissionDenied` added. |
+| Former location | `packages/application/src/rpc/hostRpc.ts` `LEGACY_CANCELLED_MESSAGE`, `LEGACY_CONFLICT_MESSAGE` (deleted); message-text fallbacks in `App.tsx` and `MappingQualityOverview.tsx` (deleted) |
+| Resolution | **ELIMINATED.** Rust `RpcError` (`backend/crates/dwh-host/src/error.rs`) is a single-form wrapper around `HostError` — the kind-less `Message` variant is gone and `rpc_error_reply` always emits `error_detail` (also for invalid-JSON / oversize / serialize frame errors). `From<String>`/`From<&str>` remain only as the engine-string boundary (`Result<_, String>` crates + `?`): `PREVIEW_CANCELLED_MESSAGE` → `Cancelled`, `refused:` / `concurrently` / `hash mismatch` → `Conflict`, everything else → `Internal` (message preserved; correlation id `untyped`). Handlers map known cases explicitly (missing args → `Validation`, missing resource → `NotFound`, stale live tuple evidence → `Conflict`, unknown command → `Unsupported`, lock/serde → `Internal`). Stale-revision transport = `Conflict` (no `StaleRevision` kind — documented in `error.rs`). |
+| TypeScript | `isHostCancelled` = `kind === "cancelled"` or explicit client `AbortError`; `isHostConflict` = `kind === "conflict"`. No regex on Host message text. Transport disconnect/timeout stay Application-level errors (not Host kinds). |
+| Acceptance (met) | Regexes deleted; `RpcError` cannot be constructed without a `HostError`; `NotFound` / `PermissionDenied` kinds exist; `hostRpc.test.ts` asserts kind-less errors are never cancelled/conflict. |
+| Residual (not an exception) | Engine/pipeline `Result<_, String>` errors that reach the Host via `?` surface as `Internal` unless they match the Cancelled/Conflict signals above; promoting individual cases to `Validation` is incremental Rust-side work, with no TypeScript fallback. |
 
 ### X-026 — Synchronous TS authoring-graph consumers (`queries/graphDeps.ts`) — **CLOSED (deleted)**
 

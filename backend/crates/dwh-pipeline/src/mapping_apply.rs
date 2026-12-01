@@ -942,4 +942,113 @@ mod tests {
         assert_ne!(before, key_map_revision_fingerprint(&qm, Some(&moved.workspace)));
         assert_eq!(before, key_map_revision_fingerprint(&qm, Some(&p.workspace)));
     }
+
+    #[test]
+    fn right_side_plan_binds_outputs_on_the_dim_query() {
+        let p = project(vec![join()], vec![map()]);
+        let plan = resolve_apply_plan(
+            &p.workspace.key_maps[0],
+            &ctx("fact", 0),
+            ApplySide::Right,
+            None,
+            Some(&p.workspace),
+        )
+        .unwrap();
+        assert!(plan.output_bindings_left.as_ref().map(|b| b.is_empty()).unwrap_or(true));
+        assert!(
+            plan.output_bindings_right.as_ref().is_some_and(|b| !b.is_empty())
+                || !plan.output_column_right.is_empty()
+        );
+        let (out, r) = apply_plan_onto_project(&p, &plan);
+        assert!(r.is_ok(), "{r:?}");
+        // Right Apply lands on the dim query, not the host Join query.
+        let dim = out.workspace.queries.iter().find(|q| q.id == "dim").unwrap();
+        assert!(
+            dim.steps.iter().any(|s| matches!(
+                s,
+                TransformationStep::ApplyKeyMap { map_id, .. } if target_key(map_id) == "m1"
+            )),
+            "expected ApplyKeyMap on dim: {:?}",
+            dim.steps
+        );
+        let fact = out.workspace.queries.iter().find(|q| q.id == "fact").unwrap();
+        assert!(
+            !fact.steps.iter().any(|s| matches!(s, TransformationStep::ApplyKeyMap { .. })),
+            "host must not receive a right-side Apply"
+        );
+    }
+
+    #[test]
+    fn multi_key_rewrite_keeps_untouched_keys_and_only_targeted_join() {
+        let steps = vec![
+            TransformationStep::Join {
+                right_query_id: "dim".into(),
+                join_type: JoinType::Left,
+                left_on: vec!["sku".into(), "day".into()],
+                right_on: vec!["item".into(), "d".into()],
+            },
+            TransformationStep::Join {
+                right_query_id: "dim".into(),
+                join_type: JoinType::Left,
+                left_on: vec!["other".into()],
+                right_on: vec!["item".into()],
+            },
+        ];
+        let p = project(steps, vec![map()]);
+        let mut c = ctx("fact", 0);
+        c.left_on = vec!["sku".into(), "day".into()];
+        c.right_on = vec!["item".into(), "d".into()];
+        let choice = ApplyUserChoice {
+            side: ApplySide::Left,
+            bindings: vec![ApplyKeyMapOutputBinding {
+                map_column: "to".into(),
+                destination_column: "sku_to".into(),
+            }],
+            join_rewrite: Some(JoinRewrite {
+                left_on: vec!["sku_to".into(), "day".into()],
+                right_on: vec!["item".into(), "d".into()],
+            }),
+        };
+        let plan = resolve_apply_plan(
+            &p.workspace.key_maps[0],
+            &c,
+            ApplySide::Left,
+            Some(&choice),
+            Some(&p.workspace),
+        )
+        .unwrap();
+        let (out, r) = apply_plan_onto_project(&p, &plan);
+        assert!(r.is_ok(), "{r:?}");
+        let fact = &out.workspace.queries[0].steps;
+        // Apply + two Joins (first rewritten, second untouched).
+        let TransformationStep::Join { left_on, .. } = &fact[1] else { panic!("{:?}", fact) };
+        assert_eq!(left_on, &vec!["sku_to".to_string(), "day".to_string()]);
+        let TransformationStep::Join { left_on: second, .. } = &fact[2] else { panic!("{:?}", fact) };
+        assert_eq!(second, &vec!["other".to_string()]);
+    }
+
+    #[test]
+    fn stale_when_entry_value_or_whitespace_changes_at_same_row_count() {
+        let p = project(vec![join()], vec![map()]);
+        let plan = resolve_apply_plan(
+            &p.workspace.key_maps[0],
+            &ctx("fact", 0),
+            ApplySide::Left,
+            None,
+            Some(&p.workspace),
+        )
+        .unwrap();
+
+        let mut value_changed = p.clone();
+        value_changed.workspace.key_maps[0].entries[0] = KeyMapEntry::pair("a", "CHANGED");
+        let (out, r) = apply_plan_onto_project(&value_changed, &plan);
+        assert!(matches!(r, ApplyCommitResult::Stale { .. }));
+        assert_eq!(out, value_changed);
+
+        let mut whitespace = p.clone();
+        whitespace.workspace.key_maps[0].entries[0] = KeyMapEntry::pair("a", " b ");
+        let (out2, r2) = apply_plan_onto_project(&whitespace, &plan);
+        assert!(matches!(r2, ApplyCommitResult::Stale { .. }));
+        assert_eq!(out2, whitespace);
+    }
 }

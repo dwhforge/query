@@ -1,6 +1,4 @@
 import { test, expect } from "@playwright/test";
-import path from "node:path";
-import fs from "node:fs";
 import { launchIsolatedSession, closeIsolatedSession } from "./helpers/launch.mjs";
 import { applyDecision } from "../../../packages/application/src/matching/reviewLogic.ts";
 import {
@@ -81,38 +79,20 @@ for (const target of ["missing", "no_id"] as const) {
   });
 }
 
-test("Matching seed failure keeps a retryable draft and no success copy", async () => {
+// Phase 1b: standalone seed/commitSave Mapping writes were removed. Durable
+// Mapping Apply is JOIN-bound Basic/Advanced only (covered by join-batch-save /
+// matching-advanced). Non-JOIN injected drafts must refuse without clearing.
+test("non-JOIN Matching Save is refused without settling the draft", async () => {
   const { page } = appSession;
-  await prepare("present", true); // Existing project file cannot be an export directory.
+  await prepare("present", true);
   await page.getByTestId("matching-save").click();
-  await expect(page.getByText(/Save (error|conflict):/)).toBeVisible();
+  await expect(page.getByText(/Save refused:.*JOIN-bound/i)).toBeVisible();
   expect((await currentDraft()).decisions.length > 0).toBe(true);
   await expect(page.getByText(/Mapping save acknowledged/)).toBeHidden();
   await expect(page.getByTestId("matching-save")).toBeEnabled();
-  // Retrying must get past host stale-baseline validation and reach the same
-  // actual failed seed write, not claim already_matches as successful Saved.
   await page.getByTestId("matching-save").click();
-  await expect(page.getByText(/Save (error|conflict):/)).toBeVisible();
+  await expect(page.getByText(/Save refused:.*JOIN-bound/i)).toBeVisible();
   expect((await currentDraft()).decisions.length > 0).toBe(true);
-});
-
-test("Matching acknowledges a real local save; project save/reopen retains exactly one tuple", async () => {
-  const { page, fixtureWorkDir } = appSession;
-  await prepare();
-  await page.getByTestId("matching-save").click();
-  await expect(page.getByText(/Mapping save acknowledged/)).toBeVisible();
-  expect((await currentDraft()).decisions.length > 0).toBe(false);
-  await expect(page.getByTestId("matching-save")).toBeDisabled();
-  const savedPath = path.join(fixtureWorkDir, "matching-saved.dwhproj.json");
-  await page.evaluate((savedPath) => (window as any).__dwhE2eSaveProject(savedPath), savedPath);
-  const bytes = JSON.parse(fs.readFileSync(savedPath, "utf8"));
-  expect(bytes.workspace.key_maps[0].entries).toHaveLength(1);
-  expect(bytes.workspace.key_maps[0].entries[0].output_values).toEqual(["2"]);
-  await page.evaluate((savedPath) => (window as any).__dwhE2eOpenProject(savedPath), savedPath);
-  await expect.poll(() => page.evaluate(() => (window as any).__dwhE2eGetMatchingSessions().length)).toBe(0);
-  const loaded = await page.evaluate(() => (window as any).__dwhE2eGetProject());
-  expect(loaded.workspace.key_maps[0].entries).toHaveLength(1);
-  expect(loaded.workspace.key_maps[0].entries[0].from_parts).toEqual(["a1", "Eurpope"]);
 });
 
 test("Live trial reports unavailable; explicit detached demo cannot write to the user's map", async () => {

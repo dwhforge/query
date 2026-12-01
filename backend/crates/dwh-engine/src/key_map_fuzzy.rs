@@ -15,21 +15,26 @@ use std::time::Instant;
 const MAX_SOURCE_ROWS: usize = 250_000;
 const MAX_FIELD_CHARS: usize = 512;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct KeyMapMatchSource {
     pub query_id: String,
     pub key_column: String,
     /// Defaults to key_column. Labels are evidence; returned pairs contain keys.
     #[serde(default)]
+    #[ts(optional)]
     pub label_column: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct KeyMapFuzzySuggest {
+    #[ts(type = "number")]
     pub left_rows: usize,
+    #[ts(type = "number")]
     pub right_rows: usize,
+    #[ts(type = "number")]
     pub unmatched: usize,
+    #[ts(type = "number")]
     pub ambiguous: usize,
     pub seconds: f64,
     pub options: KeyMatchOptions,

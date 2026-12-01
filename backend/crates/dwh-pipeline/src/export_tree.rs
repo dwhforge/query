@@ -1,11 +1,12 @@
 //! List files under a dbt export root for Explorer / CLI.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
+use ts_rs::TS;
 
 /// Result of `export_dbt` (path + relative file tree + optional offline parse).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ExportResult {
     pub path: String,
     /// Relative paths under `path`, directories end with `/`, sorted.

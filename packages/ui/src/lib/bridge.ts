@@ -15,10 +15,15 @@ import type {
 import { getHostPlatform } from "../platform";
 import {
   checkHostApiCompat, createGraphEvidenceStore, createHostOperations, createMappingService, createQueryEditingService, keyMapWhArgs, projectRefArgs,
-  type GraphEvidenceRequest, type HostClient, type MappingService, type ProjectRefContext, type QueryEditingService,
+  type GraphEvidenceRequest, type HostClient, type HostCommandName, type HostCommandRequest, type HostCommandResponse, type MappingService, type ProjectRefContext, type QueryEditingService,
 } from "@dwhforge/application";
 export { projectRefContext } from "@dwhforge/application";
 export type { ProjectRefContext, PreviewWorkspaceOpts } from "@dwhforge/application";
+import type {
+  AppSettings as HostAppSettings,
+  MatchingJoinTuplesVerified,
+  MatchingDatasetReleased,
+} from "@dwhforge/contracts";
 import type {
   JoinPrepareResult,
   JoinPrepareStatus,
@@ -146,41 +151,44 @@ function ensureHostApiCompat(platform: { invoke: HostClient["invoke"] }): Promis
 }
 
 const hostClient: HostClient = {
-    async invoke<T>(command: string, args?: object): Promise<T> {
-      const platform = getHostPlatform();
-      if (command !== "host_api_info") {
-        await ensureHostApiCompat(platform);
+  async invoke<C extends HostCommandName>(
+    command: C,
+    args?: HostCommandRequest<C>,
+  ): Promise<HostCommandResponse<C>> {
+    const platform = getHostPlatform();
+    if (command !== "host_api_info") {
+      await ensureHostApiCompat(platform);
+    }
+    const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
+    let e2eBridge: typeof import("./e2eBridge") | null = null;
+    let previewHold: ReturnType<
+      typeof import("./e2eBridge").e2eClaimPreviewHold
+    > = null;
+    let joinHold: ReturnType<
+      typeof import("./e2eBridge").e2eClaimJoinHold
+    > = null;
+    if (e2e) {
+      e2eBridge = await import("./e2eBridge");
+      await e2eBridge.e2eMaybeHoldDescribe(command);
+      previewHold = e2eBridge.e2eClaimPreviewHold(command);
+      joinHold = e2eBridge.e2eClaimJoinHold(command);
+      await previewHold?.pending;
+    }
+    try {
+      const decoded = await platform.invoke(command, args as object | undefined);
+      if (joinHold) {
+        joinHold.start();
+        await joinHold.pending;
+        if (joinHold.error) throw new Error(joinHold.error);
+        if ("result" in joinHold) return joinHold.result as HostCommandResponse<C>;
       }
-      const e2e = String(import.meta.env.DWH_E2E ?? "") === "1";
-      let e2eBridge: typeof import("./e2eBridge") | null = null;
-      let previewHold: ReturnType<
-        typeof import("./e2eBridge").e2eClaimPreviewHold
-      > = null;
-      let joinHold: ReturnType<
-        typeof import("./e2eBridge").e2eClaimJoinHold
-      > = null;
-      if (e2e) {
-        e2eBridge = await import("./e2eBridge");
-        await e2eBridge.e2eMaybeHoldDescribe(command);
-        previewHold = e2eBridge.e2eClaimPreviewHold(command);
-        joinHold = e2eBridge.e2eClaimJoinHold(command);
-        await previewHold?.pending;
-      }
-      try {
-        const decoded = await platform.invoke<T>(command, args);
-        if (joinHold) {
-          joinHold.start();
-          await joinHold.pending;
-          if (joinHold.error) throw new Error(joinHold.error);
-          if ("result" in joinHold) return joinHold.result as T;
-        }
-        return decoded;
-      } finally {
-        e2eBridge?.e2eNotifyDescribeSettled(command);
-        previewHold?.settle();
-        joinHold?.settle();
-      }
-    },
+      return decoded as HostCommandResponse<C>;
+    } finally {
+      e2eBridge?.e2eNotifyDescribeSettled(command);
+      previewHold?.settle();
+      joinHold?.settle();
+    }
+  },
 };
 const hostOps = createHostOperations(hostClient);
 /**
@@ -202,38 +210,57 @@ const mappingService: MappingService = createMappingService(hostClient);
 export function mappingServiceFor(): MappingService {
   return mappingService;
 }
-const invoke = hostOps.invokeDynamic;
+const invoke = hostOps.invoke;
+
+/** Host Option fields are `T | undefined`, never JSON null. */
+function omitNulls<T extends Record<string, unknown>>(
+  obj: T,
+): { [K in keyof T as null extends T[K] ? never : K]: Exclude<T[K], null> } & {
+  [K in keyof T as null extends T[K] ? K : never]?: Exclude<T[K], null>;
+} {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== null) out[k] = v;
+  }
+  return out as never;
+}
+
 
 export type DbtTarget = "v1" | "v2";
 function datasetContext(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest) {
   return { workspace, connections, sources, ...projectRefArgs(projectRef), request };
 }
 export function matchingDatasetEstimate(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingEstimate> {
-  return invoke<DatasetMatchingEstimate>("matching_dataset_estimate", datasetContext(workspace, connections, sources, projectRef, request));
+  return invoke("matching_dataset_estimate", datasetContext(workspace, connections, sources, projectRef, request));
 }
 export function matchingDatasetEvaluate(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingRun> {
-  return invoke<DatasetMatchingRun>("matching_dataset_evaluate", datasetContext(workspace, connections, sources, projectRef, request));
+  return invoke("matching_dataset_evaluate", datasetContext(workspace, connections, sources, projectRef, request));
 }
 export function matchingDatasetPage(runId: string, page = 0, pageSize = 50, filter = "all"): Promise<DatasetMatchingPage> {
-  return invoke<DatasetMatchingPage>("matching_dataset_page", { runId, page, pageSize, filter });
+  return invoke("matching_dataset_page", { runId, page, pageSize, filter });
 }
 export function matchingDatasetCandidates(runId: string, leftId: number, page = 0, pageSize = 50): Promise<DatasetMatchingPage> {
-  return invoke<DatasetMatchingPage>("matching_dataset_candidates", { runId, leftId, page, pageSize });
+  return invoke("matching_dataset_candidates", { runId, leftId, page, pageSize });
 }
-export function matchingDatasetDrop(runId: string): Promise<{ released: boolean }> {
-  return invoke<{ released: boolean }>("matching_dataset_drop", { runId });
+export function matchingDatasetDrop(runId: string): Promise<MatchingDatasetReleased> {
+  return invoke("matching_dataset_drop", { runId, page: 0, pageSize: 50 });
 }
 export function matchingDatasetDecide(args: { runId: string; leftId: number; rightId?: number | null; action: "confirm" | "reject" | "defer" | "no_target" | "clear" }): Promise<DatasetReviewStats> {
-  return invoke<DatasetReviewStats>("matching_dataset_decide", args);
+  return invoke("matching_dataset_decide", omitNulls({
+    runId: args.runId,
+    leftId: args.leftId,
+    rightId: args.rightId,
+    action: args.action,
+  }));
 }
 export function matchingDatasetConfirmClear(runId: string): Promise<DatasetReviewStats> {
-  return invoke<DatasetReviewStats>("matching_dataset_confirm_clear", { runId });
+  return invoke("matching_dataset_confirm_clear", { runId, page: 0, pageSize: 50 });
 }
 export function matchingDatasetReviewStats(runId: string): Promise<DatasetReviewStats> {
-  return invoke<DatasetReviewStats>("matching_dataset_review_stats", { runId });
+  return invoke("matching_dataset_review_stats", { runId, page: 0, pageSize: 50 });
 }
 export function matchingDatasetApprovedPage(runId: string, page = 0, pageSize = 200): Promise<DatasetApprovedMappingPage> {
-  return invoke<DatasetApprovedMappingPage>("matching_dataset_approved_page", { runId, page, pageSize });
+  return invoke("matching_dataset_approved_page", { runId, page, pageSize });
 }
 /** Durable SQL-backed review checkpoints; the Host persists Parquet without
  * sending candidate sets or decision arrays to the renderer. */
@@ -242,26 +269,42 @@ export function matchingProgressSave(args: {
   slot: string; label: string; run: DatasetMatchingRun; plan: MatchingCheckpoint["plan"]; finished: boolean;
   expectedRevision?: string | null;
 }): Promise<MatchingCheckpoint> {
-  return invoke<MatchingCheckpoint>("matching_progress_save", args);
+  return invoke("matching_progress_save", omitNulls({
+    projectFile: args.projectFile,
+    projectUid: args.projectUid,
+    slot: args.slot,
+    label: args.label,
+    run: args.run,
+    plan: args.plan,
+    finished: args.finished,
+    expectedRevision: args.expectedRevision,
+  }));
 }
 export function matchingProgressRestore(args: { projectFile: string; projectUid: string; slot: string }): Promise<MatchingCheckpoint> {
-  return invoke<MatchingCheckpoint>("matching_progress_restore", args);
+  return invoke("matching_progress_restore", { ...args, finished: false });
 }
 export function matchingProgressList(args: { projectFile: string; projectUid: string }): Promise<MatchingProgressSummary[]> {
-  return invoke<MatchingProgressSummary[]>("matching_progress_list", args);
+  return invoke("matching_progress_list", args);
 }
 export function matchingDatasetPublishSource(args: {
   runId: string;
   workspace: Workspace; keyMapId: string; connectionString: string;
   importRegistry?: import("./pgImport").PgImportRegistry | null; maxBatches: number;
 }): Promise<MatchingPublicationReceipt> {
-  return invoke<MatchingPublicationReceipt>("matching_dataset_publish_source", args);
+  return invoke("matching_dataset_publish_source", omitNulls({
+    runId: args.runId,
+    workspace: args.workspace,
+    keyMapId: args.keyMapId,
+    connectionString: args.connectionString,
+    importRegistry: args.importRegistry,
+    maxBatches: args.maxBatches,
+  }));
 }
 export function matchingDatasetPublicationHistory(runId: string): Promise<MatchingPublicationHistoryRow[]> {
-  return invoke<MatchingPublicationHistoryRow[]>("matching_dataset_publication_history", { runId });
+  return invoke("matching_dataset_publication_history", { runId, page: 0, pageSize: 50 });
 }
 export function matchingDatasetCompare(runId: string, otherRunId: string): Promise<DatasetMatchingComparison> {
-  return invoke<DatasetMatchingComparison>("matching_dataset_compare", { runId, otherRunId });
+  return invoke("matching_dataset_compare", { runId, otherRunId, page: 0, pageSize: 50 });
 }
 
 // Common RPC operations are bound once and shared with CLI/Application.
@@ -269,7 +312,7 @@ export const { previewWorkspace, describeWorkspace, cancelRunningQuery,
   prepareJoinInputs, joinPrepareStatus, joinPrepareProgress, joinDiagnostics, saveProject } = hostOps;
 
 export function clearJoinPrepare(): Promise<boolean> {
-  return invoke<boolean>("clear_join_prepare", {});
+  return invoke("clear_join_prepare", {});
 }
 
 export function previewPreparedJoinSide(
@@ -281,7 +324,7 @@ export function previewPreparedJoinSide(
     keyTuples: unknown[][];
   },
 ): Promise<PreviewResult> {
-  return invoke<PreviewResult>("preview_prepared_join_side", {
+  return invoke("preview_prepared_join_side", {
     side,
     limit,
     keyColumns: keyFilter?.keyColumns,
@@ -303,7 +346,7 @@ export function previewDbtModel(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<PreviewDbtModel> {
-  return invoke<PreviewDbtModel>("preview_dbt_model", {
+  return invoke("preview_dbt_model", {
     workspace,
     queryId,
     targetDialect,
@@ -317,7 +360,7 @@ export function previewPipeline(
   steps: TransformationStep[],
   connections: ConnectionDef[] = [],
 ): Promise<PreviewResult> {
-  return invoke<PreviewResult>("preview_pipeline", { steps, connections });
+  return invoke("preview_pipeline", { steps, connections });
 }
 
 
@@ -334,12 +377,12 @@ export function explainJoinRows(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<ExplainJoinRowsResult> {
-  return invoke<ExplainJoinRowsResult>("explain_join_rows", {
+  return invoke("explain_join_rows", {
     workspace,
     hostQueryId,
     joinStepIndex,
     keys: opts.keys ?? [],
-    previewOffsets: opts.previewOffsets ?? null,
+    ...(opts.previewOffsets != null ? { previewOffsets: opts.previewOffsets } : {}),
     connections,
     sources,
     ...projectRefArgs(projectRef),
@@ -356,7 +399,7 @@ export function explainJoinKey(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<ExplainJoinKeyResult> {
-  return invoke<ExplainJoinKeyResult>("explain_join_key", {
+  return invoke("explain_join_key", {
     workspace,
     hostQueryId,
     joinStepIndex,
@@ -378,7 +421,7 @@ export function blameUnmatchedKey(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<BlameUnmatchedKeyResult> {
-  return invoke<BlameUnmatchedKeyResult>("blame_unmatched_key", {
+  return invoke("blame_unmatched_key", {
     workspace,
     hostQueryId,
     joinStepIndex,
@@ -398,7 +441,7 @@ export function joinKeyNearMiss(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<JoinKeyNearMiss> {
-  return invoke<JoinKeyNearMiss>("join_key_near_miss", {
+  return invoke("join_key_near_miss", {
     workspace,
     hostQueryId,
     joinStepIndex,
@@ -428,7 +471,7 @@ export function joinKeyFuzzySuggest(
   tuple?: JoinTupleRequest,
   matchingSessionId?: string,
 ): Promise<JoinKeyFuzzySuggestWithIdentity> {
-  return invoke<JoinKeyFuzzySuggestWithIdentity>("join_key_fuzzy_suggest", {
+  return invoke("join_key_fuzzy_suggest", {
     workspace,
     hostQueryId,
     joinStepIndex,
@@ -457,8 +500,7 @@ export function matchingVerifyJoinTuples(args: {
     decisions: { candidateId: string; sourceParts: (string | null)[]; outputValues: (string | null)[];
       runId: string; evidenceRevision: number }[];
   };
-}): Promise<{ sessionId: string; runId: string; evidenceRevision: number;
-  materialized: { sourceParts: string[]; outputValues: string[]; candidateId: string }[] }> {
+}): Promise<MatchingJoinTuplesVerified> {
   const { projectRef, ...rest } = args;
   return invoke("matching_verify_join_tuples", { ...rest, tuple: {}, ...projectRefArgs(projectRef) });
 }
@@ -499,7 +541,7 @@ export type LlmChatMessage = {
 };
 
 export function getLlmConfig(): Promise<LlmConfig> {
-  return invoke<LlmConfig>("get_llm_config");
+  return invoke("get_llm_config");
 }
 
 export function setLlmConfig(input: {
@@ -508,7 +550,7 @@ export function setLlmConfig(input: {
   apiKey?: string;
   clearApiKey?: boolean;
 }): Promise<LlmConfig> {
-  return invoke<LlmConfig>("set_llm_config", {
+  return invoke("set_llm_config", {
     baseUrl: input.baseUrl,
     model: input.model,
     apiKey: input.apiKey,
@@ -519,7 +561,7 @@ export function setLlmConfig(input: {
 export function llmChat(
   messages: LlmChatMessage[],
 ): Promise<{ content: string }> {
-  return invoke<{ content: string }>("llm_chat", { messages });
+  return invoke("llm_chat", { messages });
 }
 
 export type KeyMapSyncResult = {
@@ -632,7 +674,8 @@ export function exportDbt(
   sources: SourceDef[] = [],
   projectRef?: ProjectRefContext,
 ): Promise<ExportResult> {
-  return invoke<ExportResult>("export_dbt", {
+  const ref = projectRefArgs(projectRef);
+  return invoke("export_dbt", {
     pipelineName,
     workspace,
     outputDir,
@@ -640,16 +683,16 @@ export function exportDbt(
     targetDialect,
     connections,
     sources,
-    executionEngine: executionEngine ?? targetDialect,
+    executionEngine: executionEngine ?? targetDialect ?? ref.executionEngine,
     destinationKind: destinationKind ?? targetDialect,
     destinationConnectionId,
     destinationSchema: destinationSchema?.trim() || "public",
     outputs: outputs ?? [],
     skipParse: skipParse ?? false,
-    projectFile: projectRef?.projectFile,
-    projectUid: projectRef?.projectUid,
-    references: projectRef?.references ?? [],
-    connectionBindings: projectRef?.connectionBindings ?? [],
+    projectFile: ref.projectFile,
+    projectUid: ref.projectUid,
+    references: ref.references,
+    connectionBindings: ref.connectionBindings,
   });
 }
 
@@ -705,7 +748,7 @@ export function buildExport(
 }
 
 export function listExportTree(path: string): Promise<string[]> {
-  return invoke<string[]>("list_export_tree", { path });
+  return invoke("list_export_tree", { path });
 }
 
 export type DemoWorkspaceName =
@@ -730,7 +773,7 @@ export type DemoWorkspaceName =
 export function loadDemoWorkspace(
   name: DemoWorkspaceName | string,
 ): Promise<Workspace> {
-  return invoke<Workspace>("load_demo_workspace", { name });
+  return invoke("load_demo_workspace", { name });
 }
 
 export function listHelpLabs(): Promise<
@@ -761,7 +804,7 @@ export interface PostgresColumn {
 export function listPostgresObjects(
   connectionString: string,
 ): Promise<PostgresObject[]> {
-  return invoke<PostgresObject[]>("list_postgres_objects", {
+  return invoke("list_postgres_objects", {
     connectionString,
   });
 }
@@ -771,7 +814,7 @@ export function describePostgresObject(
   schema: string,
   tableName: string,
 ): Promise<PostgresColumn[]> {
-  return invoke<PostgresColumn[]>("describe_postgres_object", {
+  return invoke("describe_postgres_object", {
     connectionString,
     schema,
     tableName,
@@ -781,7 +824,7 @@ export function describePostgresObject(
 export function testPostgresConnection(
   connectionString: string,
 ): Promise<void> {
-  return invoke<void>("test_postgres_connection", { connectionString });
+  return invoke("test_postgres_connection", { connectionString }).then(() => undefined);
 }
 
 export function pgImportFingerprint(project: Project): Promise<{ fingerprint: string }> {
@@ -824,7 +867,7 @@ export function referenceStatuses(
   projectFile: string,
   references: ProjectReference[],
 ): Promise<ReferenceStatus[]> {
-  return invoke<ReferenceStatus[]>("reference_statuses", {
+  return invoke("reference_statuses", {
     projectFile,
     references,
   });
@@ -835,7 +878,7 @@ export function makeProjectReference(
   ownerFile: string,
   alias: string,
 ): Promise<ProjectReference> {
-  return invoke<ProjectReference>("make_project_reference", {
+  return invoke("make_project_reference", {
     projectFile,
     ownerFile,
     alias,
@@ -847,7 +890,7 @@ export function relinkReference(
   reference: ProjectReference,
   ownerFile: string,
 ): Promise<ProjectReference> {
-  return invoke<ProjectReference>("relink_reference", {
+  return invoke("relink_reference", {
     projectFile,
     reference,
     ownerFile,
@@ -859,9 +902,17 @@ export function refreshReference(
   referenceId: string,
   projectFile?: string | null,
 ): Promise<ProjectReference> {
-  return invoke<ProjectReference>("refresh_reference", {
-    projectFile: projectFile ?? undefined,
-    projectUid: project.project_uid,
+  const file = projectFile?.trim();
+  const uid = project.project_uid?.trim();
+  if (!file) {
+    return Promise.reject(new Error("refresh_reference requires a saved project file"));
+  }
+  if (!uid) {
+    return Promise.reject(new Error("refresh_reference requires project_uid"));
+  }
+  return invoke("refresh_reference", {
+    projectFile: file,
+    projectUid: uid,
     referenceId,
     references: project.references ?? [],
     connectionBindings: project.connection_bindings ?? [],
@@ -876,7 +927,7 @@ export function referenceConsumers(
   workspace: Workspace,
   referenceId: string,
 ): Promise<string[]> {
-  return invoke<string[]>("reference_consumers", { workspace, referenceId });
+  return invoke("reference_consumers", { workspace, referenceId });
 }
 
 export type CopiedObject =
@@ -898,7 +949,7 @@ export function copyReferencedObject(
     executionEngine?: WarehouseDialect;
   },
 ): Promise<CopiedObject> {
-  return invoke<CopiedObject>("copy_referenced_object", {
+  return invoke("copy_referenced_object", {
     projectFile,
     references,
     connectionBindings: opts?.connectionBindings ?? [],
@@ -921,7 +972,7 @@ export function loadProject(
 }
 
 export function getLastProjectPath(): Promise<string | null> {
-  return invoke<string | null>("get_last_project_path");
+  return invoke("get_last_project_path");
 }
 
 export interface LlmSettings {
@@ -931,22 +982,8 @@ export interface LlmSettings {
   api_key?: string;
 }
 
-export interface AppSettings {
-  default_target_dialect: WarehouseDialect;
-  default_dbt_target: DbtTarget;
-  /** New-project seed (ADR-0021). Absent → fall back to default_target_dialect. */
-  default_execution_engine?: WarehouseDialect;
-  default_destination_kind?: WarehouseDialect;
-  /** Absolute path to a Python venv root (`bin/dbt`). Empty = auto-discovery. */
-  dbt_venv_path?: string;
-  /** First-run dbt setup dismissed (ADR-0023). */
-  dbt_setup_dismissed?: boolean;
-  /** MRU absolute project paths, max 10. */
-  recent_projects?: string[];
-  explorer_width_px?: number;
-  inspector_width_px?: number;
-  llm?: LlmSettings;
-}
+/** Host-owned app settings (generated from Rust `settings_io::AppSettings`). */
+export type AppSettings = HostAppSettings;
 
 export const RECENT_PROJECTS_MAX = 10;
 
@@ -962,11 +999,11 @@ export function pushRecentProject(
 }
 
 export function getAppSettings(): Promise<AppSettings> {
-  return invoke<AppSettings>("get_app_settings");
+  return invoke("get_app_settings");
 }
 
 export function setAppSettings(settings: AppSettings): Promise<void> {
-  return invoke<void>("set_app_settings", { settings });
+  return invoke("set_app_settings", { settings }).then(() => undefined);
 }
 
 export type DbtSetupStatus = {
@@ -991,27 +1028,27 @@ export type DbtInstallScript = {
 };
 
 export function dbtSetupStatus(): Promise<DbtSetupStatus> {
-  return invoke<DbtSetupStatus>("dbt_setup_status");
+  return invoke("dbt_setup_status");
 }
 
 export function dbtInstallScript(): Promise<DbtInstallScript> {
-  return invoke<DbtInstallScript>("dbt_install_script");
+  return invoke("dbt_install_script");
 }
 
 /** Create ~/.dwhforge-query/dbt-venv and pip-install dbt (may take minutes). */
 export function installDbtVenv(): Promise<DbtInstallResult> {
-  return invoke<DbtInstallResult>("install_dbt_venv");
+  return invoke("install_dbt_venv");
 }
 
 /** App-global Connections (shells + secrets under ~/.dwhforge-query/). */
 export function getGlobalConnections(): Promise<ConnectionDef[]> {
-  return invoke<ConnectionDef[]>("get_global_connections");
+  return invoke("get_global_connections");
 }
 
 export function setGlobalConnections(
   connections: ConnectionDef[],
 ): Promise<void> {
-  return invoke<void>("set_global_connections", { connections });
+  return invoke("set_global_connections", { connections }).then(() => undefined);
 }
 
 /** Electron dialog helpers. */
@@ -1073,10 +1110,13 @@ export function keyMapFuzzySuggest(
   right: KeyMapMatchSource,
   options: KeyMatchOptions,
 ): Promise<KeyMapFuzzySuggest> {
-  const source = (value: KeyMapMatchSource) => ({
-    ...value, label_column: value.label_column?.trim() || null,
-  });
-  return invoke<KeyMapFuzzySuggest>("key_map_fuzzy_suggest", {
+  const source = (value: KeyMapMatchSource) => {
+    const label = value.label_column?.trim();
+    return label
+      ? { query_id: value.query_id, key_column: value.key_column, label_column: label }
+      : { query_id: value.query_id, key_column: value.key_column };
+  };
+  return invoke("key_map_fuzzy_suggest", {
     workspace, connections, left: source(left), right: source(right), options,
   });
 }
@@ -1086,7 +1126,7 @@ export type { MatchingCapsDto as MatchingCaps } from "@dwhforge/contracts";
 import type { MatchingCapsDto } from "@dwhforge/contracts";
 
 export function matchingCaps(): Promise<MatchingCapsDto> {
-  return invoke<MatchingCapsDto>("matching_caps", {});
+  return invoke("matching_caps", {});
 }
 
 /** ADR-0051: re-exported from Application (ADR-0055). */
@@ -1128,13 +1168,13 @@ export function matchingRunCacheEvict(
 export function matchingRetrieve(
   args: MatchingRetrieveRequest,
 ): Promise<MatchingRetrieveResult> {
-  return invoke<MatchingRetrieveResult>("matching_retrieve", args);
+  return invoke("matching_retrieve", args);
 }
 
 export function matchingValidateLlmIntake(
   args: MatchingLlmIntakeArgs,
 ): Promise<MatchingCandidate> {
-  return invoke<MatchingCandidate>("matching_validate_llm_intake", args);
+  return invoke("matching_validate_llm_intake", args);
 }
 
 /** Register expansion targets from Host run-cache acquisition evidence (no TS fabrication). */
@@ -1147,11 +1187,11 @@ export function matchingRegisterRunCandidates(
 export function matchingAcceptDraft(
   args: MatchingDraftAcceptArgs,
 ): Promise<MatchingDraftAcceptResult> {
-  return invoke<MatchingDraftAcceptResult>("matching_accept_draft", args);
+  return invoke("matching_accept_draft", args);
 }
 
 export function matchingPlanCommit(
   args: MatchingPlanCommitArgs,
 ): Promise<MatchingPlanCommitResult> {
-  return invoke<MatchingPlanCommitResult>("matching_plan_commit", args);
+  return invoke("matching_plan_commit", args);
 }

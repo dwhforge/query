@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cancelRunningQuery, previewWorkspace } from "../../lib/bridge";
+import { isHostCancelled } from "../../lib/hostRpc";
 import {
   attrsSummarySql,
   normalizeAttrsProjection,
@@ -77,27 +78,9 @@ const count = (value: number) => value.toLocaleString("en-US");
 const percent = (part: number, total: number) =>
   total ? `${((100 * part) / total).toFixed(1)}%` : "0%";
 
+/** Newest-wins preview preemption is a Host `cancelled` kind only (ADR-0029; X-025). */
 function isPreviewPreempted(reason: unknown): boolean {
-  // ADR-0029 HostRpcError — match kind or legacy message text.
-  if (
-    reason &&
-    typeof reason === "object" &&
-    "errorDetail" in reason &&
-    (reason as { errorDetail?: { kind?: string } }).errorDetail?.kind ===
-      "cancelled"
-  ) {
-    return true;
-  }
-  const msg =
-    reason instanceof Error
-      ? reason.message
-      : typeof reason === "object" &&
-          reason &&
-          "message" in reason &&
-          typeof (reason as { message: unknown }).message === "string"
-        ? (reason as { message: string }).message
-        : String(reason);
-  return /preview superseded|preview cancelled|superseded/i.test(msg);
+  return isHostCancelled(reason);
 }
 
 type LoadPhase = "matrix" | "targets" | "retry";

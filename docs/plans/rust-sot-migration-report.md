@@ -76,7 +76,7 @@ Desktop / CLI
 ## 5. Residual gaps (honest)
 
 1. **`invokeDynamic` / untyped catalog entries** — many `bridge.ts` call sites still use stringly invoke for commands whose Args/Result DTOs are not yet fully promoted (`UntypedArgs` / `JsonValue` in `commands.ts`). Tracked as X-024.
-2. **Regex error fallback** — only when `errorDetail` is null (legacy string Host errors). X-025.
+2. ~~**Regex error fallback**~~ — closed (X-025): every Host failure carries `HostError.kind`; TS regexes deleted.
 3. **Matching residual VIOLATIONS** — advisory Basic suggestion classification / threshold constants still mirrored in TS (F-04…F-07); cannot authorize durable writes. See matching audit.
 4. **Mapping Application services** — orchestration remains in TS; domain mutations go through Host. Some large files still contain presentation/orchestration helpers (documented in exceptions).
 5. **node-adapter `hostProcess` unit tests** — hang in this environment; not used as a green gate here.

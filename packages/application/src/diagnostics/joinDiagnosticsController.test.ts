@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { emptyProject, type PreviewResult } from "../models/pipeline";
 import type { JoinDiagnostics, JoinDiagSample, JoinPrepareResult, JoinPrepareStatus, JoinPrepareProgress } from "./joinHost";
 import { isCurrentQueryContext, transitionQueryContext } from "../queries/queryNavigation";
+import { HostRpcError } from "../rpc/hostRpc";
 import { JoinDiagnosticsController, type JoinInput } from "./joinDiagnosticsController";
 
 function deferred<T>() {
@@ -176,7 +177,7 @@ for (const reset of [false, true]) {
   assert.equal(h.counts().shown, 2);
 }
 // Error/cancel classification stays local to Join, never project lifecycle errors.
-for (const error of [new Error("cancelled"), new Error("real failure")]) {
+for (const error of [new HostRpcError("cancelled", { kind: "cancelled", message: "cancelled" }), new Error("real failure")]) {
   const h = harness(); const run = h.owner.run("diagnostics");
   h.diagnostics[0].reject(error); await run;
   assert.equal(h.owner.getSnapshot().error, error.message === "cancelled" ? null : "real failure");

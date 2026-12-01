@@ -129,7 +129,9 @@ test("Fields retains exact text after Apply and late upstream schema choices", a
   } finally { await page.evaluate(() => (window as any).__dwhE2eReleasePreviewHold()); }
   await page.evaluate(() => (window as any).__dwhE2eWaitPreviewSettled());
   await expect(editor(page).getByPlaceholder("date, region, amount")).toHaveValue(" category ,  product_name  ");
-  expect((await project(page)).workspace.queries[0].steps[1].payload.columns).toEqual(["category", "product_name"]);
+  // Apply is Host-backed; poll until the IR reflects the draft order.
+  await expect.poll(async () => (await project(page)).workspace.queries[0].steps[1].payload.columns)
+    .toEqual(["category", "product_name"]);
 });
 
 test("held Join columns cannot hydrate newer query/step drafts", async () => {

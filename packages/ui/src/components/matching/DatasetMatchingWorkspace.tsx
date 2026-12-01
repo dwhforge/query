@@ -13,6 +13,7 @@ import {
   type DatasetMatchingComparison, type MatchingProgressSummary, type MatchingCheckpoint,
   type ProjectRefContext,
 } from "../../lib/bridge";
+import { isHostCancelled } from "../../lib/hostRpc";
 
 type FieldRule = { sourceField: string; targetField: string; role: "hard_constraint" | "soft_signal" | "reference_context" };
 type Props = {
@@ -113,7 +114,12 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       if (!live) return;
       setLeftColumns(l);
       setRightColumns(r);
-    }).catch(e => { if (live) setError(`Schema: ${safeMessage(e)}`); });
+      setError(null);
+    }).catch(e => {
+      // Newest-wins cancel is not a schema failure (ADR-0031); keep prior columns.
+      if (!live || isHostCancelled(e)) return;
+      setError(`Schema: ${safeMessage(e)}`);
+    });
     return () => { live = false; };
   }, [left, right, workspace, connections, sources, projectRef.projectFile, projectRef.projectUid]);
 

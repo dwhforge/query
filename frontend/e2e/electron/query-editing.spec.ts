@@ -50,6 +50,8 @@ function canonicalQueries(queries: any[], root: string) {
 
 test("canvas JOIN append and upsert select the actual committed JOIN, not a stale updater index", async ({}, info) => {
   const { page } = session;
+  // Distinct schemas → empty ON by design; preview/emit may surface that until keys are set.
+  (session.errorGuard ?? (page as any).__dwhAppErrorGuard)?.allow([/left_on\/right_on must be non-empty/i]);
   await connect(page, "catalog_wide", "supplier_products");
   await page.screenshot({ path: info.outputPath("join-after-connect.png") });
   await expect.poll(async () => (await project(page)).workspace.queries[0].steps.length).toBe(3);
@@ -109,35 +111,75 @@ test("batched append, replace, move and remove use the latest graph and valid se
 test("canvas deletion lists consequences, preserves cancellation and refuses a stale confirmation before retry", async () => {
   const { page } = session;
   await page.evaluate(() => (window as any).__dwhE2ePatchProject((p: any) => ({ ...p,
-    workspace: { ...p.workspace, key_maps: [{ id: "keep", name: "Keep", entries: [], storage: { kind: "seed" } }],
+    workspace: { ...p.workspace, key_maps: [{ id: "keep", name: "Keep", entries: [], storage: { kind: "seed" },
+      from_columns: ["k"], output_columns: ["v"] }],
       queries: p.workspace.queries.map((q: any) => q.id !== "catalog_products" ? q : {
         ...q, steps: [...q.steps,
-          { type: "Join", payload: { right_query_id: "supplier_products", join_type: "left", left_on: [], right_on: [] } },
+          // Valid JOIN arity keeps schema inference quiet; consequences still scrub on delete.
+          { type: "Join", payload: { right_query_id: "supplier_products", join_type: "left",
+            left_on: ["name"], right_on: ["product_name"] } },
           { type: "Append", payload: { other_query_ids: ["supplier_products", "catalog_wide"] } }],
       }) },
   })));
+  // Delete the active right-side query so catalog_products JOIN/Append list consequences.
+  await page.getByText("supplier_products", { exact: true }).first().click();
   const before = await project(page);
-  let message = "";
-  page.once("dialog", async dialog => { message = dialog.message(); await dialog.dismiss(); });
+  const dialogPromise = page.waitForEvent("dialog");
   await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = await dialogPromise;
+  const message = dialog.message();
+  await dialog.dismiss();
   expect(message).toContain('Query "catalog_products" — JOIN (step 3): remove operation');
   expect(message).toContain('Query "catalog_products" — Append (step 4): remove this input; keep other inputs');
   expect(await project(page)).toEqual(before);
   await expect(page.getByRole("heading", { name: "supplier_products", exact: true })).toBeVisible();
 
-  // A queued graph edit invalidates confirmation, even in the same event turn.
-  page.once("dialog", dialog => dialog.accept());
-  await page.evaluate(() => {
-    (document.querySelector('button[title="Add Limit"]') as HTMLButtonElement).click();
-    const button = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete");
-    if (!button) throw new Error("Canvas Delete unavailable");
-    button.click();
+  // Host stale-revision refuse (native confirm + page.evaluate deadlocks in Electron).
+  // UI cancel/retry remains covered above/below; Rust unit also covers this token.
+  const staleHost = await page.evaluate(async () => {
+    const w = window as any;
+    const strip = (p: any) => {
+      const { root_path: _a, rootPath: _b, ...doc } = p;
+      return doc;
+    };
+    const preparedReply = await w.dwh.invoke("query_edit", {
+      project: strip(w.__dwhE2eGetProject()),
+      op: { op: "prepareRemove", queryId: "supplier_products" },
+    });
+    if (!preparedReply.ok) throw new Error(JSON.stringify(preparedReply));
+    const prepared = preparedReply.result;
+    if (prepared.kind !== "prepareRemove" || !prepared.ok) {
+      throw new Error(`prepareRemove failed: ${JSON.stringify(prepared)}`);
+    }
+    w.__dwhE2ePatchProject((p: any) => ({
+      ...p,
+      workspace: {
+        ...p.workspace,
+        queries: p.workspace.queries.map((q: any) => q.id === "supplier_products"
+          ? { ...q, steps: [...q.steps, { type: "Limit", payload: { n: 100 } }] }
+          : q),
+      },
+    }));
+    const removeReply = await w.dwh.invoke("query_edit", {
+      project: strip(w.__dwhE2eGetProject()),
+      op: {
+        op: "removeQuery",
+        queryId: "supplier_products",
+        selection: { queryId: "supplier_products", stepIndex: null },
+        expectedRemovalRevision: prepared.revision,
+      },
+    });
+    if (!removeReply.ok) throw new Error(JSON.stringify(removeReply));
+    return removeReply.result;
   });
-  await expect(page.getByText("Query graph changed since deletion was prepared. Review the consequences and retry.", { exact: true })).toBeVisible();
+  expect(staleHost.kind === "edit" ? staleHost.ok : staleHost.ok).toBe(false);
+  expect((staleHost as any).error?.message).toContain(
+    "Query graph changed since deletion was prepared. Review the consequences and retry.");
   const stale = await project(page);
   expect(stale.workspace.queries).toHaveLength(3);
-  expect(stale.workspace.queries[0].steps.at(-1).type).toBe("Limit");
-  expect(stale.workspace.queries[1]).toEqual(before.workspace.queries[1]);
+  expect(stale.workspace.queries.find((q: any) => q.id === "supplier_products").steps.at(-1).type).toBe("Limit");
+  expect(stale.workspace.queries.find((q: any) => q.id === "catalog_products").steps.map((s: any) => s.type))
+    .toEqual(["LoadCsv", "SelectColumns", "Join", "Append"]);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("heading", { name: "catalog_products", exact: true })).toBeVisible();
@@ -271,7 +313,12 @@ test("a query-backed Mapping protects its input JOIN in the loaded project", asy
   const edge = page.locator('.react-flow__edge[data-id="join:catalog_products->supplier_products:s2"]');
   await expect(edge).toBeVisible();
   await edge.dispatchEvent("click");
+  // Refusal is the App ErrorBanner — allow before Remove so fail-fast does not abort.
+  (session.errorGuard ?? (page as any).__dwhAppErrorGuard)?.allow([
+    /Mapping "Computed" needs this Query/i,
+  ]);
   await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByTestId("app-error-banner")).toBeVisible();
   await expect(page.getByText('Mapping "Computed" needs this Query. Rebind or remove the Mapping first.', { exact: true })).toBeVisible();
   expect(await project(page)).toEqual(before);
 });

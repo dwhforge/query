@@ -3,4 +3,12 @@
 /**
  * Shared page / compare / history args for dataset Matching RPCs (ADR-0056 Z3).
  */
-export type MatchingDatasetPageArgs = { runId: string, page: number, pageSize: number, leftId: number | null, otherRunId?: string, filter?: string, };
+export type MatchingDatasetPageArgs = { runId: string, 
+/**
+ * Omitted on the wire → 0 (serde default). Exported as required `number` for JS.
+ */
+page: number, 
+/**
+ * Omitted on the wire → 50. Exported as required `number` for JS.
+ */
+pageSize: number, leftId?: number, otherRunId?: string, filter?: string, };

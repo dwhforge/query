@@ -80,6 +80,10 @@ impl HostError {
             Self::Internal {
                 message,
                 correlation_id,
+            } if correlation_id == UNTYPED_CORRELATION_ID => message.clone(),
+            Self::Internal {
+                message,
+                correlation_id,
             } => format!("{message} (id={correlation_id})"),
         }
     }
@@ -124,46 +128,111 @@ mod tests {
             assert_eq!(serde_json::from_value::<HostError>(v).unwrap(), e);
         }
     }
+
+    #[test]
+    fn bare_strings_always_carry_a_kind() {
+        let cancelled = RpcError::from(dwh_engine::PREVIEW_CANCELLED_MESSAGE);
+        assert!(matches!(cancelled.detail(), HostError::Cancelled { .. }));
+
+        for m in [
+            "refused: KeyMap row 1 changed concurrently",
+            "seed push refused: x (hash mismatch)",
+            "postgres table changed concurrently",
+        ] {
+            let e = RpcError::from(m.to_string());
+            assert!(matches!(e.detail(), HostError::Conflict { .. }), "{m}");
+            assert_eq!(e.message(), m);
+        }
+
+        let other = RpcError::from("Catalog Error: no such table".to_string());
+        assert!(matches!(other.detail(), HostError::Internal { .. }));
+        assert_eq!(other.message(), "Catalog Error: no such table");
+        assert_eq!(other.detail().to_json_value()["kind"], "internal");
+    }
 }
 
-/// Dispatch failure: legacy string or structured [HostError].
+/// Dispatch failure: always a structured [HostError] (X-025 closed).
+///
+/// There is deliberately no `From<String>` / `From<&str>`: every failure that crosses the
+/// Host boundary must choose a `HostError` kind, so TypeScript never sees a kind-less error.
 #[derive(Debug, Clone)]
-pub enum RpcError {
-    Message(String),
-    Typed(HostError),
-}
+pub struct RpcError(HostError);
 
 impl RpcError {
     pub fn message(&self) -> String {
-        match self {
-            Self::Message(m) => m.clone(),
-            Self::Typed(e) => e.to_legacy_string(),
-        }
+        self.0.to_legacy_string()
     }
 
-    pub fn detail(&self) -> Option<&HostError> {
-        match self {
-            Self::Message(_) => None,
-            Self::Typed(e) => Some(e),
-        }
+    pub fn detail(&self) -> &HostError {
+        &self.0
     }
-}
 
-impl From<String> for RpcError {
-    fn from(value: String) -> Self {
-        Self::Message(value)
+    pub fn into_detail(self) -> HostError {
+        self.0
     }
-}
 
-impl From<&str> for RpcError {
-    fn from(value: &str) -> Self {
-        Self::Message(value.to_string())
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self(HostError::validation(message))
+    }
+
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self(HostError::conflict(message))
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self(HostError::not_found(message))
+    }
+
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self(HostError::unsupported(message))
+    }
+
+    pub fn internal(message: impl Into<String>, correlation_id: impl Into<String>) -> Self {
+        Self(HostError::internal(message, correlation_id))
     }
 }
 
 impl From<HostError> for RpcError {
     fn from(value: HostError) -> Self {
-        Self::Typed(value)
+        Self(value)
+    }
+}
+
+/// Correlation id of an `Internal` error minted from an untyped engine/pipeline string.
+/// Its legacy string omits the `(id=…)` suffix so the engine's user-facing text is preserved.
+pub const UNTYPED_CORRELATION_ID: &str = "untyped";
+
+/// Engine/pipeline write refusals that are optimistic-concurrency / external-edit conflicts
+/// (stale-revision transport = `Conflict`, no separate kind).
+pub fn is_engine_conflict_message(message: &str) -> bool {
+    message.contains("refused:")
+        || message.contains("concurrently")
+        || message.contains("hash mismatch")
+}
+
+/// The single boundary where engine/pipeline `String` errors (`Result<_, String>` crates)
+/// enter the typed Host error space. Known engine signals are mapped to their kind; anything
+/// else is `Internal` — a bare string never reaches TypeScript without a `kind` (X-025).
+/// Handlers that know better (bad args, missing resources) must build a `HostError` directly.
+fn classify_untyped(message: String) -> HostError {
+    if message == dwh_engine::PREVIEW_CANCELLED_MESSAGE {
+        HostError::cancelled(message)
+    } else if is_engine_conflict_message(&message) {
+        HostError::conflict(message)
+    } else {
+        HostError::internal(message, UNTYPED_CORRELATION_ID)
+    }
+}
+
+impl From<String> for RpcError {
+    fn from(value: String) -> Self {
+        Self(classify_untyped(value))
+    }
+}
+
+impl From<&str> for RpcError {
+    fn from(value: &str) -> Self {
+        Self(classify_untyped(value.to_string()))
     }
 }
 

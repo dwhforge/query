@@ -1,9 +1,10 @@
 //! Canonical Host RPC command catalog (ADR-0056 / ADR-0029).
 //!
 //! Single inventory for wire names, execution class, heavy lane, and
-//! TypeScript request/response type names. Dispatch still lives in `api.rs`;
-//! this module is the authoritative metadata SoT — do not maintain a second
-//! list of command names in `main.rs` or Application.
+//! TypeScript request/response type names. Dispatch is the typed
+//! [`crate::command_registry::REGISTRY`] (handlers in `handlers.rs`); this module is the
+//! authoritative metadata SoT and is checked against every registration — do not maintain
+//! a second list of command names in `main.rs` or Application.
 
 
 /// How the connection loop schedules the command.
@@ -78,18 +79,18 @@ pub static COMMANDS: &[CommandMeta] = &[
     // --- LLM ---
     cmd!("get_llm_config", Inline, None, false, "EmptyArgs", "LlmPublicConfig"),
     cmd!("set_llm_config", Inline, None, true, "SetLlmArgs", "LlmPublicConfig"),
-    cmd!("llm_chat", AsyncDetach, None, false, "LlmChatArgs", "JsonValue"),
+    cmd!("llm_chat", AsyncDetach, None, false, "LlmChatArgs", "LlmChatResult"),
     // --- Matching (non-heavy) ---
     cmd!("matching_caps", Inline, None, false, "EmptyArgs", "MatchingCapsDto"),
     cmd!("matching_retrieve", Inline, None, false, "MatchingRetrieveRequest", "MatchingRetrieveResult"),
-    cmd!("matching_validate_llm_intake", Inline, None, false, "MatchingLlmIntakeArgs", "MatchingRetrieveResult"),
+    cmd!("matching_validate_llm_intake", Inline, None, false, "MatchingLlmIntakeArgs", "MatchingCandidate"),
     cmd!("matching_accept_draft", Inline, None, false, "MatchingDraftAcceptArgs", "MatchingDraftAcceptResult"),
     cmd!("matching_plan_commit", Inline, None, true, "MatchingPlanCommitArgs", "MatchingPlanCommitResult"),
     cmd!("matching_authorize_join_save", Inline, None, false, "MatchingAuthorizeJoinSaveArgs", "MatchingAuthorizeJoinSaveResult"),
-    cmd!("matching_authorize_basic_save", Inline, None, false, "MatchingAuthorizeBasicSaveArgs", "MatchingAuthorizeDecision"),
+    cmd!("matching_authorize_basic_save", Inline, None, false, "MatchingAuthorizeBasicSaveArgs", "MatchingAuthorizeJoinSaveResult"),
     cmd!("matching_auto_eligible", Inline, None, false, "MatchingAutoEligibleArgs", "MatchingAutoEligibleResult"),
     cmd!("matching_basic_auto_eligible", Inline, None, false, "MatchingBasicAutoEligibleArgs", "MatchingAutoEligibleResult"),
-    cmd!("matching_run_cache_evict", Inline, None, true, "MatchingRunCacheEvictArgs", "boolean"),
+    cmd!("matching_run_cache_evict", Inline, None, true, "MatchingRunCacheEvictArgs", "MatchingRunCacheEvictResult"),
     cmd!("matching_register_run_candidates", Inline, None, true, "MatchingRegisterRunCandidatesArgs", "MatchingRegisterRunCandidatesResult"),
     // --- Heavy: preview ---
     cmd!("preview_workspace", Heavy, Some(Preview), false, "PreviewArgs", "PreviewResult"),
@@ -101,73 +102,73 @@ pub static COMMANDS: &[CommandMeta] = &[
     cmd!("explain_join_key", Heavy, Some(Analysis), false, "ExplainKeyArgs", "ExplainJoinKeyResult"),
     cmd!("explain_join_rows", Heavy, Some(Analysis), false, "ExplainArgs", "ExplainJoinRowsResult"),
     cmd!("blame_unmatched_key", Heavy, Some(Analysis), false, "BlameKeyArgs", "BlameUnmatchedKeyResult"),
-    cmd!("join_key_fuzzy_suggest", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinKeyFuzzySuggest"),
-    cmd!("key_map_fuzzy_suggest", AsyncDetach, None, false, "KeyMapFuzzyArgs", "JoinKeyFuzzySuggest"),
-    cmd!("matching_verify_join_tuples", Heavy, Some(Analysis), false, "JoinDiagArgs", "JsonValue"),
+    cmd!("join_key_fuzzy_suggest", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinKeyFuzzySuggestResult"),
+    cmd!("key_map_fuzzy_suggest", AsyncDetach, None, false, "KeyMapFuzzyArgs", "KeyMapFuzzySuggest"),
+    cmd!("matching_verify_join_tuples", Heavy, Some(Analysis), false, "JoinDiagArgs", "MatchingJoinTuplesVerified"),
     cmd!("matching_lookup_join_candidates", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinLookupResult"),
     cmd!("matching_acquire_join", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinSnapshot"),
     cmd!("matching_verify_join_candidates", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinVerified"),
     cmd!("matching_dataset_estimate", Heavy, Some(Analysis), false, "MatchingDatasetArgs", "DatasetMatchingEstimate"),
     cmd!("matching_dataset_evaluate", Heavy, Some(Analysis), false, "MatchingDatasetArgs", "DatasetMatchingRun"),
     cmd!("matching_dataset_page", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingPage"),
-    cmd!("matching_dataset_candidates", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "JsonValue"),
-    cmd!("matching_dataset_drop", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "boolean"),
-    cmd!("matching_dataset_decide", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "JsonValue"),
-    cmd!("matching_dataset_confirm_clear", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "JsonValue"),
+    cmd!("matching_dataset_candidates", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingPage"),
+    cmd!("matching_dataset_drop", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "MatchingDatasetReleased"),
+    cmd!("matching_dataset_decide", Heavy, Some(Mutation), true, "DatasetReviewRequest", "DatasetReviewStats"),
+    cmd!("matching_dataset_confirm_clear", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "DatasetReviewStats"),
     cmd!("matching_dataset_review_stats", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetReviewStats"),
     cmd!("matching_dataset_approved_page", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetApprovedMappingPage"),
-    cmd!("matching_dataset_compare", Heavy, Some(Analysis), false, "MatchingDatasetArgs", "DatasetMatchingComparison"),
+    cmd!("matching_dataset_compare", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingComparison"),
     cmd!("matching_progress_save", Heavy, Some(Mutation), true, "MatchingProgressArgs", "MatchingCheckpoint"),
     cmd!("matching_progress_restore", Heavy, Some(Mutation), false, "MatchingProgressArgs", "MatchingCheckpoint"),
-    cmd!("matching_progress_list", Heavy, Some(Analysis), false, "MatchingProgressListArgs", "MatchingCheckpoint[]"),
+    cmd!("matching_progress_list", Heavy, Some(Analysis), false, "MatchingProgressListArgs", "MatchingProgressSummary[]"),
     cmd!("matching_dataset_publish_source", Heavy, Some(Mutation), true, "MatchingPublishSourceArgs", "MatchingPublicationReceipt"),
-    cmd!("matching_dataset_publication_history", Heavy, Some(Analysis), false, "EmptyArgs", "MatchingPublicationHistoryRow[]"),
+    cmd!("matching_dataset_publication_history", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "MatchingPublicationHistoryRow[]"),
     cmd!("prepare_join_inputs", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinPrepareResult"),
     cmd!("preview_prepared_join_side", Heavy, Some(Analysis), false, "PrepSideArgs", "PreviewResult"),
     cmd!("clear_join_prepare", Inline, None, false, "EmptyArgs", "boolean"),
-    cmd!("install_dbt_venv", Heavy, Some(Analysis), true, "EmptyArgs", "JsonValue"),
+    cmd!("install_dbt_venv", Heavy, Some(Analysis), true, "EmptyArgs", "DbtInstallResult"),
     // --- KeyMap R/W (heavy mutation) ---
     cmd!("read_key_map", Heavy, Some(Mutation), false, "KeyMapWhArgs", "KeyMapReadResult"),
     cmd!("write_key_map", Heavy, Some(Mutation), true, "KeyMapWhArgs", "KeyMapWriteResult"),
     // --- KeyMap seed / export sync ---
     cmd!("sync_key_maps_from_export", Inline, None, true, "SyncKeyMapsArgs", "SyncKeyMapsOut"),
-    cmd!("push_key_map_to_export", Inline, None, true, "PushKeyMapArgs", "JsonValue"),
-    cmd!("remove_key_map_from_export", Inline, None, true, "RemoveKeyMapSeedArgs", "JsonValue"),
+    cmd!("push_key_map_to_export", Inline, None, true, "PushKeyMapArgs", "KeyMapSeedPushResult"),
+    cmd!("remove_key_map_from_export", Inline, None, true, "RemoveKeyMapSeedArgs", "KeyMapSeedRemoveResult"),
     // --- Export / dbt ---
-    cmd!("preview_dbt_model", Inline, None, false, "PreviewDbtArgs", "PreviewResult"),
-    cmd!("export_dbt", Inline, None, true, "ExportArgs", "ExportDbtResult"),
-    cmd!("parse_export", Inline, None, false, "PathArg", "JsonValue"),
-    cmd!("build_export", Inline, None, true, "PathArg", "JsonValue"),
-    cmd!("list_export_tree", Inline, None, false, "PathArg", "JsonValue"),
+    cmd!("preview_dbt_model", Inline, None, false, "PreviewDbtArgs", "PreviewDbtModel"),
+    cmd!("export_dbt", Inline, None, true, "ExportArgs", "ExportResult"),
+    cmd!("parse_export", Inline, None, false, "PathArg", "DbtCommandOutcome"),
+    cmd!("build_export", Inline, None, true, "PathArg", "DbtCommandOutcome"),
+    cmd!("list_export_tree", Inline, None, false, "PathArg", "string[]"),
     // --- Postgres / import ---
-    cmd!("list_postgres_objects", Inline, None, false, "ConnStrArgs", "JsonValue"),
-    cmd!("pg_import_fingerprint", Inline, None, false, "EmptyArgs", "string"),
+    cmd!("list_postgres_objects", Inline, None, false, "ConnStrArgs", "PostgresObject[]"),
+    cmd!("pg_import_fingerprint", Inline, None, false, "PgImportFingerprintArgs", "PgImportFingerprintResult"),
     cmd!("scan_postgres_import", Inline, None, false, "PgImportScanArgs", "PgImportScanHit[]"),
-    cmd!("diagnose_postgres_mapping", Inline, None, false, "PgImportDiagnoseArgs", "JsonValue"),
-    cmd!("commit_pg_import", Inline, None, true, "PgImportCommitArgs", "JsonValue"),
-    cmd!("describe_postgres_object", Inline, None, false, "DescribeArgs", "JsonValue"),
-    cmd!("test_postgres_connection", Inline, None, false, "ConnStrArgs", "boolean"),
+    cmd!("diagnose_postgres_mapping", Inline, None, false, "PgImportDiagnoseArgs", "MappingKeyDiagnosis"),
+    cmd!("commit_pg_import", Inline, None, true, "PgImportCommitArgs", "PgImportOutcome"),
+    cmd!("describe_postgres_object", Inline, None, false, "DescribeArgs", "PostgresColumn[]"),
+    cmd!("test_postgres_connection", Inline, None, false, "ConnStrArgs", "null"),
     // --- References ---
-    cmd!("reference_statuses", Inline, None, false, "ReferenceStatusesArgs", "JsonValue"),
-    cmd!("make_project_reference", Inline, None, false, "MakeReferenceArgs", "JsonValue"),
-    cmd!("relink_reference", Inline, None, false, "RelinkReferenceArgs", "JsonValue"),
-    cmd!("refresh_reference", Inline, None, false, "RefreshReferenceArgs", "JsonValue"),
-    cmd!("reference_consumers", Inline, None, false, "ReferenceConsumersArgs", "JsonValue"),
-    cmd!("copy_referenced_object", Inline, None, true, "CopyReferencedArgs", "JsonValue"),
+    cmd!("reference_statuses", Inline, None, false, "ReferenceStatusesArgs", "ReferenceStatus[]"),
+    cmd!("make_project_reference", Inline, None, false, "MakeReferenceArgs", "ProjectReference"),
+    cmd!("relink_reference", Inline, None, false, "RelinkReferenceArgs", "ProjectReference"),
+    cmd!("refresh_reference", Inline, None, false, "RefreshReferenceArgs", "ProjectReference"),
+    cmd!("reference_consumers", Inline, None, false, "ReferenceConsumersArgs", "string[]"),
+    cmd!("copy_referenced_object", Inline, None, true, "CopyReferencedArgs", "CopiedObject"),
     // --- Project / settings ---
     cmd!("save_project_tool", Inline, None, true, "SaveProjectArgs", "ProjectContext"),
     cmd!("save_project", Inline, None, true, "SaveProjectArgs", "ProjectContext"),
     cmd!("load_project", Inline, None, false, "LoadProjectArgs", "ProjectContext"),
     cmd!("get_last_project_path", Inline, None, false, "EmptyArgs", "string | null"),
-    cmd!("get_app_settings", Inline, None, false, "EmptyArgs", "AppSettingsDto"),
-    cmd!("set_app_settings", Inline, None, true, "AppSettingsDto", "AppSettingsDto"),
-    cmd!("dbt_setup_status", Inline, None, false, "EmptyArgs", "JsonValue"),
-    cmd!("dbt_install_script", Inline, None, false, "EmptyArgs", "JsonValue"),
+    cmd!("get_app_settings", Inline, None, false, "EmptyArgs", "AppSettings"),
+    cmd!("set_app_settings", Inline, None, true, "SetAppSettingsArgs", "null"),
+    cmd!("dbt_setup_status", Inline, None, false, "EmptyArgs", "DbtSetupStatus"),
+    cmd!("dbt_install_script", Inline, None, false, "EmptyArgs", "DbtInstallScript"),
     cmd!("get_global_connections", Inline, None, false, "EmptyArgs", "ConnectionDef[]"),
-    cmd!("set_global_connections", Inline, None, true, "GlobalConnectionsArgs", "boolean"),
-    cmd!("load_demo_workspace", Inline, None, false, "DemoArgs", "Project"),
-    cmd!("load_sample_workspace", Inline, None, false, "EmptyArgs", "Project"),
-    cmd!("list_help_labs", Inline, None, false, "EmptyArgs", "JsonValue"),
+    cmd!("set_global_connections", Inline, None, true, "GlobalConnectionsArgs", "null"),
+    cmd!("load_demo_workspace", Inline, None, false, "DemoArgs", "Workspace"),
+    cmd!("load_sample_workspace", Inline, None, false, "EmptyArgs", "Workspace"),
+    cmd!("list_help_labs", Inline, None, false, "EmptyArgs", "HelpLabCard[]"),
     // --- Query editing (domain mutation; no DuckDB) ---
     cmd!("query_edit", Inline, None, true, "QueryEditArgs", "QueryEditResponse"),
     // --- Mapping domain authority (ADR-0056 Phase D; pure document computation, no DuckDB) ---
@@ -263,9 +264,10 @@ impl Fnv1a {
     }
 }
 
-/// Stable fingerprint of the public command contract (names + TS types + class).
-pub fn api_fingerprint() -> String {
-    let mut h = Fnv1a::new();
+/// Hash command metadata only (names, TS type *names*, exec class). Does **not**
+/// include DTO field shapes — use [`compute_wire_fingerprint`] for the public SoT.
+fn hash_command_meta(h: &mut Fnv1a) {
+    h.field(&format!("proto:{}", crate::dto::HOST_RPC_PROTOCOL_VERSION));
     for c in COMMANDS {
         h.field(c.name);
         h.field(c.request_ts);
@@ -278,12 +280,78 @@ pub fn api_fingerprint() -> String {
             Some(Mutation) => 3,
         }]);
     }
+}
+
+/// Canonicalize a generated ts-rs file so incidental whitespace / headers do not
+/// churn the fingerprint. Keeps `export type` / enum bodies that define the wire.
+pub fn canonicalize_ts_contract(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("/*") || t.starts_with("*") || t.starts_with("//") {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(t);
+    }
+    out
+}
+
+/// Full public wire fingerprint: protocol + command meta + contents of every
+/// referenced generated TypeScript DTO under `contracts_dir`.
+///
+/// Called by `export-ts-host` after writing DTOs. The Host runtime returns the
+/// committed const from [`api_fingerprint`] (must match this value).
+pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
+    let mut h = Fnv1a::new();
+    hash_command_meta(&mut h);
+    let mut types: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for c in COMMANDS {
+        for t in [c.request_ts, c.response_ts] {
+            let elem = elem_ts(t);
+            if !is_builtin_ts(elem) {
+                types.insert(elem);
+            }
+        }
+    }
+    for t in types {
+        h.field(t);
+        let path = contracts_dir.join(format!("{t}.ts"));
+        let body = std::fs::read_to_string(&path).unwrap_or_default();
+        h.field(&canonicalize_ts_contract(&body));
+    }
     format!("hcf_{:016x}", h.0)
+}
+
+/// Runtime fingerprint compared by clients at `host_api_info`.
+///
+/// Prefers the export-generated const (includes DTO field bodies). Falls back to
+/// command-meta-only hash when the generated file is absent (unit-test crates).
+pub fn api_fingerprint() -> String {
+    option_env!("DWH_HOST_API_FINGERPRINT")
+        .map(str::to_string)
+        .or_else(|| {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/generated/api_fingerprint.txt");
+            std::fs::read_to_string(path)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| s.starts_with("hcf_"))
+        })
+        .unwrap_or_else(|| {
+            let mut h = Fnv1a::new();
+            hash_command_meta(&mut h);
+            format!("hcf_{:016x}", h.0)
+        })
 }
 
 /// Primitive / structural TS type expressions that never need an import.
 fn is_builtin_ts(t: &str) -> bool {
-    matches!(t, "boolean" | "string" | "string | null" | "JsonValue" | "UntypedArgs")
+    matches!(
+        t,
+        "boolean" | "string" | "string | null" | "null" | "JsonValue" | "UntypedArgs"
+    )
 }
 
 /// Element type of an `X[]` expression (or the name itself).
@@ -382,6 +450,7 @@ fn ts_type_expr(name: &str) -> String {
         "boolean" => "boolean".into(),
         "string" => "string".into(),
         "string | null" => "(string | null)".into(),
+        "null" => "null".into(),
         "JsonValue" => "JsonValue".into(),
         "EmptyArgs" => "EmptyArgs".into(),
         other if other.ends_with("[]") => {
@@ -478,5 +547,39 @@ mod tests {
         let b = api_fingerprint();
         assert_eq!(a, b);
         assert!(a.starts_with("hcf_"));
+    }
+
+    #[test]
+    fn wire_fingerprint_includes_dto_field_bodies() {
+        let dir = tempfile_contracts();
+        let path = dir.join("EmptyArgs.ts");
+        std::fs::write(
+            &path,
+            "/* eslint-disable */\nexport type EmptyArgs = Record<string, never>;\n",
+        )
+        .unwrap();
+        let a = compute_wire_fingerprint(&dir);
+        std::fs::write(
+            &path,
+            "/* eslint-disable */\nexport type EmptyArgs = { unused?: boolean };\n",
+        )
+        .unwrap();
+        let b = compute_wire_fingerprint(&dir);
+        assert_ne!(a, b, "changing a public DTO field body must change the fingerprint");
+        let c = compute_wire_fingerprint(&dir);
+        assert_eq!(b, c, "identical regenerate must be stable");
+    }
+
+    fn tempfile_contracts() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dwh-fp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 }

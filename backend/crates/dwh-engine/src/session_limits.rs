@@ -168,12 +168,13 @@ fn escape_sql_path(path: &Path) -> String {
 }
 
 const OOM_PREFIX: &str = "DuckDB hit its memory_limit";
-const CANCEL_MSG: &str = "Preview cancelled.";
+/// Engine message for an interrupted/cancelled DuckDB statement (Host maps it to `HostError::Cancelled`).
+pub const PREVIEW_CANCELLED_MESSAGE: &str = "Preview cancelled.";
 const SPILL_PREFIX: &str = "DuckDB could not spill to temp_directory";
 
 /// Rewrite DuckDB/engine errors into actionable UI copy (idempotent).
 pub fn map_engine_error(err: &str) -> String {
-    if err.starts_with(OOM_PREFIX) || err == CANCEL_MSG || err.starts_with(SPILL_PREFIX) {
+    if err.starts_with(OOM_PREFIX) || err == PREVIEW_CANCELLED_MESSAGE || err.starts_with(SPILL_PREFIX) {
         return err.to_string();
     }
     let lower = err.to_lowercase();
@@ -194,7 +195,7 @@ Raise {ENV_MEMORY} (e.g. 16GB), free disk under ~/.dwhforge-query/duckdb-tmp for
         || lower.contains("query cancelled")
         || lower.contains("query canceled")
     {
-        return CANCEL_MSG.into();
+        return PREVIEW_CANCELLED_MESSAGE.into();
     }
     if lower.contains("temp_directory")
         || (lower.contains("cannot open file") && lower.contains("temp"))
@@ -268,7 +269,7 @@ mod tests {
     fn map_interrupt_is_cancel() {
         assert_eq!(
             map_engine_error("INTERRUPT Error: Interrupted!"),
-            CANCEL_MSG
+            PREVIEW_CANCELLED_MESSAGE
         );
     }
 

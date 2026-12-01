@@ -1,0 +1,59 @@
+# DWHQuery repository change policy (tool-independent).
+# Verification entries are closed-world: use only registered `run` strings.
+
+version: 1
+
+change_classes:
+  documentation_only:
+    description: Markdown under docs/, rules/, openspec narrative without behavior delta
+    approval: autonomous
+    verification: [DOCS-LINKS, ARCHITECTURE-PACKAGES]
+
+  repository_infrastructure:
+    description: Infra scripts, CI wiring, packaging helpers, rules/, AGENTS.md adapters
+    approval: workflow_allowed
+    verification: [ARCHITECTURE-PACKAGES, DOCS-LINKS, TYPECHECK]
+
+  generated_contracts:
+    description: Regenerating packages/contracts from Rust ts-rs exporters
+    approval: workflow_allowed
+    workflow: contracts
+    verification: [TYPES-CHECK, TYPECHECK, ARCHITECTURE-PACKAGES]
+
+  domain_semantics:
+    description: Rust domain models, validation, matching/mapping legality, graph mutations
+    approval: human_required
+    verification: [TYPES-CHECK, TYPECHECK, UNIT, ARCHITECTURE-PACKAGES, RUST-TEST]
+
+  persistence_project_format:
+    description: Project document shape, format_version, load/save refusal rules
+    approval: human_required
+    verification: [TYPES-CHECK, TYPECHECK, UNIT, CLI-TEST, RUST-TEST]
+
+  runtime_security_sensitive:
+    description: Host transport, ResourceGate/locking, secrets, auth, cancel/concurrency
+    approval: human_required
+    verification: [TYPES-CHECK, TYPECHECK, UNIT, CLI-TEST, ARCHITECTURE-PACKAGES, BUILD]
+
+verification:
+  DOCS-LINKS:
+    run: npm run test:docs
+  ARCHITECTURE-PACKAGES:
+    run: npm run test:architecture
+  TYPECHECK:
+    run: npm run typecheck
+  TYPES-CHECK:
+    run: npm run types:check
+  UNIT:
+    run: npm run test:unit
+  CLI-TEST:
+    run: npm run cli:test
+  BUILD:
+    run: npm run build
+  RUST-TEST:
+    run: bash -lc 'cd backend && cargo test -q'
+
+notes:
+  - Application/UI/Host logic changes are out of documentation-only scope even if comments change.
+  - Do not relocate backend/, packages/, or hosts/ without an Accepted ADR amendment.
+  - OpenSpec behavior deltas require proposal → specs → design → tasks before implementation.

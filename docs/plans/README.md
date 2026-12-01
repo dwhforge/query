@@ -7,7 +7,7 @@ Only **unfinished** work belongs here. Completed migration reports and acceptanc
 | Plan | Topic |
 |------|--------|
 | [`keymap-file-bind-import.md`](keymap-file-bind-import.md) | Future KeyMap bind/import from parquet/CSV (not an ADR yet) |
-| [`application-sdk-electron-adapter-note.md`](application-sdk-electron-adapter-note.md) | Unify Electron main transport onto `@dwhforge/node-adapter` |
+| [`application-sdk-electron-adapter-note.md`](application-sdk-electron-adapter-note.md) | Desktop `host-runtime.mjs` bundle vs direct `@dwhforge/node-adapter` import |
 | [`matching-authority-residuals.md`](matching-authority-residuals.md) | Residual Matching authority findings after ADR-0056 Phase 1b |
 | [`query-edit-compact-dto.md`](query-edit-compact-dto.md) | Optional compact `query_edit` wire after measured IPC cost |
 | [`host-concurrency-openspec.md`](host-concurrency-openspec.md) | OpenSpec/ADR still owed for multi-connection lifecycle deltas |

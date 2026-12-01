@@ -11,6 +11,8 @@
 
 Root of `docs/` holds only this policy and [`README.md`](README.md).
 
+Repository **how-to-change** rules live outside `docs/` in [`../rules/`](../rules/) (tool-independent). Do not recreate policy under `docs/`.
+
 Do **not** add `architecture/`, `development/`, `operations/`, `evidence/`, `product/`, `archive/`, or `adr/superseded/` (reserved for a later maturity stage).
 
 ## Classification

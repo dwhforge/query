@@ -6,7 +6,8 @@ Implementation-facing docs for DWHQuery: architecture, developer setup, IR, Host
 |-----|------|
 | [DESIGN.md](DESIGN.md) | Product / UX north star |
 | [SPEC.md](SPEC.md) | Product IR overview (≠ OpenSpec capability specs) |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Runtime layout, Host, packages |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Current runtime layout, Host, packages, RPC |
+| [host-concurrency-model-tokio.md](host-concurrency-model-tokio.md) | Current Host concurrency & resource ownership |
 | [GETTING_STARTED.md](GETTING_STARTED.md) | Install, first launch, troubleshooting |
 | [export-and-run.md](export-and-run.md) | Export / dbt / destination |
 | [DEMOS.md](DEMOS.md) | Labs and fixtures |

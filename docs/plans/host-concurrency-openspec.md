@@ -5,8 +5,8 @@
 
 ## Still owed
 
-1. OpenSpec change (and ADR if the lifecycle contract changes) for multi-connection + busy/Conflict admission as a product contract — not only an implementation note.
-2. Confirm client classification of interrupt replies without `error_detail` (see technical note §10).
-3. Optional: Electron main → shared `HostProcess` framing ([`application-sdk-electron-adapter-note.md`](application-sdk-electron-adapter-note.md)).
+1. OpenSpec change (and ADR if the lifecycle contract changes) for multi-connection + busy/Conflict admission as a **product** contract — not only the technical note.
+2. Confirm client classification of interrupt/cancel replies across Desktop IPC and CLI `HostProcess` (structured `error_detail` vs string-only paths).
+3. Optional: eliminate Desktop `host-runtime.mjs` bundle indirection ([`application-sdk-electron-adapter-note.md`](application-sdk-electron-adapter-note.md)).
 
 Process-local `ResourceGate` + Unix flock are already implemented; do not re-document them here.

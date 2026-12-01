@@ -16,20 +16,15 @@ The repository mixed a Cargo workspace, a single npm package, Electron host file
 
 2. **Cargo configuration discovery:** agents, CI, npm scripts, Electron/E2E launchers, and type exporters run Cargo with **`cwd=backend`** (or `node frontend/scripts/cargo-in-backend.mjs …`). Using `--manifest-path backend/Cargo.toml` from the repo root alone does **not** load `backend/.cargo/config.toml` (RPATH / `target-dir`).
 
-3. **npm workspace** is rooted at [`frontend/`](../../frontend/) with one authoritative `package-lock.json`. Packages:
-   - `@dwhforge/app` — shared React application (components, state, services, platform-independent interfaces).
-   - `@dwhforge/desktop` — Electron main/preload, Vite entry, desktop packaging.
-   - `@dwhforge/cli` — standalone Node CLI (`dwhq`), no Electron runtime.
-   - Electron E2E lives under `frontend/e2e/`; CLI/OpenCode Node tests under `frontend/tests/`.
-   - Component Playwright suites live under `frontend/app/src/components/*.ui.spec.ts` with cwd-independent configs; run via `npm run test:component`.
+3. **npm layout (historical in this ADR; authoritative detail in [ADR-0055](0055-application-sdk-and-hosts.md)):** packages live under `packages/{application,ui,contracts,node-adapter}/` and hosts under `hosts/{desktop,cli}/` with a **root** npm workspace + lockfile. Electron E2E remains under `frontend/e2e/`; CLI/OpenCode Node tests under `frontend/tests/`. Component Playwright suites run via `npm run test:component`.
 
-4. **Root `package.json`** is a dependency-free command forwarder into `frontend/` only. It is not a second npm install environment.
+4. **Root `package.json`** forwards developer commands (`npm run …`) and hosts the workspace. It is not a second install environment beyond the single root lockfile.
 
-5. **Dependency direction:** `desktop → app`, `cli → app`. The shared app **must not** depend on the desktop package. A future `frontend/browser/` may depend on `app` the same way; it is **not** implemented here.
+5. **Dependency direction:** see ADR-0055 (Desktop→UI→Application→Contracts; CLI→Application; CLI must not depend on UI). Enforced by `npm run test:architecture`.
 
-6. **Host platform seam:** Desktop injects a `DwhHostPlatform` (same surface as historical `window.dwh`) via `setHostPlatform()` before render. Shared `bridge.ts` uses the injected platform only. IPC command names, envelopes, and HostError semantics are unchanged ([ADR-0029](0029-typed-wire-contract.md)).
+6. **Host platform seam:** Desktop injects a host platform for the renderer (historical `window.dwh` / `setHostPlatform` evolution). IPC command names, envelopes, and HostError semantics remain as in [ADR-0029](0029-typed-wire-contract.md).
 
-7. **Wire contracts:** Rust remains authoritative. Generated TypeScript lives in [`packages/contracts/`](../../packages/contracts/) (`@dwhforge/contracts`). UI-only TypeScript types stay under `frontend/app`. App may re-export contracts under `types/generated/` for local import stability.
+7. **Wire contracts:** Rust remains authoritative. Generated TypeScript lives in [`packages/contracts/`](../../packages/contracts/) (`@dwhforge/contracts`).
 
 8. **Build artifacts (independent):**
    - Desktop UI → `dist/desktop/`

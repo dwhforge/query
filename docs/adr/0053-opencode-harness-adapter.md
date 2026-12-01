@@ -1,6 +1,6 @@
 # ADR-0053 — OpenCode V2 server adapter over DWHQuery CLI
 
-Status: **Proposed** (2026-11-17). Related: CLI harness PoC in [`docs/technical/HARNESS_CLI_POC.md`](../technical/HARNESS_CLI_POC.md).
+Status: **Accepted** (implemented under `integrations/opencode/`; 2026-11-17 proposal). Related: CLI harness PoC in [`docs/technical/HARNESS_CLI_POC.md`](../technical/HARNESS_CLI_POC.md). MCP Host remains out of scope.
 
 ## Context
 

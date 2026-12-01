@@ -55,7 +55,7 @@ new Apply semantics, or warehouse write paths.
 | Join LLM `right_to_universe` | 60 | `UNIVERSE_CAP` in `join_fuzzy.rs`; prompt lists same |
 | Dictionary sides | ≤250 000 rows | `key_map_fuzzy.rs` `MAX_SOURCE_ROWS` |
 | Token index | freq ≤32, ≤16 candidates/From | `key_match.rs` |
-| Host `llm_chat` | ≤32 messages; ≤12 000 chars/message | `crates/dwh-host/src/llm.rs` |
+| Host `llm_chat` | ≤32 messages; ≤12 000 chars/message | `backend/crates/dwh-host/src/llm.rs` |
 | Prompt soft budget | 10 500 | `joinLensLlmPrompt.ts` |
 
 Matching run caps (§5) MUST reuse or explicitly justify divergence from these —

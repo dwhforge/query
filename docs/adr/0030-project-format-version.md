@@ -10,7 +10,7 @@
 - **Load:** the document is accepted only if `format_version` is present, an integer, and **exactly CURRENT**. Missing, older (`< 6`), newer (`> 6`), and wrong-type values are refused with a clear error. Older documents are **unsupported**; they are not migrated, stamped, or rewritten.
 - All `migrate_v*` functions, `migrate_v5_to_v6`, `keymap_migrate`, and `LegacyKeyMap*` types are deleted. The only load-time transforms left are ADR-0033 `strip_source_keymap_entries`, MappingCheck `normalize_attrs`, and secret handling.
 - `migrate_project_document` is replaced by `prepare_project_document` (version check + strip); `peek_format_version` remains for `.bak` / refuse-future-overwrite logic on save (no new backup policy).
-- Fixtures under `crates/dwh-pipeline/tests/fixtures/projects/` are current-format (`v6_*`) or explicit refuse cases (`refused_*`).
+- Fixtures under `backend/crates/dwh-pipeline/tests/fixtures/projects/` are current-format (`v6_*`) or explicit refuse cases (`refused_*`).
  OpenSpec: [`openspec/changes/project-format-version/`](../../openspec/changes/project-format-version/).
 
 ## Context
@@ -26,7 +26,7 @@ This is **independent** of IPC / host protocol version ([ADR-0029](0029-typed-wi
 3. Load path: if `format_version > CURRENT` → refuse with a clear error. If `< CURRENT` → run ordered migrations in memory, then set `format_version = CURRENT`.
 4. Save path: if replacing an on-disk file whose version is older (or missing), write `<path>.bak` (overwrite previous `.bak`) **before** writing the new document.
 5. Migrations are pure JSON transforms before typed deserialize; Rust remains the validator.
-6. Round-trip fixtures under `crates/dwh-pipeline/tests/fixtures/projects/` (or equivalent) cover v0 → v1.
+6. Round-trip fixtures under `backend/crates/dwh-pipeline/tests/fixtures/projects/` (or equivalent) cover v0 → v1.
 
 ## Consequences
 

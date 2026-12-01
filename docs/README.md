@@ -7,7 +7,7 @@
 | Plans | [`plans/`](plans/) | Open TODOs, debt, unfinished acceptance |
 | Methodology | [`methodology/`](methodology/) | Theory independent of this codebase |
 
-Policy: [`documentation-policy.md`](documentation-policy.md).
+Policy: [`documentation-policy.md`](documentation-policy.md). Change/verification control plane: [`../rules/`](../rules/).
 
 ## Start here
 

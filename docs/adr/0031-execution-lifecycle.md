@@ -13,10 +13,10 @@ Inspiration from platform proposals (job handles, session ownership) stays **out
 ## Decision — current truth (normative)
 
 1. **One DuckDB session** lives in `HostState` (`db: Mutex<…>`). The host process owns connections; the renderer does not open DuckDB.
-2. **Heavy RPCs** (preview, join prepare/diagnostics, KeyMap fuzzy, etc.) share one worker via `heavy_pending` + lanes:
-   - **Preview** — newest wins; pending peer gets `HostError::cancelled` (“Preview superseded.”); running query may be interrupted via `QueryCancelHandle`.
+2. **Heavy RPCs** (preview, join prepare/diagnostics, KeyMap warehouse mutations, etc.) share one `HeavyScheduler` worker + lanes:
+   - **Preview** — newest pending wins; pending peer gets `HostError::cancelled` (“Preview superseded.”); running query may be interrupted via `QueryCancelHandle`.
    - **Analysis** — same supersede rules within the lane.
-   - **Mutation** (KeyMap R/W) — FIFO; never superseded.
+   - **Mutation** (KeyMap R/W and related matching mutations) — FIFO; never superseded.
 3. **Cancel** means: interrupt the in-flight DuckDB query and/or drop superseded pending replies. It does **not** roll back committed KeyMap mutations.
 4. **Results** are correlated by IPC `id`. The renderer must ignore replies whose `id` is no longer the latest request for that UI surface (stale-result guard). Host may fingerprint args for preview cache; cache is invalidated after mutations.
 5. **Project IR** for checks stays client-authored until an explicit save; a CheckRun is not applied if the UI has moved to another check/map revision (ADR-0027 closed loop remains authoritative for check freshness).
@@ -35,5 +35,5 @@ Inspiration from platform proposals (job handles, session ownership) stays **out
 
 ## References
 
-- Host: `crates/dwh-host/src/api.rs` (`HeavyLane`, `enqueue_heavy`, `interrupt_running_query`)
+- Host: `backend/crates/dwh-host/src/{api,heavy_scheduler}.rs` (`HeavyLane`, `HeavyScheduler`, `interrupt_running_query`); narrative: [`../technical/host-concurrency-model-tokio.md`](../technical/host-concurrency-model-tokio.md)
 - [ADR-0020](0020-join-key-mapping.md) (fuzzy path notes), [ADR-0027](0027-mapping-quality-checks.md)

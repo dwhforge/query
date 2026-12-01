@@ -56,11 +56,14 @@ pub fn save_project(args: SaveProjectArgs) -> Result<ProjectContext, RpcError> {
 
 pub fn load_project(args: LoadProjectArgs) -> Result<(ProjectContext, bool), RpcError> {
     let project = secrets_io::load_project_with_secrets(&args.path).map_err(|e| {
-        RpcError::from(if e.contains("Unsupported project format_version") {
-            HostError::unsupported(e)
-        } else {
-            HostError::validation(format!("Failed to load project: {e}"))
-        })
+        use dwh_pipeline::DomainErrorKind;
+        match e.kind() {
+            DomainErrorKind::Unsupported => RpcError::from(e),
+            DomainErrorKind::Validation => {
+                HostError::validation(format!("Failed to load project: {}", e.message())).into()
+            }
+            _ => RpcError::from(e),
+        }
     })?;
     let remember = args.remember.unwrap_or(false);
     Ok((

@@ -23,8 +23,8 @@ pub use error::{HostError, RpcError};
 
 pub use api::{configure_paths, HostState};
 pub use command_catalog::{
-    api_fingerprint, compute_wire_fingerprint, generate_commands_ts, generate_commands_ts_with,
-    lookup, COMMANDS,
+    api_fingerprint, commands, compute_wire_fingerprint, generate_commands_ts,
+    generate_commands_ts_with, generate_commands_ts_with_fp, lookup,
 };
 pub use dto::{EmptyArgs, GraphProjectArgs, HostApiInfo, HOST_RPC_PROTOCOL_VERSION};
 pub use matching_run_cache::{

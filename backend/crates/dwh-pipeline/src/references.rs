@@ -363,7 +363,7 @@ pub fn make_project_reference(
         return Err("a project cannot reference itself (same file)".into());
     }
     let text = fs::read_to_string(owner_file).map_err(|e| format!("read owner: {e}"))?;
-    let owner = Project::from_json(&text)?;
+    let owner = Project::from_json(&text).map_err(|e| e.to_string())?;
     if owner.project_uid.trim().is_empty() {
         return Err(
             "owner has no project_uid; open and save the owning project first".into(),
@@ -401,7 +401,7 @@ pub fn relink_reference(
     owner_file: &Path,
 ) -> Result<ProjectReference, String> {
     let text = fs::read_to_string(owner_file).map_err(|e| format!("read owner: {e}"))?;
-    let owner = Project::from_json(&text)?;
+    let owner = Project::from_json(&text).map_err(|e| e.to_string())?;
     if owner.project_uid != reference.expected_project_uid {
         return Err(format!(
             "identity mismatch: file uid {} does not match reference {}",
@@ -422,7 +422,7 @@ pub fn refresh_reference(input: &ResolveInput, reference_id: &str) -> Result<Pro
         .ok_or_else(|| format!("unknown reference '{reference_id}'"))?;
     let path = resolve_locator(input.root_file, &current.locator);
     let text = fs::read_to_string(&path).map_err(|e| format!("read owner: {e}"))?;
-    let owner = Project::from_json(&text)?;
+    let owner = Project::from_json(&text).map_err(|e| e.to_string())?;
     if owner.project_uid != current.expected_project_uid {
         return Err(format!(
             "identity mismatch for reference '{}': file uid {} != {}",
@@ -2131,7 +2131,7 @@ mod tests {
             kind: ResolveKind::Preview,
         })
         .unwrap_err();
-        assert!(err.contains("update available"), "{err}");
+        assert!(err.to_string().contains("update available"), "{err}");
         let status = reference_statuses(&cpath, &consumer.references);
         assert_eq!(status[0].state, ReferenceState::UpdateAvailable);
         let _ = fs::remove_dir_all(&dir);
@@ -2208,7 +2208,7 @@ mod tests {
         })
         .unwrap_err();
         assert!(
-            err.contains("cycle") || err.contains("update available"),
+            err.to_string().contains("cycle") || err.to_string().contains("update available"),
             "{err}"
         );
 
@@ -2231,7 +2231,7 @@ mod tests {
         let cpath = write_proj(&dir, "c.dwhproj.json", &consumer);
         let reference = make_project_reference(&cpath, &opath, "Owner").unwrap();
         let err = relink_reference(&cpath, &reference, &other_path).unwrap_err();
-        assert!(err.contains("identity mismatch"), "{err}");
+        assert!(err.to_string().contains("identity mismatch"), "{err}");
         let moved = dir.join("nested");
         fs::create_dir_all(&moved).unwrap();
         let new_path = moved.join("owner.dwhproj.json");
@@ -2253,7 +2253,7 @@ mod tests {
         let consumer = bare_project("C", "uid-c");
         let cpath = write_proj(&dir, "c.dwhproj.json", &consumer);
         let err = make_project_reference(&cpath, &opath, "Owner").unwrap_err();
-        assert!(err.contains("project_uid"), "{err}");
+        assert!(err.to_string().contains("project_uid"), "{err}");
         assert_eq!(fs::read(&opath).unwrap(), before);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2264,7 +2264,7 @@ mod tests {
         let project = bare_project("Self", "uid-self");
         let path = write_proj(&dir, "self.dwhproj.json", &project);
         let err = make_project_reference(&path, &path, "Loop").unwrap_err();
-        assert!(err.contains("same file"), "{err}");
+        assert!(err.to_string().contains("same file"), "{err}");
         let copy = write_proj(&dir, "copy.dwhproj.json", &project);
         let err_uid = make_project_reference(&path, &copy, "Loop").unwrap_err();
         assert!(
@@ -2518,7 +2518,7 @@ mod tests {
             "",
         )
         .unwrap_err();
-        assert!(err.contains("refuses"), "{err}");
+        assert!(err.to_string().contains("refuses"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2634,8 +2634,8 @@ mod tests {
             "",
         )
         .unwrap_err();
-        assert!(err.contains("authoritative seed missing"), "{err}");
-        assert!(!err.contains("OLD"));
+        assert!(err.to_string().contains("authoritative seed missing"), "{err}");
+        assert!(!err.to_string().contains("OLD"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2670,7 +2670,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err.contains("relative file path") && err.contains("Load step"),
+            err.to_string().contains("relative file path") && err.to_string().contains("Load step"),
             "{err}"
         );
 
@@ -2715,7 +2715,7 @@ mod tests {
             name: "q".into(),
             steps: vec![
                 TransformationStep::LoadCsv { path: "a.csv".into(), path_kind: Default::default() },
-                TransformationStep::ApplyKeyMap {                     columns: vec![],
+                TransformationStep::ApplyKeyMap {                     columns: vec!["ext".into()],
                     output_bindings: vec![],
                     as_of_column: None,
                     map_id: "map_live".into(),
@@ -2733,7 +2733,7 @@ mod tests {
             queries: vec![QueryDef {
                 id: "q_use".into(),
                 name: "use".into(),
-                steps: vec![TransformationStep::ApplyKeyMap {                     columns: vec![],
+                steps: vec![TransformationStep::ApplyKeyMap {                     columns: vec!["ext".into()],
                     output_bindings: vec![],
                     as_of_column: None,
                     map_id: ObjectTarget::external(&reference.id, ObjectKind::Mapping, "map_live"),

@@ -429,7 +429,7 @@ mod tests {
                     name: "fact".into(),
                     steps: vec![
                         TransformationStep::LoadCsv { path: "/tmp/fact.csv".into(), path_kind: Default::default() },
-                        TransformationStep::ApplyKeyMap {                             columns: vec![],
+                        TransformationStep::ApplyKeyMap {                             columns: vec!["channel".into()],
                             output_bindings: vec![],
                             as_of_column: None,
                             map_id: "map_q".into(),
@@ -473,7 +473,7 @@ mod tests {
                 name: "q1".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "/tmp/t.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: "map_ref".into(),
@@ -517,7 +517,7 @@ mod tests {
                 name: "q1".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "/tmp/t.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: "map_x".into(),

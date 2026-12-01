@@ -564,7 +564,7 @@ mod retrieve_tests {
         evidence_revision: 1,
         })
         .unwrap_err();
-        assert!(err.contains("local cap"), "{err}");
+        assert!(err.to_string().contains("local cap"), "{err}");
     }
 
     #[test]

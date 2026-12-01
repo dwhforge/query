@@ -132,3 +132,4 @@ pub use session_limits::{
     map_engine_error, resolve_memory_limit, resolve_temp_directory, ENV_MEMORY, ENV_TEMP,
     PREVIEW_CANCELLED_MESSAGE,
 };
+pub use dwh_pipeline::{DomainError, DomainErrorKind};

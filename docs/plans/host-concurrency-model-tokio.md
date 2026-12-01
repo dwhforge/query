@@ -523,3 +523,27 @@ classification.
 - Client-side behavior is described from `hostProcess.ts` and `queryPreviewController.ts` only; other
   consumers (`JoinLens.tsx`, `MappingQualityOverview.tsx`) call `cancel_running_query` directly and were
   not audited.
+
+---
+
+## 11. Resource ownership (cross-connection) — current guarantees
+
+Tokio transport now accepts **multiple connections** into one `HostState`. Per-connection FIFO does
+**not** imply global ordering. Explicit resource ownership:
+
+| Resource | Owner / serialization | Notes |
+|---|---|---|
+| DuckDB session (`HostState.db`) | Process-global mutex; HeavyScheduler lanes | Mutations FIFO; Preview/Analysis supersede peers only |
+| Heavy job queue | Single `HeavyScheduler` per Host process | Bounded admission → structured Conflict |
+| Matching run cache | Process-global, keyed by session/project | Eviction is authoritative in Rust |
+| App settings / secrets / global connections | Filesystem under user config dir | Process-local file IO; no cross-Host-process lock |
+| Project document | Client-held snapshot + Host CAS on accept | Application `accept*Result` refuses stale bases |
+| Export directory / dbt venv | Path args on commands | Concurrent writers to the same path are undefined; UI serializes |
+| External I/O (`llm_chat`) | `DbAffinity::ExternalIo` permit | Bounded separately from DuckDB |
+
+Independent db-free commands may run concurrently across connections. Commands that mutate the same
+resource must not race: Heavy mutations share the scheduler FIFO; settings/project file writers rely
+on atomic replace helpers (`atomic_fs`) plus Application CAS for in-memory Project snapshots.
+
+`command_catalog` / `register_cmd!` now carries explicit `DbAffinity` + `reader_inline` so transport
+routing does not maintain a second name table.

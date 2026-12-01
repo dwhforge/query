@@ -472,7 +472,7 @@ mod tests {
                 name: "codes_out".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "dummy.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["key".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),

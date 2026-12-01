@@ -135,20 +135,21 @@ pub fn backup_if_format_upgrade(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn load_project_with_secrets(path: &str) -> Result<Project, String> {
-    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+pub fn load_project_with_secrets(path: &str) -> Result<Project, dwh_pipeline::DomainError> {
+    let raw = fs::read_to_string(path).map_err(|e| dwh_pipeline::DomainError::internal(e.to_string()))?;
     let mut project = Project::from_json(&raw)?;
 
     // Migrate project-local connections (legacy files) into global, then attach runtime list.
+    let to_domain = |e: String| dwh_pipeline::DomainError::internal(e);
     let global = if project.connections.is_empty() {
-        connections_io::load_global_connections()?
+        connections_io::load_global_connections().map_err(to_domain)?
     } else {
-        migrate_project_connections(&project.connections)?
+        migrate_project_connections(&project.connections).map_err(to_domain)?
     };
     project.connections = global;
 
     // Legacy: secrets still under projects[id] — merge then migrate.
-    let mut store = load_secrets_file()?;
+    let mut store = load_secrets_file().map_err(to_domain)?;
     if let Some(map) = store.projects.get(&project.id).cloned() {
         merge_project_secrets(&mut project, &map);
         migrate_legacy_project_secrets(&mut store);
@@ -168,7 +169,7 @@ pub fn load_project_with_secrets(path: &str) -> Result<Project, String> {
                 .collect(),
         );
         // Re-save global connections with any secrets that were only in legacy map.
-        connections_io::save_global_connections(&project.connections)?;
+        connections_io::save_global_connections(&project.connections).map_err(to_domain)?;
     } else {
         merge_project_secrets(&mut project, &store.connections);
     }

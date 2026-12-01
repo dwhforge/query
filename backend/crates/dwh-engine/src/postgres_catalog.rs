@@ -699,7 +699,7 @@ mod pg_schema_import_integration {
         };
         let err = write_key_map_with_delta(&db, km, &dsn, Some(&delta), None)
             .expect_err("concurrent edit must refuse");
-        assert!(err.contains("changed concurrently"), "{err}");
+        assert!(err.to_string().contains("changed concurrently"), "{err}");
         let still = catalog_rows(
             &db,
             &dsn,

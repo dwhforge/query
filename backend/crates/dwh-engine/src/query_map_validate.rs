@@ -181,8 +181,7 @@ mod tests {
         );
         let db = DbSession::new().unwrap();
         let err = crate::preview::preview_workspace(&db, &ws, &[], &[]).unwrap_err();
-        assert!(
-            err.contains("full-set") && (err.contains("NULL") || err.contains("null")),
+        assert!(err.to_string().contains("full-set") && (err.contains("NULL") || err.to_string().contains("null")),
             "{err}"
         );
     }
@@ -199,8 +198,7 @@ mod tests {
         );
         let db = DbSession::new().unwrap();
         let err = crate::preview::preview_workspace(&db, &ws, &[], &[]).unwrap_err();
-        assert!(
-            err.contains("full-set") && err.contains("duplicate"),
+        assert!(err.to_string().contains("full-set") && err.contains("duplicate"),
             "{err}"
         );
     }
@@ -267,9 +265,8 @@ mod tests {
         };
         let db = DbSession::new().unwrap();
         let err = crate::preview::preview_workspace(&db, &ws, &[], &[]).unwrap_err();
-        assert!(
-            err.contains("full-set")
-                && (err.contains("NULL") || err.contains("null") || err.contains("item")),
+        assert!(err.to_string().contains("full-set")
+                && (err.contains("NULL") || err.to_string().contains("null") || err.to_string().contains("item")),
             "must fail full-set (not SQL syntax) with apostrophe columns: {err}"
         );
         assert!(

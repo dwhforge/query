@@ -1125,7 +1125,7 @@ mod transport_class_tests {
     fn db_free_commands_do_not_wait_on_db() {
         let host = HostState::new().unwrap();
         let guard = host.db.lock().unwrap();
-        for c in command_catalog::COMMANDS.iter().filter(|c| command_catalog::is_db_free(c.name)) {
+        for c in command_catalog::commands().filter(|c| c.is_db_free()) {
             let (tx, rx) = mpsc::channel();
             let h = Arc::clone(&host);
             let name = c.name;

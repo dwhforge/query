@@ -1,11 +1,8 @@
-//! Canonical Host RPC command catalog (ADR-0056 / ADR-0029).
+//! Host RPC command metadata helpers (ADR-0056 / ADR-0029).
 //!
-//! Single inventory for wire names, execution class, heavy lane, and
-//! TypeScript request/response type names. Dispatch is the typed
-//! [`crate::command_registry::REGISTRY`] (handlers in `handlers.rs`); this module is the
-//! authoritative metadata SoT and is checked against every registration — do not maintain
-//! a second list of command names in `main.rs` or Application.
-
+//! The **authoritative** command inventory is [`crate::command_registry::REGISTRY`]
+//! (one `register_cmd!` per command). This module defines shared metadata types and
+//! derived lookup helpers — do not maintain a second name table here.
 
 /// How the connection loop schedules the command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +23,17 @@ pub enum HeavyLane {
     Mutation,
 }
 
+/// DuckDB / I/O affinity for transport scheduling (explicit per registration).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbAffinity {
+    /// May take the DuckDB mutex / wait behind warehouse work.
+    DuckDb,
+    /// Never waits on DuckDB (`join_prepare_status` only `try_lock`s).
+    DbFree,
+    /// External blocking network I/O; also never waits on DuckDB.
+    ExternalIo,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct CommandMeta {
     pub name: &'static str,
@@ -33,6 +41,10 @@ pub struct CommandMeta {
     pub lane: Option<HeavyLane>,
     /// Domain/project mutation (not merely DuckDB side effects).
     pub mutates: bool,
+    /// DuckDB / external-I/O scheduling class (authoritative; no parallel match lists).
+    pub db_affinity: DbAffinity,
+    /// May run on the connection reader task while DuckDB is held (cancel / progress).
+    pub reader_inline: bool,
     /// Generated TypeScript request type name (`null` → no args / empty object).
     pub request_ts: &'static str,
     /// Generated TypeScript response type name.
@@ -51,137 +63,35 @@ impl CommandMeta {
     pub const fn is_async_detach(self) -> bool {
         matches!(self.exec, ExecClass::AsyncDetach) || self.is_heavy()
     }
+
+    pub const fn is_db_free(self) -> bool {
+        !matches!(self.db_affinity, DbAffinity::DuckDb)
+    }
+
+    pub const fn is_external_io(self) -> bool {
+        matches!(self.db_affinity, DbAffinity::ExternalIo)
+    }
+
+    pub const fn is_reader_inline(self) -> bool {
+        self.reader_inline
+    }
 }
 
-macro_rules! cmd {
-    ($name:literal, $exec:expr, $lane:expr, $mutates:expr, $req:literal, $res:literal) => {
-        CommandMeta {
-            name: $name,
-            exec: $exec,
-            lane: $lane,
-            mutates: $mutates,
-            request_ts: $req,
-            response_ts: $res,
-        }
-    };
+/// Derived view of every registered command's metadata (REGISTRY order).
+pub fn commands() -> impl Iterator<Item = &'static CommandMeta> {
+    crate::command_registry::registrations()
+        .iter()
+        .map(|r| &r.meta)
 }
 
-use ExecClass::{AsyncDetach, Heavy, Inline};
-use HeavyLane::{Analysis, Mutation, Preview};
-
-/// Full public Host command inventory. Order is stable for fingerprinting.
-pub static COMMANDS: &[CommandMeta] = &[
-    // --- Graph / cancel / progress (lock-free or try_lock) ---
-    cmd!("graph_project", Inline, None, false, "GraphProjectArgs", "GraphProjection"),
-    cmd!("join_prepare_progress", Inline, None, false, "EmptyArgs", "JoinPrepareProgress"),
-    cmd!("join_prepare_status", AsyncDetach, None, false, "JoinDiagArgs", "JoinPrepareStatus"),
-    cmd!("cancel_running_query", Inline, None, false, "EmptyArgs", "boolean"),
-    // --- LLM ---
-    cmd!("get_llm_config", Inline, None, false, "EmptyArgs", "LlmPublicConfig"),
-    cmd!("set_llm_config", Inline, None, true, "SetLlmArgs", "LlmPublicConfig"),
-    cmd!("llm_chat", AsyncDetach, None, false, "LlmChatArgs", "LlmChatResult"),
-    // --- Matching (non-heavy) ---
-    cmd!("matching_caps", Inline, None, false, "EmptyArgs", "MatchingCapsDto"),
-    cmd!("matching_retrieve", Inline, None, false, "MatchingRetrieveRequest", "MatchingRetrieveResult"),
-    cmd!("matching_validate_llm_intake", Inline, None, false, "MatchingLlmIntakeArgs", "MatchingCandidate"),
-    cmd!("matching_accept_draft", Inline, None, false, "MatchingDraftAcceptArgs", "MatchingDraftAcceptResult"),
-    cmd!("matching_plan_commit", Inline, None, true, "MatchingPlanCommitArgs", "MatchingPlanCommitResult"),
-    cmd!("matching_authorize_join_save", Inline, None, false, "MatchingAuthorizeJoinSaveArgs", "MatchingAuthorizeJoinSaveResult"),
-    cmd!("matching_authorize_basic_save", Inline, None, false, "MatchingAuthorizeBasicSaveArgs", "MatchingAuthorizeJoinSaveResult"),
-    cmd!("matching_auto_eligible", Inline, None, false, "MatchingAutoEligibleArgs", "MatchingAutoEligibleResult"),
-    cmd!("matching_basic_auto_eligible", Inline, None, false, "MatchingBasicAutoEligibleArgs", "MatchingAutoEligibleResult"),
-    cmd!("matching_run_cache_evict", Inline, None, true, "MatchingRunCacheEvictArgs", "MatchingRunCacheEvictResult"),
-    cmd!("matching_register_run_candidates", Inline, None, true, "MatchingRegisterRunCandidatesArgs", "MatchingRegisterRunCandidatesResult"),
-    // --- Heavy: preview ---
-    cmd!("preview_workspace", Heavy, Some(Preview), false, "PreviewArgs", "PreviewResult"),
-    cmd!("preview_pipeline", Heavy, Some(Preview), false, "PreviewArgs", "PreviewResult"),
-    cmd!("describe_workspace", Heavy, Some(Preview), false, "PreviewArgs", "PreviewResult"),
-    // --- Heavy: analysis ---
-    cmd!("join_diagnostics", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinDiagnostics"),
-    cmd!("join_key_near_miss", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinKeyNearMiss"),
-    cmd!("explain_join_key", Heavy, Some(Analysis), false, "ExplainKeyArgs", "ExplainJoinKeyResult"),
-    cmd!("explain_join_rows", Heavy, Some(Analysis), false, "ExplainArgs", "ExplainJoinRowsResult"),
-    cmd!("blame_unmatched_key", Heavy, Some(Analysis), false, "BlameKeyArgs", "BlameUnmatchedKeyResult"),
-    cmd!("join_key_fuzzy_suggest", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinKeyFuzzySuggestResult"),
-    cmd!("key_map_fuzzy_suggest", AsyncDetach, None, false, "KeyMapFuzzyArgs", "KeyMapFuzzySuggest"),
-    cmd!("matching_verify_join_tuples", Heavy, Some(Analysis), false, "JoinDiagArgs", "MatchingJoinTuplesVerified"),
-    cmd!("matching_lookup_join_candidates", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinLookupResult"),
-    cmd!("matching_acquire_join", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinSnapshot"),
-    cmd!("matching_verify_join_candidates", Heavy, Some(Analysis), false, "MatchingAcquireJoinArgs", "MatchingJoinVerified"),
-    cmd!("matching_dataset_estimate", Heavy, Some(Analysis), false, "MatchingDatasetArgs", "DatasetMatchingEstimate"),
-    cmd!("matching_dataset_evaluate", Heavy, Some(Analysis), false, "MatchingDatasetArgs", "DatasetMatchingRun"),
-    cmd!("matching_dataset_page", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingPage"),
-    cmd!("matching_dataset_candidates", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingPage"),
-    cmd!("matching_dataset_drop", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "MatchingDatasetReleased"),
-    cmd!("matching_dataset_decide", Heavy, Some(Mutation), true, "DatasetReviewRequest", "DatasetReviewStats"),
-    cmd!("matching_dataset_confirm_clear", Heavy, Some(Mutation), true, "MatchingDatasetPageArgs", "DatasetReviewStats"),
-    cmd!("matching_dataset_review_stats", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetReviewStats"),
-    cmd!("matching_dataset_approved_page", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetApprovedMappingPage"),
-    cmd!("matching_dataset_compare", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "DatasetMatchingComparison"),
-    cmd!("matching_progress_save", Heavy, Some(Mutation), true, "MatchingProgressArgs", "MatchingCheckpoint"),
-    cmd!("matching_progress_restore", Heavy, Some(Mutation), false, "MatchingProgressArgs", "MatchingCheckpoint"),
-    cmd!("matching_progress_list", Heavy, Some(Analysis), false, "MatchingProgressListArgs", "MatchingProgressSummary[]"),
-    cmd!("matching_dataset_publish_source", Heavy, Some(Mutation), true, "MatchingPublishSourceArgs", "MatchingPublicationReceipt"),
-    cmd!("matching_dataset_publication_history", Heavy, Some(Analysis), false, "MatchingDatasetPageArgs", "MatchingPublicationHistoryRow[]"),
-    cmd!("prepare_join_inputs", Heavy, Some(Analysis), false, "JoinDiagArgs", "JoinPrepareResult"),
-    cmd!("preview_prepared_join_side", Heavy, Some(Analysis), false, "PrepSideArgs", "PreviewResult"),
-    cmd!("clear_join_prepare", Inline, None, false, "EmptyArgs", "boolean"),
-    cmd!("install_dbt_venv", Heavy, Some(Analysis), true, "EmptyArgs", "DbtInstallResult"),
-    // --- KeyMap R/W (heavy mutation) ---
-    cmd!("read_key_map", Heavy, Some(Mutation), false, "KeyMapWhArgs", "KeyMapReadResult"),
-    cmd!("write_key_map", Heavy, Some(Mutation), true, "KeyMapWhArgs", "KeyMapWriteResult"),
-    // --- KeyMap seed / export sync ---
-    cmd!("sync_key_maps_from_export", Inline, None, true, "SyncKeyMapsArgs", "SyncKeyMapsOut"),
-    cmd!("push_key_map_to_export", Inline, None, true, "PushKeyMapArgs", "KeyMapSeedPushResult"),
-    cmd!("remove_key_map_from_export", Inline, None, true, "RemoveKeyMapSeedArgs", "KeyMapSeedRemoveResult"),
-    // --- Export / dbt ---
-    cmd!("preview_dbt_model", Inline, None, false, "PreviewDbtArgs", "PreviewDbtModel"),
-    cmd!("export_dbt", Inline, None, true, "ExportArgs", "ExportResult"),
-    cmd!("parse_export", Inline, None, false, "PathArg", "DbtCommandOutcome"),
-    cmd!("build_export", Inline, None, true, "PathArg", "DbtCommandOutcome"),
-    cmd!("list_export_tree", Inline, None, false, "PathArg", "string[]"),
-    // --- Postgres / import ---
-    cmd!("list_postgres_objects", Inline, None, false, "ConnStrArgs", "PostgresObject[]"),
-    cmd!("pg_import_fingerprint", Inline, None, false, "PgImportFingerprintArgs", "PgImportFingerprintResult"),
-    cmd!("scan_postgres_import", Inline, None, false, "PgImportScanArgs", "PgImportScanHit[]"),
-    cmd!("diagnose_postgres_mapping", Inline, None, false, "PgImportDiagnoseArgs", "MappingKeyDiagnosis"),
-    cmd!("commit_pg_import", Inline, None, true, "PgImportCommitArgs", "PgImportOutcome"),
-    cmd!("describe_postgres_object", Inline, None, false, "DescribeArgs", "PostgresColumn[]"),
-    cmd!("test_postgres_connection", Inline, None, false, "ConnStrArgs", "null"),
-    // --- References ---
-    cmd!("reference_statuses", Inline, None, false, "ReferenceStatusesArgs", "ReferenceStatus[]"),
-    cmd!("make_project_reference", Inline, None, false, "MakeReferenceArgs", "ProjectReference"),
-    cmd!("relink_reference", Inline, None, false, "RelinkReferenceArgs", "ProjectReference"),
-    cmd!("refresh_reference", Inline, None, false, "RefreshReferenceArgs", "ProjectReference"),
-    cmd!("reference_consumers", Inline, None, false, "ReferenceConsumersArgs", "string[]"),
-    cmd!("copy_referenced_object", Inline, None, true, "CopyReferencedArgs", "CopiedObject"),
-    // --- Project / settings ---
-    cmd!("save_project_tool", Inline, None, true, "SaveProjectArgs", "ProjectContext"),
-    cmd!("save_project", Inline, None, true, "SaveProjectArgs", "ProjectContext"),
-    cmd!("load_project", Inline, None, false, "LoadProjectArgs", "ProjectContext"),
-    cmd!("get_last_project_path", Inline, None, false, "EmptyArgs", "string | null"),
-    cmd!("get_app_settings", Inline, None, false, "EmptyArgs", "AppSettings"),
-    cmd!("set_app_settings", Inline, None, true, "SetAppSettingsArgs", "null"),
-    cmd!("dbt_setup_status", Inline, None, false, "EmptyArgs", "DbtSetupStatus"),
-    cmd!("dbt_install_script", Inline, None, false, "EmptyArgs", "DbtInstallScript"),
-    cmd!("get_global_connections", Inline, None, false, "EmptyArgs", "ConnectionDef[]"),
-    cmd!("set_global_connections", Inline, None, true, "GlobalConnectionsArgs", "null"),
-    cmd!("load_demo_workspace", Inline, None, false, "DemoArgs", "Workspace"),
-    cmd!("load_sample_workspace", Inline, None, false, "EmptyArgs", "Workspace"),
-    cmd!("list_help_labs", Inline, None, false, "EmptyArgs", "HelpLabCard[]"),
-    // --- Query editing (domain mutation; no DuckDB) ---
-    cmd!("query_edit", Inline, None, true, "QueryEditArgs", "QueryEditResponse"),
-    // --- Mapping domain authority (ADR-0056 Phase D; pure document computation, no DuckDB) ---
-    cmd!("mapping_tuple_plan", Inline, None, false, "MappingTuplePlanArgs", "MappingTuplePlanResponse"),
-    cmd!("mapping_apply_plan", Inline, None, true, "MappingApplyArgs", "MappingApplyResponse"),
-    cmd!("mapping_create_plan", Inline, None, true, "MappingCreateArgs", "MappingCreateResponse"),
-    cmd!("mapping_check_gate", Inline, None, true, "MappingCheckGateArgs", "MappingCheckGateResponse"),
-    // --- API compatibility ---
-    cmd!("host_api_info", Inline, None, false, "EmptyArgs", "HostApiInfo"),
-];
+/// Compatibility alias — prefer [`commands`]. Kept for call sites / docs that still
+/// say `COMMANDS`; there is no second handwritten table.
+pub fn command_slice_names() -> Vec<&'static str> {
+    commands().map(|c| c.name).collect()
+}
 
 pub fn lookup(name: &str) -> Option<&'static CommandMeta> {
-    COMMANDS.iter().find(|c| c.name == name)
+    crate::command_registry::lookup(name).map(|r| &r.meta)
 }
 
 pub fn is_heavy_rpc(cmd: &str) -> bool {
@@ -200,7 +110,7 @@ pub fn is_async_detach(cmd: &str) -> bool {
 /// (non-blocking: no `db` lock, no I/O). They must stay readable while heavy
 /// work holds DuckDB — `cancel_running_query` is the contract (ADR-0031).
 pub fn is_reader_inline(cmd: &str) -> bool {
-    matches!(cmd, "cancel_running_query" | "join_prepare_progress")
+    lookup(cmd).map(|c| c.is_reader_inline()).unwrap_or(false)
 }
 
 /// Commands whose `HostState::dispatch` arm never takes the `db` mutex
@@ -208,39 +118,13 @@ pub fn is_reader_inline(cmd: &str) -> bool {
 /// without queueing behind DuckDB-contending requests. Verified by
 /// `db_free_commands_do_not_wait_on_db` in `api.rs`.
 pub fn is_db_free(cmd: &str) -> bool {
-    matches!(
-        cmd,
-        "graph_project"
-            | "query_edit"
-            | "mapping_tuple_plan"
-            | "mapping_apply_plan"
-            | "mapping_create_plan"
-            | "mapping_check_gate"
-            | "host_api_info"
-            | "join_prepare_progress"
-            | "join_prepare_status"
-            | "cancel_running_query"
-            | "matching_run_cache_evict"
-            | "matching_register_run_candidates"
-            | "get_llm_config"
-            | "set_llm_config"
-            | "llm_chat"
-            | "matching_caps"
-            | "matching_retrieve"
-            | "matching_validate_llm_intake"
-            | "matching_accept_draft"
-            | "matching_plan_commit"
-            | "matching_authorize_join_save"
-            | "matching_authorize_basic_save"
-            | "matching_auto_eligible"
-            | "matching_basic_auto_eligible"
-    )
+    lookup(cmd).map(|c| c.is_db_free()).unwrap_or(false)
 }
 
 /// Commands that block on external network I/O (not DuckDB). The transport bounds
 /// them separately so they cannot starve DuckDB-adjacent or polled requests.
 pub fn is_external_io(cmd: &str) -> bool {
-    matches!(cmd, "llm_chat")
+    lookup(cmd).map(|c| c.is_external_io()).unwrap_or(false)
 }
 
 /// FNV-1a 64 — explicit algorithm so the fingerprint is stable across Rust releases and
@@ -264,21 +148,26 @@ impl Fnv1a {
     }
 }
 
-/// Hash command metadata only (names, TS type *names*, exec class). Does **not**
+/// Hash command metadata only (names, TS type *names*, exec class, affinity). Does **not**
 /// include DTO field shapes — use [`compute_wire_fingerprint`] for the public SoT.
 fn hash_command_meta(h: &mut Fnv1a) {
     h.field(&format!("proto:{}", crate::dto::HOST_RPC_PROTOCOL_VERSION));
-    for c in COMMANDS {
+    for c in commands() {
         h.field(c.name);
         h.field(c.request_ts);
         h.field(c.response_ts);
         h.bytes(&[c.exec as u8, u8::from(c.mutates)]);
         h.bytes(&[match c.lane {
             None => 0u8,
-            Some(Preview) => 1,
-            Some(Analysis) => 2,
-            Some(Mutation) => 3,
+            Some(HeavyLane::Preview) => 1,
+            Some(HeavyLane::Analysis) => 2,
+            Some(HeavyLane::Mutation) => 3,
         }]);
+        h.bytes(&[match c.db_affinity {
+            DbAffinity::DuckDb => 0u8,
+            DbAffinity::DbFree => 1,
+            DbAffinity::ExternalIo => 2,
+        }, u8::from(c.reader_inline)]);
     }
 }
 
@@ -299,16 +188,10 @@ pub fn canonicalize_ts_contract(src: &str) -> String {
     out
 }
 
-/// Full public wire fingerprint: protocol + command meta + contents of every
-/// referenced generated TypeScript DTO under `contracts_dir`.
-///
-/// Called by `export-ts-host` after writing DTOs. The Host runtime returns the
-/// committed const from [`api_fingerprint`] (must match this value).
-pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
-    let mut h = Fnv1a::new();
-    hash_command_meta(&mut h);
-    let mut types: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
-    for c in COMMANDS {
+/// Direct request/response type names referenced by the catalog (non-builtin).
+fn catalog_root_types() -> std::collections::BTreeSet<&'static str> {
+    let mut types = std::collections::BTreeSet::new();
+    for c in commands() {
         for t in [c.request_ts, c.response_ts] {
             let elem = elem_ts(t);
             if !is_builtin_ts(elem) {
@@ -316,8 +199,67 @@ pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
             }
         }
     }
+    types
+}
+
+/// Parse `import type { A, B } from "./…"` lines from a generated ts-rs file.
+pub fn parse_ts_type_imports(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        let t = line.trim();
+        let Some(rest) = t.strip_prefix("import type {") else {
+            continue;
+        };
+        let Some(braced) = rest.split('}').next() else {
+            continue;
+        };
+        for name in braced.split(',') {
+            let n = name.trim();
+            if !n.is_empty() {
+                out.push(n.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Transitive closure of generated DTO type names reachable from catalog roots
+/// via `import type` edges (deterministic BTreeSet order).
+pub fn transitive_contract_types(
+    contracts_dir: &std::path::Path,
+    roots: &std::collections::BTreeSet<&str>,
+) -> std::collections::BTreeSet<String> {
+    let mut pending: Vec<String> = roots.iter().map(|s| (*s).to_string()).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(t) = pending.pop() {
+        if !seen.insert(t.clone()) {
+            continue;
+        }
+        let path = contracts_dir.join(format!("{t}.ts"));
+        let Ok(body) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for imp in parse_ts_type_imports(&body) {
+            if !is_builtin_ts(&imp) {
+                pending.push(imp);
+            }
+        }
+    }
+    seen
+}
+
+/// Full public wire fingerprint: protocol + command meta + **transitive** DTO
+/// bodies under `contracts_dir` (nested imports included).
+///
+/// Called by `export-ts-host` after writing DTOs. The Host runtime returns the
+/// compile-time embedded value from [`api_fingerprint`] (must match this).
+pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
+    let mut h = Fnv1a::new();
+    hash_command_meta(&mut h);
+    let roots = catalog_root_types();
+    let types = transitive_contract_types(contracts_dir, &roots);
     for t in types {
-        h.field(t);
+        h.field(&t);
         let path = contracts_dir.join(format!("{t}.ts"));
         let body = std::fs::read_to_string(&path).unwrap_or_default();
         h.field(&canonicalize_ts_contract(&body));
@@ -325,25 +267,17 @@ pub fn compute_wire_fingerprint(contracts_dir: &std::path::Path) -> String {
     format!("hcf_{:016x}", h.0)
 }
 
-/// Runtime fingerprint compared by clients at `host_api_info`.
+/// Compile-time embedded fingerprint from `export-ts-host`.
 ///
-/// Prefers the export-generated const (includes DTO field bodies). Falls back to
-/// command-meta-only hash when the generated file is absent (unit-test crates).
-pub fn api_fingerprint() -> String {
-    option_env!("DWH_HOST_API_FINGERPRINT")
-        .map(str::to_string)
-        .or_else(|| {
-            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/generated/api_fingerprint.txt");
-            std::fs::read_to_string(path)
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| s.starts_with("hcf_"))
-        })
-        .unwrap_or_else(|| {
-            let mut h = Fnv1a::new();
-            hash_command_meta(&mut h);
-            format!("hcf_{:016x}", h.0)
-        })
+/// Missing/empty file fails the build (`include_str!`). No runtime filesystem
+/// lookup and no metadata-only fallback — packaged Host/CLI/MCP all report the
+/// fingerprint baked into the binary.
+pub fn api_fingerprint() -> &'static str {
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/generated/api_fingerprint.txt"
+    ))
+    .trim()
 }
 
 /// Primitive / structural TS type expressions that never need an import.
@@ -365,13 +299,24 @@ pub fn generate_commands_ts() -> String {
     generate_commands_ts_with(&|_| true)
 }
 
+/// Generate `packages/contracts/commands.ts` using the embedded [`api_fingerprint`].
+///
+/// Prefer [`generate_commands_ts_with_fp`] from `export-ts-host` so the freshly
+/// computed fingerprint is written into `commands.ts` in the same pass.
+pub fn generate_commands_ts_with(is_generated: &dyn Fn(&str) -> bool) -> String {
+    generate_commands_ts_with_fp(is_generated, api_fingerprint())
+}
+
 /// Generate `packages/contracts/commands.ts`.
 ///
 /// `is_generated(name)` reports whether a ts-rs file exists for a catalog type name.
 /// Catalog names that have no generated DTO yet degrade to `UntypedArgs` (requests) /
 /// `JsonValue` (responses) — a documented, shrinking exception list emitted in the
 /// header as `UNTYPED_HOST_COMMAND_TYPES`. Typed DTOs are NEVER hand-written here.
-pub fn generate_commands_ts_with(is_generated: &dyn Fn(&str) -> bool) -> String {
+pub fn generate_commands_ts_with_fp(
+    is_generated: &dyn Fn(&str) -> bool,
+    fingerprint: &str,
+) -> String {
     let resolve = |t: &'static str, untyped: &'static str| -> (String, Option<&'static str>) {
         let elem = elem_ts(t);
         if is_builtin_ts(elem) || is_generated(elem) {
@@ -384,7 +329,7 @@ pub fn generate_commands_ts_with(is_generated: &dyn Fn(&str) -> bool) -> String 
     let mut imports: Vec<&str> = Vec::new();
     let mut untyped: Vec<(&str, &str)> = Vec::new();
     let mut map_lines = String::new();
-    for c in COMMANDS {
+    for c in commands() {
         let (req, req_missing) = resolve(c.request_ts, "UntypedArgs");
         let (res, res_missing) = resolve(c.response_ts, "JsonValue");
         for t in [c.request_ts, c.response_ts] {
@@ -440,7 +385,7 @@ pub fn generate_commands_ts_with(is_generated: &dyn Fn(&str) -> bool) -> String 
          /** Fingerprint of the Rust command catalog — clients detect incompatible Hosts. */\n\
          export const HOST_API_FINGERPRINT = \"{fp}\" as const;\n",
         proto = crate::dto::HOST_RPC_PROTOCOL_VERSION,
-        fp = api_fingerprint(),
+        fp = fingerprint,
     ));
     out
 }
@@ -467,20 +412,24 @@ mod tests {
 
     #[test]
     fn catalog_has_unique_names() {
-        let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+        let mut names: Vec<&str> = commands().map(|c| c.name).collect();
         let before = names.len();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(before, names.len(), "duplicate command names in COMMANDS");
+        assert_eq!(before, names.len(), "duplicate command names in REGISTRY");
     }
 
     #[test]
     fn heavy_predicates_agree() {
-        for c in COMMANDS {
+        for c in commands() {
             if c.is_heavy() {
                 assert!(c.lane.is_some(), "{} heavy without lane", c.name);
             } else {
-                assert!(c.lane.is_none() || c.exec == AsyncDetach, "{}", c.name);
+                assert!(
+                    c.lane.is_none() || c.exec == ExecClass::AsyncDetach,
+                    "{}",
+                    c.name
+                );
             }
         }
     }
@@ -501,25 +450,37 @@ mod tests {
         ] {
             assert!(lookup(name).is_some(), "{name} missing from catalog");
         }
-        for c in COMMANDS {
-            if is_reader_inline(c.name) {
-                assert!(is_db_free(c.name), "{} reader-inline but not db-free", c.name);
+        for c in commands() {
+            if c.is_reader_inline() {
+                assert!(c.is_db_free(), "{} reader-inline but not db-free", c.name);
                 assert!(!c.is_async_detach(), "{}", c.name);
             }
             if c.is_heavy() {
-                assert!(!is_db_free(c.name), "{} heavy yet db-free", c.name);
+                assert!(!c.is_db_free(), "{} heavy yet db-free", c.name);
+            }
+            if c.is_external_io() {
+                assert!(c.is_db_free(), "{} external_io must be db-free", c.name);
             }
         }
+        assert!(is_external_io("llm_chat"));
+        assert!(is_reader_inline("cancel_running_query"));
+        assert!(is_reader_inline("join_prepare_progress"));
     }
 
     #[test]
     fn heavy_lanes_match_adr_0031() {
-        assert_eq!(heavy_lane("preview_workspace"), Some(Preview));
-        assert_eq!(heavy_lane("describe_workspace"), Some(Preview));
-        assert_eq!(heavy_lane("write_key_map"), Some(Mutation));
-        assert_eq!(heavy_lane("matching_dataset_decide"), Some(Mutation));
-        assert_eq!(heavy_lane("prepare_join_inputs"), Some(Analysis));
-        assert_eq!(heavy_lane("join_key_fuzzy_suggest"), Some(Analysis));
+        assert_eq!(heavy_lane("preview_workspace"), Some(HeavyLane::Preview));
+        assert_eq!(heavy_lane("describe_workspace"), Some(HeavyLane::Preview));
+        assert_eq!(heavy_lane("write_key_map"), Some(HeavyLane::Mutation));
+        assert_eq!(
+            heavy_lane("matching_dataset_decide"),
+            Some(HeavyLane::Mutation)
+        );
+        assert_eq!(heavy_lane("prepare_join_inputs"), Some(HeavyLane::Analysis));
+        assert_eq!(
+            heavy_lane("join_key_fuzzy_suggest"),
+            Some(HeavyLane::Analysis)
+        );
         assert!(is_heavy_rpc("join_key_fuzzy_suggest"));
         assert!(is_async_detach("llm_chat"));
         assert!(!is_heavy_rpc("llm_chat"));
@@ -568,6 +529,174 @@ mod tests {
         assert_ne!(a, b, "changing a public DTO field body must change the fingerprint");
         let c = compute_wire_fingerprint(&dir);
         assert_eq!(b, c, "identical regenerate must be stable");
+    }
+
+    #[test]
+    fn wire_fingerprint_follows_nested_imports() {
+        let dir = tempfile_contracts();
+        // Catalog roots include GraphProjectArgs when present as a request type —
+        // build a miniature graph that mirrors Workspace → QueryDef nesting.
+        std::fs::write(
+            dir.join("GraphProjectArgs.ts"),
+            "import type { Workspace } from \"./Workspace\";\nexport type GraphProjectArgs = { workspace: Workspace };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Workspace.ts"),
+            "import type { QueryDef } from \"./QueryDef\";\nexport type Workspace = { queries: Array<QueryDef> };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("QueryDef.ts"),
+            "export type QueryDef = { id: string };\n",
+        )
+        .unwrap();
+        // Seed every catalog root with a stub so compute walks real files; only
+        // GraphProjectArgs / Workspace / QueryDef matter for the assertion below.
+        seed_catalog_roots(&dir);
+        let before = compute_wire_fingerprint(&dir);
+        std::fs::write(
+            dir.join("QueryDef.ts"),
+            "export type QueryDef = { id: string, name?: string };\n",
+        )
+        .unwrap();
+        let after = compute_wire_fingerprint(&dir);
+        assert_ne!(
+            before, after,
+            "nested QueryDef optional field change must alter the fingerprint"
+        );
+    }
+
+    #[test]
+    fn wire_fingerprint_follows_transformation_step_variant() {
+        let dir = tempfile_contracts();
+        std::fs::write(
+            dir.join("GraphProjectArgs.ts"),
+            "import type { Workspace } from \"./Workspace\";\nexport type GraphProjectArgs = { workspace: Workspace };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Workspace.ts"),
+            "import type { QueryDef } from \"./QueryDef\";\nexport type Workspace = { queries: Array<QueryDef> };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("QueryDef.ts"),
+            "import type { TransformationStep } from \"./TransformationStep\";\nexport type QueryDef = { steps: Array<TransformationStep> };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("TransformationStep.ts"),
+            "export type TransformationStep = { \"type\": \"Limit\", \"payload\": { n: number } };\n",
+        )
+        .unwrap();
+        seed_catalog_roots(&dir);
+        let before = compute_wire_fingerprint(&dir);
+        std::fs::write(
+            dir.join("TransformationStep.ts"),
+            "export type TransformationStep = { \"type\": \"Limit\", \"payload\": { n: number } } | { \"type\": \"Filter\", \"payload\": { condition: string } };\n",
+        )
+        .unwrap();
+        let after = compute_wire_fingerprint(&dir);
+        assert_ne!(
+            before, after,
+            "TransformationStep variant change must alter the fingerprint"
+        );
+    }
+
+    #[test]
+    fn wire_fingerprint_follows_keymap_entry_field() {
+        let dir = tempfile_contracts();
+        std::fs::write(
+            dir.join("GraphProjectArgs.ts"),
+            "import type { Workspace } from \"./Workspace\";\nexport type GraphProjectArgs = { workspace: Workspace };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Workspace.ts"),
+            "import type { KeyMapDef } from \"./KeyMapDef\";\nexport type Workspace = { maps: Array<KeyMapDef> };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("KeyMapDef.ts"),
+            "import type { KeyMapEntry } from \"./KeyMapEntry\";\nexport type KeyMapDef = { entries: Array<KeyMapEntry> };\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("KeyMapEntry.ts"),
+            "export type KeyMapEntry = { from_parts: Array<string>, output_values: Array<string> };\n",
+        )
+        .unwrap();
+        seed_catalog_roots(&dir);
+        let before = compute_wire_fingerprint(&dir);
+        std::fs::write(
+            dir.join("KeyMapEntry.ts"),
+            "export type KeyMapEntry = { from_parts: Array<string>, output_values: Array<string>, attrs?: { [key in string]?: string } };\n",
+        )
+        .unwrap();
+        let after = compute_wire_fingerprint(&dir);
+        assert_ne!(
+            before, after,
+            "KeyMapEntry field change must alter the fingerprint"
+        );
+    }
+
+    #[test]
+    fn wire_fingerprint_ignores_comment_only_churn() {
+        let dir = tempfile_contracts();
+        for t in catalog_root_types() {
+            std::fs::write(
+                dir.join(format!("{t}.ts")),
+                format!("export type {t} = {{ ok: boolean }};\n"),
+            )
+            .unwrap();
+        }
+        let a = compute_wire_fingerprint(&dir);
+        let root = *catalog_root_types().iter().next().unwrap();
+        std::fs::write(
+            dir.join(format!("{root}.ts")),
+            format!("// noise\nexport type {root} = {{ ok: boolean }};\n"),
+        )
+        .unwrap();
+        let b = compute_wire_fingerprint(&dir);
+        assert_eq!(a, b, "comment-only churn must not change fingerprint");
+    }
+
+    #[test]
+    fn parse_ts_imports_extracts_names() {
+        let src = "import type { Workspace } from \"./Workspace\";\nimport type { A, B } from \"./A\";\n";
+        let names = parse_ts_type_imports(src);
+        assert_eq!(names, vec!["Workspace", "A", "B"]);
+    }
+
+    #[test]
+    fn embedded_fingerprint_is_hcf() {
+        let fp = api_fingerprint();
+        assert!(fp.starts_with("hcf_"), "{fp}");
+        assert_eq!(fp.len(), 20, "hcf_ + 16 hex");
+    }
+
+    #[test]
+    fn embedded_fingerprint_survives_removing_source_file() {
+        // Prove runtime does not re-read `api_fingerprint.txt` (packaged Host/CLI).
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("src/generated/api_fingerprint.txt");
+        let bak = path.with_extension("txt.bak-fp-test");
+        let before = api_fingerprint().to_string();
+        std::fs::rename(&path, &bak).expect("rename fingerprint source aside");
+        let after = api_fingerprint().to_string();
+        std::fs::rename(&bak, &path).expect("restore fingerprint source");
+        assert_eq!(before, after, "include_str! embeds fingerprint; file absent at runtime must not matter");
+        assert!(before.starts_with("hcf_"));
+    }
+
+    fn seed_catalog_roots(dir: &std::path::Path) {
+        for t in catalog_root_types() {
+            let p = dir.join(format!("{t}.ts"));
+            if !p.exists() {
+                std::fs::write(&p, format!("export type {t} = {{}};\n")).unwrap();
+            }
+        }
     }
 
     fn tempfile_contracts() -> std::path::PathBuf {

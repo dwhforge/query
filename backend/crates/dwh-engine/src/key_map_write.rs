@@ -3,6 +3,7 @@
 use crate::key_map_delta::{validate_mapping_delta, ValidatedMappingDelta};
 use crate::postgres_catalog::ensure_pg_attached;
 use crate::session::DbSession;
+use dwh_pipeline::DomainError;
 use dwh_pipeline::{
     escape_sql_string, parse_scd_bound, quote_ident, KeyMapDef, KeyMapEntry, KeyMapRowId,
     KeyMapStorage,
@@ -88,13 +89,13 @@ pub fn key_map_content_hash(entries: &[KeyMapEntry]) -> String {
 }
 
 #[allow(dead_code)] // DuckDB postgres_execute retained for catalog/read helpers
-fn pg_execute(conn: &duckdb::Connection, alias: &str, sql: &str) -> Result<(), String> {
+fn pg_execute(conn: &duckdb::Connection, alias: &str, sql: &str) -> Result<(), DomainError> {
     let call = format!(
         "CALL postgres_execute('{alias}', '{}');",
         escape_sql_string(sql)
     );
     conn.execute_batch(&call)
-        .map_err(|e| format!("postgres_execute: {e} — SQL: {sql}"))?;
+        .map_err(|e| DomainError::internal(format!("postgres_execute: {e} — SQL: {sql}")))?;
     Ok(())
 }
 
@@ -114,27 +115,34 @@ fn redact_pg_err(dsn: &str, e: impl std::fmt::Display) -> String {
 /// Unsupported here: `verify-ca`/`verify-full` custom CA/client-cert wiring,
 /// GSSAPI/SSPI, and `peer` auth — use a DSN DuckDB ATTACH already accepts for
 /// this Host, or disable TLS for local lab clusters.
-fn make_pg_tls() -> Result<postgres_native_tls::MakeTlsConnector, String> {
+fn make_pg_tls() -> Result<postgres_native_tls::MakeTlsConnector, DomainError> {
     let connector = native_tls::TlsConnector::builder()
         .build()
-        .map_err(|e| format!("TLS connector: {e}"))?;
+        .map_err(|e| DomainError::internal(format!("TLS connector: {e}")))?;
     Ok(postgres_native_tls::MakeTlsConnector::new(connector))
 }
 
-fn connect_pg(dsn: &str) -> Result<postgres::Client, String> {
+fn connect_pg(dsn: &str) -> Result<postgres::Client, DomainError> {
     use postgres::config::SslMode;
     let parse = || {
         dsn.parse::<postgres::Config>()
-            .map_err(|e| format!("invalid PostgreSQL DSN: {}", redact_pg_err(dsn, e)))
+            .map_err(|e| {
+                DomainError::internal(format!(
+                    "invalid PostgreSQL DSN: {}",
+                    redact_pg_err(dsn, e)
+                ))
+            })
     };
     let config = parse()?;
     match config.get_ssl_mode() {
         SslMode::Disable => config
             .connect(postgres::NoTls)
-            .map_err(|e| redact_pg_err(dsn, e)),
+            .map_err(|e| DomainError::internal(redact_pg_err(dsn, e))),
         SslMode::Require => {
             let tls = make_pg_tls()?;
-            config.connect(tls).map_err(|e| redact_pg_err(dsn, e))
+            config
+                .connect(tls)
+                .map_err(|e| DomainError::internal(redact_pg_err(dsn, e)))
         }
         // Prefer / Allow: try TLS, fall back to cleartext (lab / non-TLS servers).
         _ => {
@@ -143,16 +151,16 @@ fn connect_pg(dsn: &str) -> Result<postgres::Client, String> {
                 Ok(c) => Ok(c),
                 Err(_) => parse()?
                     .connect(postgres::NoTls)
-                    .map_err(|e| redact_pg_err(dsn, e)),
+                    .map_err(|e| DomainError::internal(redact_pg_err(dsn, e))),
             }
         }
     }
 }
 
-fn pg_batch(client: &mut postgres::Client, sql: &str) -> Result<(), String> {
+fn pg_batch(client: &mut postgres::Client, sql: &str) -> Result<(), DomainError> {
     client
         .batch_execute(sql)
-        .map_err(|e| format!("postgres: {e} — SQL: {sql}"))
+        .map_err(|e| DomainError::internal(format!("postgres: {e} — SQL: {sql}")))
 }
 
 fn read_entries_on_pg(
@@ -162,7 +170,7 @@ fn read_entries_on_pg(
     from_columns: &[String],
     output_columns: &[String],
     editable: &[String],
-) -> Result<Vec<KeyMapEntry>, String> {
+) -> Result<Vec<KeyMapEntry>, DomainError> {
     let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
     let q_outs: Vec<String> = output_columns.iter().map(|c| quote_ident(c)).collect();
     let rel = format!("{}.{}", quote_ident(schema), quote_ident(table));
@@ -179,7 +187,7 @@ fn read_entries_on_pg(
     let sql = format!("SELECT {} FROM {rel}", select_cols.join(", "));
     let rows = client
         .query(&sql, &[])
-        .map_err(|e| format!("read entries {schema}.{table}: {e}"))?;
+        .map_err(|e| DomainError::internal(format!("read entries {schema}.{table}: {e}")))?;
     let n_from = from_columns.len();
     let n_out = output_columns.len();
     let mut out = Vec::with_capacity(rows.len());
@@ -217,7 +225,7 @@ fn read_baselines_batch_on_pg(
     editable: &[String],
     valid_from_col: Option<&str>,
     tuples: &[Vec<String>],
-) -> Result<HashMap<String, KeyMapEntry>, String> {
+) -> Result<HashMap<String, KeyMapEntry>, DomainError> {
     let mut out = HashMap::with_capacity(tuples.len());
     if tuples.is_empty() {
         return Ok(out);
@@ -277,7 +285,7 @@ fn read_baselines_batch_on_pg(
         );
         let rows = client
             .query(&sql, &[])
-            .map_err(|e| format!("baseline batch read {schema}.{table}: {e}"))?;
+            .map_err(|e| DomainError::internal(format!("baseline batch read {schema}.{table}: {e}")))?;
         for row in rows {
             let mut parts = Vec::with_capacity(n_from);
             for i in 0..n_from {
@@ -316,7 +324,7 @@ fn verify_baselines_on_pg(
     editable: &[String],
     valid_from_col: Option<&str>,
     baselines: &[KeyMapDirtyBaseline],
-) -> Result<(), String> {
+) -> Result<(), DomainError> {
     let mut tuples: Vec<Vec<String>> = Vec::with_capacity(baselines.len());
     let mut seen_tuples: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut ids: Vec<KeyMapRowId> = Vec::with_capacity(baselines.len());
@@ -327,10 +335,10 @@ fn verify_baselines_on_pg(
             .map(|p| p.trim().to_string())
             .collect();
         if parts.len() != from_columns.len() || parts.iter().any(|p| p.is_empty()) {
-            return Err(format!(
+            return Err(DomainError::conflict(format!(
                 "refused: invalid baseline from_parts {parts:?} (arity {})",
                 from_columns.len()
-            ));
+            )));
         }
         let valid_from = match valid_from_col {
             None => None,
@@ -339,9 +347,7 @@ fn verify_baselines_on_pg(
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .ok_or_else(|| {
-                        format!("refused: range SCD baseline requires {col} for from {parts:?}")
-                    })?
+                    .ok_or_else(|| DomainError::conflict(format!("refused: range SCD baseline requires {col} for from {parts:?}")))?
                     .to_string(),
             ),
         };
@@ -367,24 +373,24 @@ fn verify_baselines_on_pg(
         let current = found.get(&id.token());
         match (b.existed, current) {
             (false, Some(_)) => {
-                return Err(format!(
+                return Err(DomainError::conflict(format!(
                     "refused: KeyMap row {id:?} was created concurrently"
-                ));
+                )));
             }
             (false, None) => {}
             (true, None) => {
-                return Err(format!(
+                return Err(DomainError::conflict(format!(
                     "refused: KeyMap row {id:?} was deleted concurrently"
-                ));
+                )));
             }
             (true, Some(row)) => {
                 if !entry_to_matches(b, row, output_columns, editable) {
-                    return Err(format!(
+                    return Err(DomainError::conflict(format!(
                         "refused: KeyMap row {id:?} changed concurrently \
                          (expected outputs={:?}, got {:?})",
                         b.outputs,
                         row.output_values.clone()
-                    ));
+                    )));
                 }
             }
         }
@@ -412,7 +418,7 @@ fn proposed_scd_intervals(
         BTreeMap<String, Vec<i64>>,
         Vec<Vec<String>>,
     ),
-    String,
+    DomainError,
 > {
     let mut proposed: BTreeMap<String, Vec<(i64, Option<i64>)>> = BTreeMap::new();
     let mut replace_vf: BTreeMap<String, Vec<i64>> = BTreeMap::new();
@@ -428,10 +434,14 @@ fn proposed_scd_intervals(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
-                format!("refused: range SCD requires {valid_from_col} for from {parts:?}")
+                DomainError::conflict(format!(
+                    "refused: range SCD requires {valid_from_col} for from {parts:?}"
+                ))
             })?;
         let vf = parse_scd_bound(&vf_raw).map_err(|err| {
-            format!("refused: invalid {valid_from_col} '{vf_raw}' for from {parts:?}: {err}")
+            DomainError::conflict(format!(
+                "refused: invalid {valid_from_col} '{vf_raw}' for from {parts:?}: {err}"
+            ))
         })?;
         let vt_raw = e
             .attrs
@@ -441,14 +451,16 @@ fn proposed_scd_intervals(
         let vt = match &vt_raw {
             None => None,
             Some(end) => Some(parse_scd_bound(end).map_err(|err| {
-                format!("refused: invalid {valid_to_col} '{end}' for from {parts:?}: {err}")
+                DomainError::conflict(format!(
+                    "refused: invalid {valid_to_col} '{end}' for from {parts:?}: {err}"
+                ))
             })?),
         };
         if let Some(end) = vt {
             if end <= vf {
-                return Err(format!(
+                return Err(DomainError::conflict(format!(
                     "refused: {valid_to_col} must be > {valid_from_col} for from {parts:?}"
-                ));
+                )));
             }
         }
         let key = baseline_tuple_key(&parts);
@@ -466,7 +478,7 @@ pub(crate) fn refuse_scd_resulting_state(
     live: &HashMap<String, Vec<(i64, Option<i64>)>>,
     proposed: BTreeMap<String, Vec<(i64, Option<i64>)>>,
     replace_vf: &BTreeMap<String, Vec<i64>>,
-) -> Result<(), String> {
+) -> Result<(), DomainError> {
     for (key, mut next) in proposed {
         let replaced: std::collections::HashSet<i64> = replace_vf
             .get(&key)
@@ -506,7 +518,7 @@ fn refuse_scd_overlap_with_live_rows(
     valid_from_col: &str,
     valid_to_col: &str,
     upserts: &[KeyMapEntry],
-) -> Result<(), String> {
+) -> Result<(), DomainError> {
     if upserts.is_empty() {
         return Ok(());
     }
@@ -532,16 +544,16 @@ fn refuse_scd_overlap_with_live_rows(
 fn refuse_sorted_interval_overlap(
     key: &str,
     ivals: &[(i64, Option<i64>)],
-) -> Result<(), String> {
+) -> Result<(), DomainError> {
     for w in ivals.windows(2) {
         let (a_from, a_to) = w[0];
         let (b_from, _) = w[1];
         let a_end = a_to.unwrap_or(i64::MAX);
         // Half-open [from,to): overlap if a_from < b_end && b_from < a_end
         if a_from < i64::MAX && b_from < a_end {
-            return Err(format!(
+            return Err(DomainError::conflict(format!(
                 "refused: overlapping SCD ranges for from key {key:?} (epochs {a_from}..{a_end} vs {b_from}..)"
-            ));
+            )));
         }
     }
     Ok(())
@@ -557,7 +569,7 @@ fn read_scd_intervals_batch_on_conn(
     valid_from_col: &str,
     valid_to_col: &str,
     tuples: &[Vec<String>],
-) -> Result<HashMap<String, Vec<(i64, Option<i64>)>>, String> {
+) -> Result<HashMap<String, Vec<(i64, Option<i64>)>>, DomainError> {
     let mut out: HashMap<String, Vec<(i64, Option<i64>)>> = HashMap::new();
     if tuples.is_empty() {
         return Ok(out);
@@ -615,7 +627,7 @@ fn read_scd_intervals_batch_on_conn(
         );
         let mut stmt = conn
             .prepare(&sql)
-            .map_err(|e| format!("SCD interval batch read {schema}.{table}: {e}"))?;
+            .map_err(|e| DomainError::internal(format!("SCD interval batch read {schema}.{table}: {e}")))?;
         let mut rows = stmt.query(params![]).map_err(|e| e.to_string())?;
         while let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let mut parts = Vec::with_capacity(n_from);
@@ -657,7 +669,7 @@ fn validate_entries(
     entries: &[KeyMapEntry],
     output_arity: usize,
     valid_from_col: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), DomainError> {
     let mut seen = std::collections::HashSet::new();
     let out_n = output_arity.max(1);
     for e in entries {
@@ -671,13 +683,13 @@ fn validate_entries(
         }
         let outs = e.output_values.clone();
         if outs.len() != out_n || outs.iter().any(|v| v.is_empty()) {
-            return Err(format!(
+            return Err(DomainError::validation(format!(
                 "empty or incomplete outputs for from {parts:?} (need {out_n})"
-            ));
+            )));
         }
         let id = KeyMapRowId::from_entry_with_col(e, valid_from_col)?;
         if !seen.insert(id.token()) {
-            return Err(format!("duplicate row {id:?}"));
+            return Err(DomainError::validation(format!("duplicate row {id:?}")));
         }
     }
     Ok(())
@@ -741,7 +753,7 @@ fn read_entries_on_conn(
     output_columns: &[String],
     editable: &[String],
     query: &KeyMapReadQuery,
-) -> Result<(Vec<KeyMapEntry>, Option<u64>), String> {
+) -> Result<(Vec<KeyMapEntry>, Option<u64>), DomainError> {
     let from_columns: Vec<String> = from_columns
         .iter()
         .map(|c| c.trim().to_string())
@@ -785,7 +797,7 @@ fn read_entries_on_conn(
         let count_sql = format!("SELECT COUNT(*) FROM {rel}{where_sql}");
         let mut stmt = conn
             .prepare(&count_sql)
-            .map_err(|e| format!("count {schema}.{table}: {e}"))?;
+            .map_err(|e| DomainError::internal(format!("count {schema}.{table}: {e}")))?;
         let mut rows = stmt.query(params![]).map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let n: i64 = row.get(0).map_err(|e| e.to_string())?;
@@ -847,7 +859,7 @@ fn read_entries_on_conn(
 pub(crate) fn read_where_sql(
     q_froms: &[String],
     query: &KeyMapReadQuery,
-) -> Result<String, String> {
+) -> Result<String, DomainError> {
     if q_froms.is_empty() {
         return Err("from_columns required".into());
     }
@@ -870,9 +882,9 @@ pub(crate) fn read_where_sql(
         }
         const MAX_EXACT: usize = 512;
         if raw_keys.len() > MAX_EXACT {
-            return Err(format!(
+            return Err(DomainError::validation(format!(
                 "read_key_map: from_exact exceeds {MAX_EXACT} keys"
-            ));
+            )));
         }
         let arity = q_froms.len();
         let mut keys: Vec<Vec<String>> = Vec::with_capacity(raw_keys.len());
@@ -881,10 +893,10 @@ pub(crate) fn read_where_sql(
                 return Err("read_key_map: from_exact key has no parts".into());
             }
             if parts.len() != arity {
-                return Err(format!(
+                return Err(DomainError::validation(format!(
                     "read_key_map: from_exact arity mismatch (expected {arity}, got {})",
                     parts.len()
-                ));
+                )));
             }
             let trimmed: Vec<String> = parts.iter().map(|p| p.trim().to_string()).collect();
             if trimmed.iter().any(|p| p.is_empty()) {
@@ -1026,7 +1038,7 @@ fn col_type_map(
     connection_string: &str,
     schema: &str,
     table: &str,
-) -> Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, DomainError> {
     let cols = crate::postgres_catalog::describe_postgres_object(
         db,
         connection_string,
@@ -1051,7 +1063,7 @@ pub fn write_key_map_delta_to_postgres(
     editable: &[String],
     delta: &KeyMapDirtyDelta,
     expected_content_hash: Option<&str>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_delta_to_postgres_ex(
         db,
         connection_string,
@@ -1077,7 +1089,7 @@ fn write_key_map_delta_to_postgres_ex(
     delta: &KeyMapDirtyDelta,
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_delta_to_postgres_ex_mode(
         db,
         connection_string,
@@ -1107,7 +1119,7 @@ fn write_key_map_delta_to_postgres_ex_mode(
     // When true, ignore wire deletes and recompute the full-set deletion plan
     // from a live read after pg_advisory_xact_lock (no stale pre-TX plan).
     full_set_replace: bool,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     let schema = schema.trim();
     let table = table.trim();
     let from_columns: Vec<String> = from_columns
@@ -1169,7 +1181,7 @@ fn delete_rows_sql(
     q_froms: &[String],
     valid_from_col: Option<&str>,
     deletes: &[KeyMapRowId],
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, DomainError> {
     if deletes.is_empty() {
         return Ok(None);
     }
@@ -1181,10 +1193,10 @@ fn delete_rows_sql(
     let mut tuples: Vec<String> = Vec::with_capacity(deletes.len());
     for id in deletes {
         if id.from_parts.len() != arity {
-            return Err(format!(
+            return Err(DomainError::conflict(format!(
                 "refused: delete from_parts len {} ≠ arity {arity}",
                 id.from_parts.len()
-            ));
+            )));
         }
         let mut cells: Vec<String> = id
             .from_parts
@@ -1195,10 +1207,10 @@ fn delete_rows_sql(
             (None, None) => {}
             (Some(_), Some(vf)) => cells.push(format!("'{}'", escape_sql_string(vf))),
             (None, Some(_)) => {
-                return Err("refused: static map delete must not carry valid_from".into())
+                return Err(DomainError::conflict("refused: static map delete must not carry valid_from"))
             }
             (Some(col), None) => {
-                return Err(format!("refused: range SCD delete requires {col}"))
+                return Err(DomainError::conflict(format!("refused: range SCD delete requires {col}")))
             }
         }
         tuples.push(if cells.len() == 1 {
@@ -1227,7 +1239,7 @@ pub(crate) fn plan_full_set_deletes(
     live: &[KeyMapEntry],
     entries: &[KeyMapEntry],
     valid_from_col: Option<&str>,
-) -> Result<Vec<KeyMapRowId>, String> {
+) -> Result<Vec<KeyMapRowId>, DomainError> {
     let mut keep: std::collections::HashSet<String> = std::collections::HashSet::new();
     for e in entries {
         keep.insert(KeyMapRowId::from_entry_with_col(e, valid_from_col)?.token());
@@ -1251,7 +1263,7 @@ fn full_set_delete_sql(
     q_froms: &[String],
     valid_from_col: Option<&str>,
     entries: &[KeyMapEntry],
-) -> Result<String, String> {
+) -> Result<String, DomainError> {
     if entries.is_empty() {
         return Ok(format!("DELETE FROM {pg_rel}"));
     }
@@ -1260,10 +1272,10 @@ fn full_set_delete_sql(
     for e in entries {
         let id = KeyMapRowId::from_entry_with_col(e, valid_from_col)?;
         if id.from_parts.len() != arity {
-            return Err(format!(
+            return Err(DomainError::conflict(format!(
                 "refused: upsert from_parts len {} ≠ arity {arity}",
                 id.from_parts.len()
-            ));
+            )));
         }
         let mut cells: Vec<String> = id
             .from_parts
@@ -1300,7 +1312,7 @@ fn scd_overlap_guard_sql(
     valid_from_col: &str,
     valid_to_col: &str,
     upserts: &[KeyMapEntry],
-) -> Result<String, String> {
+) -> Result<String, DomainError> {
     let arity = q_froms.len();
     let mut keys: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -1373,14 +1385,14 @@ fn apply_validated_delta_to_postgres(
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
     full_set_replace: bool,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     db.ensure_postgres()?;
     if let Some((vf_col, _)) = &range_scd {
         // Row identity needs the bound value: it must travel as an editable attr column.
         if !editable.iter().any(|c| c.trim() == vf_col) {
-            return Err(format!(
+            return Err(DomainError::conflict(format!(
                 "refused: range SCD requires {vf_col} among editable/stewardship columns"
-            ));
+            )));
         }
     }
     let q_froms: Vec<String> = from_columns.iter().map(|c| quote_ident(c)).collect();
@@ -1422,7 +1434,7 @@ fn apply_validated_delta_to_postgres(
     // READ COMMITTED transaction so cooperating writers cannot lose updates.
 
     let mut client = connect_pg(connection_string)?;
-    let tx_result = (|| -> Result<usize, String> {
+    let tx_result = (|| -> Result<usize, DomainError> {
         // Explicit isolation: statement-visible commits after lock acquisition.
         pg_batch(
             &mut client,
@@ -1459,9 +1471,9 @@ fn apply_validated_delta_to_postgres(
             )?;
             let got = key_map_content_hash(&current);
             if got != expected {
-                return Err(
-                    "refused: KeyMap changed concurrently (content hash mismatch)".into(),
-                );
+                return Err(DomainError::conflict(
+                    "refused: KeyMap changed concurrently (content hash mismatch)",
+                ));
             }
         }
 
@@ -1591,7 +1603,7 @@ fn apply_validated_delta_to_postgres(
         }
         Err(e) => {
             let _ = pg_batch(&mut client, "ROLLBACK");
-            if e.contains("overlapping SCD") || e.contains("refused:") {
+            if e.message().contains("overlapping SCD") || matches!(e.kind(), dwh_pipeline::DomainErrorKind::Conflict) {
                 Err(e)
             } else {
                 Err(e)
@@ -1610,7 +1622,7 @@ pub fn write_key_map_to_postgres(
     to_column: &str,
     entries: &[KeyMapEntry],
     expected_content_hash: Option<&str>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_to_postgres_ex(
         db,
         connection_string,
@@ -1634,7 +1646,7 @@ pub fn write_key_map_to_postgres_ex(
     editable: &[String],
     entries: &[KeyMapEntry],
     expected_content_hash: Option<&str>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_to_postgres_ex_scd(
         db,
         connection_string,
@@ -1669,7 +1681,7 @@ pub fn write_key_map_to_postgres_ex_scd(
     entries: &[KeyMapEntry],
     expected_content_hash: Option<&str>,
     range_scd: Option<(String, String)>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     validate_entries(
         entries,
         output_columns.len(),
@@ -1702,7 +1714,7 @@ pub fn read_key_map_from_postgres(
     table: &str,
     from_column: &str,
     to_column: &str,
-) -> Result<Vec<KeyMapEntry>, String> {
+) -> Result<Vec<KeyMapEntry>, DomainError> {
     Ok(read_key_map_from_postgres_ex(
         db,
         connection_string,
@@ -1725,7 +1737,7 @@ pub fn read_key_map_from_postgres_ex(
     output_columns: &[String],
     editable: &[String],
     query: &KeyMapReadQuery,
-) -> Result<KeyMapReadResult, String> {
+) -> Result<KeyMapReadResult, DomainError> {
     let schema = schema.trim();
     let table = table.trim();
     if schema.is_empty() || table.is_empty() {
@@ -1733,8 +1745,8 @@ pub fn read_key_map_from_postgres_ex(
     }
     db.ensure_postgres()?;
 
-    db.with_conn(|conn| {
-        let alias = ensure_pg_attached(conn, connection_string)?;
+    db.with_conn_domain(|conn| {
+        let alias = ensure_pg_attached(conn, connection_string).map_err(DomainError::from)?;
         // Page-only read (ADR-0022 scale). content_hash is informational for the page;
         // Save concurrency uses per-From baselines in the dirty delta.
         let (entries, total_count) = read_entries_on_conn(
@@ -1760,7 +1772,7 @@ pub fn write_key_map(
     db: &DbSession,
     map: &KeyMapDef,
     connection_string: &str,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_with_expected(db, map, connection_string, None)
 }
 
@@ -1769,7 +1781,7 @@ pub fn write_key_map_with_expected(
     map: &KeyMapDef,
     connection_string: &str,
     expected_content_hash: Option<&str>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     write_key_map_with_delta(db, map, connection_string, None, expected_content_hash)
 }
 
@@ -1779,7 +1791,7 @@ pub fn write_key_map_with_delta(
     connection_string: &str,
     delta: Option<&KeyMapDirtyDelta>,
     expected_content_hash: Option<&str>,
-) -> Result<KeyMapWriteResult, String> {
+) -> Result<KeyMapWriteResult, DomainError> {
     // Definition validation always (storage/columns/time_mode). Entry body:
     // full write uses map.entries; dirty-delta validates upserts as the resulting
     // submitted set (warehouse overlap checked under advisory lock below).
@@ -1845,7 +1857,7 @@ pub fn read_key_map(
     db: &DbSession,
     map: &KeyMapDef,
     connection_string: &str,
-) -> Result<Vec<KeyMapEntry>, String> {
+) -> Result<Vec<KeyMapEntry>, DomainError> {
     Ok(read_key_map_with_hash(db, map, connection_string)?.entries)
 }
 
@@ -1853,7 +1865,7 @@ pub fn read_key_map_with_hash(
     db: &DbSession,
     map: &KeyMapDef,
     connection_string: &str,
-) -> Result<KeyMapReadResult, String> {
+) -> Result<KeyMapReadResult, DomainError> {
     read_key_map_paged(db, map, connection_string, &KeyMapReadQuery::default())
 }
 
@@ -1862,7 +1874,7 @@ pub fn read_key_map_paged(
     map: &KeyMapDef,
     connection_string: &str,
     query: &KeyMapReadQuery,
-) -> Result<KeyMapReadResult, String> {
+) -> Result<KeyMapReadResult, DomainError> {
     match &map.storage {
         KeyMapStorage::Source { source, table, .. } => read_key_map_from_postgres_ex(
             db,
@@ -1934,8 +1946,7 @@ mod tests {
             ..Default::default()
         };
         let err = read_where_sql(&["\"from\"".into()], &q).unwrap_err();
-        assert!(
-            err.contains("empty") && err.contains("unbounded"),
+        assert!(err.to_string().contains("empty") && err.to_string().contains("unbounded"),
             "got {err}"
         );
     }
@@ -2097,7 +2108,7 @@ mod tests {
     fn full_set_scd_live_row_without_valid_from_refused() {
         let live = vec![KeyMapEntry::pair("A", "x")];
         let err = plan_full_set_deletes(&live, &[], Some("valid_from")).unwrap_err();
-        assert!(err.contains("requires valid_from"), "{err}");
+        assert!(err.to_string().contains("requires valid_from"), "{err}");
     }
 
     #[test]
@@ -2106,8 +2117,7 @@ mod tests {
         validate_entries(&ok, 1, Some("valid_from")).unwrap();
         let dup = vec![scd_live("A", "2020-01-01"), scd_live("A", "2020-01-01")];
         assert!(validate_entries(&dup, 1, Some("valid_from"))
-            .unwrap_err()
-            .contains("duplicate row"));
+            .unwrap_err().to_string().contains("duplicate row"));
         // Static maps still refuse same From twice.
         let static_dup = vec![KeyMapEntry::pair("A", "x"), KeyMapEntry::pair("A", "y")];
         assert!(validate_entries(&static_dup, 1, None).is_err());
@@ -2307,7 +2317,7 @@ mod tests {
             (parse_scd_bound("2021-01-01").unwrap(), None),
         ];
         let err = refuse_sorted_interval_overlap("s1", &bad).expect_err("overlap");
-        assert!(err.contains("overlapping SCD"), "{err}");
+        assert!(err.to_string().contains("overlapping SCD"), "{err}");
     }
 
     fn scd_entry(from: &str, vf: &str, vt: Option<&str>) -> KeyMapEntry {
@@ -2380,7 +2390,7 @@ mod tests {
         )]);
         let (proposed, replace_vf) = propose(&[scd_entry("s1", "2020-06-01", Some("2022-01-01"))]);
         let err = refuse_scd_resulting_state(&live, proposed, &replace_vf).expect_err("overlap");
-        assert!(err.contains("overlapping SCD"), "{err}");
+        assert!(err.to_string().contains("overlapping SCD"), "{err}");
     }
 
     #[test]
@@ -2410,7 +2420,7 @@ mod tests {
             scd_entry("s1", "2021-01-01", None),
         ]);
         let err = refuse_scd_resulting_state(&live, proposed, &replace_vf).expect_err("self");
-        assert!(err.contains("overlapping SCD"), "{err}");
+        assert!(err.to_string().contains("overlapping SCD"), "{err}");
     }
 
     #[test]

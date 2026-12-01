@@ -481,3 +481,47 @@ fn composite_keys_and_identities_are_exact_structured_values_not_display_tokens(
         result["materialized"][1]["sourceParts"]
     );
 }
+
+#[test]
+fn join_context_refusals_for_self_join_wrong_step_and_external_right() {
+    let host = HostState::new().unwrap();
+    // Wrong step index (not a Join).
+    let mut wrong_step = simple();
+    wrong_step["joinIndex"] = json!(0);
+    refuse(&host, wrong_step, "not a JOIN");
+
+    // Self-join: right_query_id equals host — Join context cannot satisfy Advanced plan target.
+    let mut self_join = simple();
+    self_join["workspace"]["queries"][0]["steps"][1]["payload"]["right_query_id"] = json!("fact");
+    let err = host
+        .dispatch("matching_acquire_join", self_join)
+        .unwrap_err()
+        .message()
+        .to_lowercase();
+    assert!(
+        err.contains("itself")
+            || err.contains("self")
+            || err.contains("same")
+            || err.contains("retain original")
+            || err.contains("target"),
+        "{err}"
+    );
+
+    // External RIGHT object (not a local query id) — Join context refused.
+    let mut external = simple();
+    external["workspace"]["queries"][0]["steps"][1]["payload"]["right_query_id"] =
+        json!({"kind": "external", "projectUid": "other", "objectId": "dim"});
+    let err = host
+        .dispatch("matching_acquire_join", external)
+        .unwrap_err()
+        .message()
+        .to_lowercase();
+    assert!(
+        err.contains("external")
+            || err.contains("local")
+            || err.contains("right")
+            || err.contains("retain original")
+            || err.contains("target"),
+        "{err}"
+    );
+}

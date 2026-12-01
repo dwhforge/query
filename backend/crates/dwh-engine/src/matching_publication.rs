@@ -99,7 +99,7 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
             if targets.insert(token,output).is_some() { return Err("duplicate approved Mapping key in batch".into()); }
             keys.push(key);
         }
-        let existing=read_key_map_paged(db, map, dsn, &KeyMapReadQuery { from_exact:Some(keys.clone()), ..Default::default() })?;
+        let existing=read_key_map_paged(db, map, dsn, &KeyMapReadQuery { from_exact:Some(keys.clone()), ..Default::default() }).map_err(|e| e.message().to_string())?;
         let mut found: HashMap<String,KeyMapEntry> = HashMap::new();
         for entry in existing.entries {
             let token=serde_json::to_string(&entry.from_parts.clone()).map_err(|e|e.to_string())?;
@@ -132,7 +132,7 @@ pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
         if !delta.upserts.is_empty() {
             // One PostgreSQL transaction per bounded batch with row-level
             // baselines. The existing writer enforces advisory locking.
-            let outcome=write_key_map_with_delta(db,map,dsn,Some(&delta),None)?;
+            let outcome=write_key_map_with_delta(db,map,dsn,Some(&delta),None).map_err(|e| e.message().to_string())?;
             written += outcome.rows_written as u64;
         }
         // Journal only AFTER the guarded write succeeded. A crash here is

@@ -91,10 +91,9 @@ pub fn cancel_running_query(state: &HostState, _args: EmptyArgs) -> R<bool> {
 pub fn host_api_info(_state: &HostState, _args: EmptyArgs) -> R<HostApiInfo> {
     Ok(HostApiInfo {
         rpc_protocol_version: crate::dto::HOST_RPC_PROTOCOL_VERSION,
-        api_fingerprint: command_catalog::api_fingerprint(),
+        api_fingerprint: command_catalog::api_fingerprint().to_string(),
         project_format_version: dwh_pipeline::PROJECT_FORMAT_VERSION,
-        commands: command_catalog::COMMANDS
-            .iter()
+        commands: command_catalog::commands()
             .map(|c| c.name.to_string())
             .collect(),
     })
@@ -293,7 +292,7 @@ pub fn preview_pipeline(state: &HostState, a: PreviewArgs) -> R<PreviewResult> {
     }
     let out = {
         let db = state.db()?;
-        run_preview_steps(&db, &steps, &conns)?
+        run_preview_steps(&db, &steps, &conns).map_err(RpcError::from_preview_engine)?
     };
     store_preview(state, key, &out);
     Ok(out)
@@ -340,7 +339,8 @@ pub fn preview_workspace(state: &HostState, a: PreviewArgs) -> R<PreviewResult> 
     }
     let out = {
         let db = state.db()?;
-        run_preview_workspace_limited(&db, &ws, &conns, &sources, row_limit)?
+        run_preview_workspace_limited(&db, &ws, &conns, &sources, row_limit)
+            .map_err(RpcError::from_preview_engine)?
     };
     store_preview(state, key, &out);
     Ok(out)
@@ -372,7 +372,7 @@ pub fn describe_workspace(state: &HostState, a: PreviewArgs) -> R<PreviewResult>
     }
     let out = {
         let db = state.db()?;
-        run_describe_workspace(&db, &ws, &conns, &sources)?
+        run_describe_workspace(&db, &ws, &conns, &sources).map_err(RpcError::from_preview_engine)?
     };
     store_preview(state, key, &out);
     Ok(out)
@@ -429,7 +429,8 @@ pub fn preview_prepared_join_side(state: &HostState, a: PrepSideArgs) -> R<Previ
     let limit = a
         .limit
         .unwrap_or_else(|| std::cmp::max(50u64, tuples.len() as u64));
-    Ok(run_preview_prepared_join_side_filtered(&db, &a.side, limit, &cols, &tuples)?)
+    Ok(run_preview_prepared_join_side_filtered(&db, &a.side, limit, &cols, &tuples)
+        .map_err(RpcError::from_preview_engine)?)
 }
 
 pub fn join_diagnostics(state: &HostState, a: JoinDiagArgs) -> R<JoinDiagnostics> {

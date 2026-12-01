@@ -188,10 +188,12 @@ impl Project {
         serde_json::to_string_pretty(self).map_err(|e| e.to_string())
     }
 
-    pub fn from_json(s: &str) -> Result<Self, String> {
-        let mut v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
+    pub fn from_json(s: &str) -> Result<Self, crate::DomainError> {
+        let mut v: Value =
+            serde_json::from_str(s).map_err(|e| crate::DomainError::validation(e.to_string()))?;
         prepare_project_document(&mut v)?;
-        let mut p: Self = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        let mut p: Self = serde_json::from_value(v)
+            .map_err(|e| crate::DomainError::validation(e.to_string()))?;
         // ADR-0035: singular left_attr ↔ left_attrs[] soft-migrate.
         for check in &mut p.mapping_checks {
             check.projection = check.projection.clone().normalize_attrs();
@@ -240,30 +242,32 @@ fn read_format_version(obj: &serde_json::Map<String, Value>) -> Result<Option<u3
 /// Validate that the document is exactly [`PROJECT_FORMAT_VERSION`], then apply the
 /// ADR-0033 source/query KeyMap row strip. No migration, no version stamping
 /// ([ADR-0057](../../../docs/adr/0057-canonical-domain-no-dual-representation.md)).
-pub fn prepare_project_document(v: &mut Value) -> Result<(), String> {
+pub fn prepare_project_document(v: &mut Value) -> Result<(), crate::DomainError> {
     let Some(obj) = v.as_object_mut() else {
-        return Err("project root must be a JSON object".into());
+        return Err(crate::DomainError::validation(
+            "project root must be a JSON object",
+        ));
     };
-    match read_format_version(obj)? {
+    match read_format_version(obj).map_err(crate::DomainError::validation)? {
         None => {
-            return Err(format!(
+            return Err(crate::DomainError::unsupported(format!(
                 "Unsupported project document: format_version is missing \
                  (this app only opens format_version {PROJECT_FORMAT_VERSION}; \
                  older documents are not migrated automatically)"
-            ));
+            )));
         }
         Some(ver) if ver < PROJECT_FORMAT_VERSION => {
-            return Err(format!(
+            return Err(crate::DomainError::unsupported(format!(
                 "Unsupported project format_version {ver}: this app only opens \
                  format_version {PROJECT_FORMAT_VERSION}; older documents are not migrated \
                  automatically"
-            ));
+            )));
         }
         Some(ver) if ver > PROJECT_FORMAT_VERSION => {
-            return Err(format!(
+            return Err(crate::DomainError::unsupported(format!(
                 "Unsupported project format_version {ver}: this app only opens \
                  format_version {PROJECT_FORMAT_VERSION}; the file was written by a newer app"
-            ));
+            )));
         }
         Some(_) => {}
     }
@@ -517,8 +521,8 @@ mod tests {
     fn missing_format_version_refused() {
         let raw = v6_doc(None, json!([]), json!([])).to_string();
         let err = Project::from_json(&raw).unwrap_err();
-        assert!(err.contains("format_version is missing"), "err={err}");
-        assert!(err.contains("not migrated"), "err={err}");
+        assert!(err.to_string().contains("format_version is missing"), "err={err}");
+        assert!(err.to_string().contains("not migrated"), "err={err}");
     }
 
     #[test]
@@ -527,8 +531,8 @@ mod tests {
             let raw = v6_doc(Some(json!(older)), json!([]), json!([])).to_string();
             let err = Project::from_json(&raw).unwrap_err();
             assert!(
-                err.contains(&format!("Unsupported project format_version {older}"))
-                    && err.contains("not migrated"),
+                err.to_string().contains(&format!("Unsupported project format_version {older}"))
+                    && err.to_string().contains("not migrated"),
                 "v{older}: {err}"
             );
         }
@@ -552,8 +556,8 @@ mod tests {
         .to_string();
         let err = Project::from_json(&raw).unwrap_err();
         assert!(
-            err.contains("Unsupported project format_version")
-                && err.contains("newer app"),
+            err.to_string().contains("Unsupported project format_version")
+                && err.to_string().contains("newer app"),
             "err={err}"
         );
     }
@@ -561,7 +565,7 @@ mod tests {
     #[test]
     fn non_object_root_refused() {
         let err = Project::from_json("[]").unwrap_err();
-        assert!(err.contains("JSON object"), "err={err}");
+        assert!(err.to_string().contains("JSON object"), "err={err}");
     }
 
     #[test]
@@ -579,7 +583,7 @@ mod tests {
         let raw = v6_doc(Some(json!("6")), json!([]), json!([])).to_string();
         let err = Project::from_json(&raw).unwrap_err();
         assert!(
-            err.contains("format_version must be a JSON number"),
+            err.to_string().contains("format_version must be a JSON number"),
             "err={err}"
         );
     }
@@ -588,14 +592,14 @@ mod tests {
     fn format_version_out_of_u32_refused() {
         let raw = v6_doc(Some(json!(4294967297u64)), json!([]), json!([])).to_string();
         let err = Project::from_json(&raw).unwrap_err();
-        assert!(err.contains("out of range"), "err={err}");
+        assert!(err.to_string().contains("out of range"), "err={err}");
     }
 
     #[test]
     fn format_version_float_refused() {
         let raw = v6_doc(Some(json!(6.5)), json!([]), json!([])).to_string();
         let err = Project::from_json(&raw).unwrap_err();
-        assert!(err.contains("non-negative integer"), "err={err}");
+        assert!(err.to_string().contains("non-negative integer"), "err={err}");
     }
 
     #[test]

@@ -247,4 +247,4 @@ export type HostCommandResponse<C extends HostCommandName> = HostCommandMap[C]["
 export const HOST_RPC_PROTOCOL_VERSION = 1 as const;
 
 /** Fingerprint of the Rust command catalog — clients detect incompatible Hosts. */
-export const HOST_API_FINGERPRINT = "hcf_99880cd36530e261" as const;
+export const HOST_API_FINGERPRINT = "hcf_e711c57470882bb0" as const;

@@ -663,9 +663,9 @@ mod tests {
         let db = DbSession::new().unwrap();
         let mut invalid_right_sample = req.clone();
         invalid_right_sample.right_sample_percent = 0;
-        assert!(validate(&invalid_right_sample).unwrap_err().contains("RIGHT Estimate"));
+        assert!(validate(&invalid_right_sample).unwrap_err().to_string().contains("RIGHT Estimate"));
         invalid_right_sample.right_sample_percent = 101;
-        assert!(validate(&invalid_right_sample).unwrap_err().contains("RIGHT Estimate"));
+        assert!(validate(&invalid_right_sample).unwrap_err().to_string().contains("RIGHT Estimate"));
         let mut small_budget = req.clone();
         small_budget.max_candidate_pairs = 100;
         let refusal = evaluate_dataset_matching(&db, &ws, &[], &[], &small_budget).unwrap_err();
@@ -822,7 +822,7 @@ R3,X2,Gamma
                 "scope":"full", "ambiguity":"leave_for_manual", "semanticRevision":1,"uiRevision":0
             }, "samplePercent":5,"maxCandidatePairs":0,"minimumScore":0.7
         })).unwrap();
-        assert!(validate(&req).unwrap_err().contains("budget"));
+        assert!(validate(&req).unwrap_err().to_string().contains("budget"));
     }
     #[test]
     fn grouped_left_preserves_physical_rows_and_refuses_conflicts() {

@@ -14,16 +14,16 @@ Paths under `backend/crates/`: `pipe` = `dwh-pipeline/src`, `eng` = `dwh-engine/
 
 | Original invariant | New authoritative test | Status |
 |---|---|---|
-| Delete scrubs local Join/Append; no cascade; empty Append removed; partial Append loses one input | `pipe/query_edit.rs` prepare/remove | **Partial** — Append depth ≥2 / full consequence order still thin |
+| Delete scrubs local Join/Append; no cascade; empty Append removed; partial Append loses one input | `pipe/query_edit.rs` `prepare_remove_lists_consequences…`, `multi_input_append_loses_only_deleted_input` | **Covered** |
 | `prepareRemove` matches `removeQuery`; inspection does not commit | `query_edit.rs` | **Covered** |
-| Unrelated empty Append draft is not a deletion consequence | — | **Missing** |
+| Unrelated empty Append draft is not a deletion consequence | `unrelated_empty_append_is_not_a_deletion_consequence` | **Covered** |
 | Delete blocked: FromQuery / SqlModel / CustomSql / query-backed Mapping / Mapping Check | `query_edit.rs` (+ Attrs/`input_refs` test) | **Covered** |
 | Seed Mapping `authoring_context` is provenance (does not block delete) | `remove_query_scrubs_outputs_canvas_and_ignores_seed_mapping_provenance` | **Covered** |
 | Stale deletion token refused; new consumer without touching target | `prepare_remove_stales_when_new_consumer_appears` | **Covered** |
 | Delete removes query from `outputs`; canvas scrub; `key_maps` untouched | `remove_query_scrubs_outputs_canvas_and_ignores_seed_mapping_provenance` | **Covered** |
-| Focus repaired on delete; empty project navigation | — | **Missing** |
-| Selection follows retained step after scrub | `query_edit.rs` prepare/remove | **Partial** |
-| Missing query delete no-op; empty/dup IDs refused | `query_edit.rs` | **Partial** |
+| Focus repaired on delete; empty project navigation | `empty_project_after_last_query_delete_repairs_focus_and_navigation` | **Covered** |
+| Selection follows retained step after scrub | `query_edit.rs` prepare/remove | **Covered** |
+| Missing query delete no-op; empty/dup IDs refused | `invalid_or_duplicate_ids_block_every_edit`; missing ghost no-op in prepare/remove | **Covered** |
 | `applyJoin` refusals: self-join, missing host/right, missing xref | `query_edit.rs` | **Covered** |
 | `applyJoin` upsert/trim/defaults/no-op when identical | `query_edit.rs` | **Covered** |
 | `applyJoin` to valid external reference appends distinct Join | `apply_join_to_registered_external_reference_appends_distinct_join` | **Covered** |
@@ -59,8 +59,8 @@ Paths under `backend/crates/`: `pipe` = `dwh-pipeline/src`, `eng` = `dwh-engine/
 | Join-bindings index | `mapping_apply.rs` ~796 | **Covered** |
 | Overwrite refusal / authorized replace / duplicate From | `eng/mapping_tuple_plan.rs` ~329–374 | **Covered** |
 | Atomic Mapping + Apply context | `mapping_tuple_plan.rs` ~318; `host/.../mapping.rs` | **Covered** |
-| Incompatible attached map / trim collision / idempotent reapply | `mapping_tuple_plan.rs` | **Partial** / **Missing** |
-| Batch n=1..6 lifecycle via Rust plan | `host/tests/join_tuple_lifecycle.rs` | **Partial** |
+| Incompatible attached map / trim collision / idempotent reapply | `incompatible_attached_map_blocks_batch…`, `trim_collision_on_from_tuple_is_refused`, `batch_tuple_lifecycle_for_n_1_through_6` | **Covered** |
+| Batch n=1..6 lifecycle via Rust plan | `eng/mapping_tuple_plan.rs::batch_tuple_lifecycle_for_n_1_through_6` (+ host lifecycle) | **Covered** |
 
 ## Mapping create / checks / KeyMap (reduced suites)
 
@@ -76,7 +76,7 @@ Paths under `backend/crates/`: `pipe` = `dwh-pipeline/src`, `eng` = `dwh-engine/
 |---|---|---|
 | Commit stops on stale baseline; replace key required; forged evidence refused | host matching + `eng/matching/*` | **Covered** |
 | Pre-Join workspace isolation | `matching_advanced_join.rs` | **Covered** |
-| `fullJoinContext` null for self-join / wrong step / external RIGHT | — | **Missing** |
+| `fullJoinContext` null for self-join / wrong step / external RIGHT | `host/tests/matching_advanced_join.rs::join_context_refusals_for_self_join_wrong_step_and_external_right` | **Covered** |
 | Dead Matching Save path tests | removed intentionally (ADR-0050/0051) | **N/A** |
 | `format_version` / no migrate | `pipe/project.rs`; fixtures | **Covered** |
 | `matching_validate_llm_intake` → `MatchingCandidate` | catalog + registry type bind | **Covered** |
@@ -88,22 +88,21 @@ Paths under `backend/crates/`: `pipe` = `dwh-pipeline/src`, `eng` = `dwh-engine/
 | Preview/Analysis supersession of pending only | `heavy_scheduler` tests | **Covered** |
 | Mutation FIFO; queue admission bound + Conflict | `heavy_scheduler` | **Covered** |
 | Heavy panic → Internal; scheduler survives | `heavy_scheduler` | **Covered** |
-| Every `COMMANDS` entry in typed `REGISTRY` (93/93) | `command_registry` tests | **Covered** |
-| Catalog ↔ registry request/response/exec metadata | `command_registry` drift tests | **Covered** |
-| DTO field change alters API fingerprint | fingerprint pipeline | **Covered** |
+| Every command in typed `REGISTRY` (single declaration) | `command_registry` tests; `COMMANDS` table removed | **Covered** |
+| Catalog helpers derive from `REGISTRY` + explicit `DbAffinity` | `every_registration_has_explicit_execution_policy` | **Covered** |
+| DTO field / nested / optional change alters API fingerprint; embed survives missing source file | `command_catalog` wire_fingerprint_* + embedded_fingerprint_* | **Covered** |
 | Zero `UNTYPED_HOST_COMMAND_TYPES` | export + contracts | **Covered** (intentional `JsonValue` rows remain only where payload is dynamic SQL) |
 
 ---
 
 ## Priority gaps remaining
 
-1. **Tuple plan** — trim-collision message, idempotent reapply, incompatible attached maps, n=1..6 via Rust plan.
-2. **Matching** — pure Join-context refusals for self-join / wrong step / external RIGHT (acquire path covered indirectly by Host advanced tests).
-3. Thin query_edit Partials — empty Append non-consequence, empty-project navigation, all 6 root types.
+1. Thin residual Partials on graph reverse-closure / Find-Apply rename tracing / Mapping create stale-duplicate edge cases (see rows still marked **Partial**).
+2. Optional: compact `query_edit` wire DTO (P2) — full-Project still correct; needs measured ADR if introducing patches.
 
 ---
 
 ## Follow-ups before calling migration done
 
-1. Electron E2E + packaged Desktop fingerprint (in progress / verify green).
-2. Optional: compact `query_edit` request DTO (deferred — sync pathology fixed; needs ADR for contract change).
+1. Electron E2E + packaged Desktop fingerprint against the final hardening commit.
+2. Optional: compact `query_edit` request/response DTO after IPC benchmarks (ADR required).

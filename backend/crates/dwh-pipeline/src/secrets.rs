@@ -365,7 +365,7 @@ mod tests {
                 queries: vec![QueryDef {
                     id: "q".into(),
                     name: "q".into(),
-                    steps: vec![TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    steps: vec![TransformationStep::ApplyKeyMap {                         columns: vec!["channel".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: ObjectTarget::Local("map_wh".into()),

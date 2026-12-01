@@ -1,5 +1,6 @@
 //! Structured host errors for IPC (ADR-0029).
 
+use dwh_pipeline::{DomainError, DomainErrorKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -103,58 +104,24 @@ impl std::fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_error_json_tagged() {
-        let e = HostError::validation("bad check");
-        let v = serde_json::to_value(&e).unwrap();
-        assert_eq!(v["kind"], "validation");
-        assert_eq!(v["message"], "bad check");
-        let back: HostError = serde_json::from_value(v).unwrap();
-        assert_eq!(back, e);
-    }
-
-    #[test]
-    fn not_found_and_permission_denied_round_trip() {
-        for (e, kind) in [
-            (HostError::not_found("no such project"), "not_found"),
-            (HostError::permission_denied("read-only"), "permission_denied"),
-        ] {
-            let v = serde_json::to_value(&e).unwrap();
-            assert_eq!(v["kind"], kind);
-            assert_eq!(serde_json::from_value::<HostError>(v).unwrap(), e);
+impl From<DomainError> for HostError {
+    fn from(value: DomainError) -> Self {
+        match value.kind() {
+            DomainErrorKind::Validation => Self::validation(value.message),
+            DomainErrorKind::Conflict => Self::conflict(value.message),
+            DomainErrorKind::NotFound => Self::not_found(value.message),
+            DomainErrorKind::PermissionDenied => Self::permission_denied(value.message),
+            DomainErrorKind::Unsupported => Self::unsupported(value.message),
+            DomainErrorKind::Cancelled => Self::cancelled(value.message),
+            DomainErrorKind::Internal => Self::internal(value.message, UNTYPED_CORRELATION_ID),
         }
-    }
-
-    #[test]
-    fn bare_strings_always_carry_a_kind() {
-        let cancelled = RpcError::from(dwh_engine::PREVIEW_CANCELLED_MESSAGE);
-        assert!(matches!(cancelled.detail(), HostError::Cancelled { .. }));
-
-        for m in [
-            "refused: KeyMap row 1 changed concurrently",
-            "seed push refused: x (hash mismatch)",
-            "postgres table changed concurrently",
-        ] {
-            let e = RpcError::from(m.to_string());
-            assert!(matches!(e.detail(), HostError::Conflict { .. }), "{m}");
-            assert_eq!(e.message(), m);
-        }
-
-        let other = RpcError::from("Catalog Error: no such table".to_string());
-        assert!(matches!(other.detail(), HostError::Internal { .. }));
-        assert_eq!(other.message(), "Catalog Error: no such table");
-        assert_eq!(other.detail().to_json_value()["kind"], "internal");
     }
 }
 
 /// Dispatch failure: always a structured [HostError] (X-025 closed).
 ///
-/// There is deliberately no `From<String>` / `From<&str>`: every failure that crosses the
-/// Host boundary must choose a `HostError` kind, so TypeScript never sees a kind-less error.
+/// Prefer [`DomainError`] / explicit constructors. Residual `From<String>` always yields
+/// **Internal** — never Conflict/Validation by message wording.
 #[derive(Debug, Clone)]
 pub struct RpcError(HostError);
 
@@ -187,8 +154,23 @@ impl RpcError {
         Self(HostError::unsupported(message))
     }
 
+    pub fn cancelled(message: impl Into<String>) -> Self {
+        Self(HostError::cancelled(message))
+    }
+
     pub fn internal(message: impl Into<String>, correlation_id: impl Into<String>) -> Self {
         Self(HostError::internal(message, correlation_id))
+    }
+
+    /// Map a DuckDB/preview engine `String` that may be the cancel sentinel.
+    /// Cancel is recognized only by identity with [`dwh_engine::PREVIEW_CANCELLED_MESSAGE`],
+    /// never by substring/regex on arbitrary wording.
+    pub fn from_preview_engine(message: String) -> Self {
+        if message == dwh_engine::PREVIEW_CANCELLED_MESSAGE {
+            Self::cancelled(message)
+        } else {
+            Self::internal(message, UNTYPED_CORRELATION_ID)
+        }
     }
 }
 
@@ -198,46 +180,86 @@ impl From<HostError> for RpcError {
     }
 }
 
-/// Correlation id of an `Internal` error minted from an untyped engine/pipeline string.
-/// Its legacy string omits the `(id=…)` suffix so the engine's user-facing text is preserved.
-pub const UNTYPED_CORRELATION_ID: &str = "untyped";
-
-/// Engine/pipeline write refusals that are optimistic-concurrency / external-edit conflicts
-/// (stale-revision transport = `Conflict`, no separate kind).
-pub fn is_engine_conflict_message(message: &str) -> bool {
-    message.contains("refused:")
-        || message.contains("concurrently")
-        || message.contains("hash mismatch")
-}
-
-/// The single boundary where engine/pipeline `String` errors (`Result<_, String>` crates)
-/// enter the typed Host error space. Known engine signals are mapped to their kind; anything
-/// else is `Internal` — a bare string never reaches TypeScript without a `kind` (X-025).
-/// Handlers that know better (bad args, missing resources) must build a `HostError` directly.
-fn classify_untyped(message: String) -> HostError {
-    if message == dwh_engine::PREVIEW_CANCELLED_MESSAGE {
-        HostError::cancelled(message)
-    } else if is_engine_conflict_message(&message) {
-        HostError::conflict(message)
-    } else {
-        HostError::internal(message, UNTYPED_CORRELATION_ID)
+impl From<DomainError> for RpcError {
+    fn from(value: DomainError) -> Self {
+        Self(HostError::from(value))
     }
 }
 
+/// Residual engine/pipeline `String` errors: always Internal.
+/// Conflict / Cancelled / Validation must be raised as [`DomainError`] (or
+/// [`RpcError::from_preview_engine`] for the cancel sentinel). Message text is never
+/// inspected to choose a kind.
 impl From<String> for RpcError {
     fn from(value: String) -> Self {
-        Self(classify_untyped(value))
+        Self::internal(value, UNTYPED_CORRELATION_ID)
     }
 }
 
 impl From<&str> for RpcError {
     fn from(value: &str) -> Self {
-        Self(classify_untyped(value.to_string()))
+        Self::internal(value.to_string(), UNTYPED_CORRELATION_ID)
     }
 }
+
+/// Correlation id of an `Internal` error minted from an untyped residual string.
+/// Its legacy string omits the `(id=…)` suffix so engine user-facing text is preserved.
+pub const UNTYPED_CORRELATION_ID: &str = "untyped";
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_error_json_tagged() {
+        let e = HostError::validation("bad check");
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["kind"], "validation");
+        assert_eq!(v["message"], "bad check");
+        let back: HostError = serde_json::from_value(v).unwrap();
+        assert_eq!(back, e);
+    }
+
+    #[test]
+    fn not_found_and_permission_denied_round_trip() {
+        for (e, kind) in [
+            (HostError::not_found("no such project"), "not_found"),
+            (HostError::permission_denied("read-only"), "permission_denied"),
+        ] {
+            let v = serde_json::to_value(&e).unwrap();
+            assert_eq!(v["kind"], kind);
+            assert_eq!(serde_json::from_value::<HostError>(v).unwrap(), e);
+        }
+    }
+
+    #[test]
+    fn domain_error_kind_maps_independently_of_message() {
+        let conflict = RpcError::from(DomainError::conflict("totally different wording"));
+        assert!(matches!(conflict.detail(), HostError::Conflict { .. }));
+        assert_eq!(conflict.message(), "totally different wording");
+
+        let validation =
+            RpcError::from(DomainError::validation("refused: looks like a conflict text"));
+        assert!(matches!(validation.detail(), HostError::Validation { .. }));
+
+        let cancelled = RpcError::from_preview_engine(dwh_engine::PREVIEW_CANCELLED_MESSAGE.into());
+        assert!(matches!(cancelled.detail(), HostError::Cancelled { .. }));
+
+        let other = RpcError::from_preview_engine("Catalog Error: no such table".into());
+        assert!(matches!(other.detail(), HostError::Internal { .. }));
+        assert_eq!(other.message(), "Catalog Error: no such table");
+    }
+
+    #[test]
+    fn keymap_conflict_domain_error_is_conflict() {
+        let e = DomainError::conflict("refused: KeyMap row 1 changed concurrently");
+        let rpc = RpcError::from(e);
+        assert!(matches!(rpc.detail(), HostError::Conflict { .. }));
     }
 }

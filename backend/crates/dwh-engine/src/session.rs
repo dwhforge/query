@@ -247,6 +247,19 @@ impl DbSession {
         f(&conn).map_err(|e| map_engine_error(&e))
     }
 
+    /// Like [`Self::with_conn`] but preserves a typed [`dwh_pipeline::DomainError`]
+    /// (no string remapping of kind).
+    pub fn with_conn_domain<F, T>(&self, f: F) -> Result<T, dwh_pipeline::DomainError>
+    where
+        F: FnOnce(&Connection) -> Result<T, dwh_pipeline::DomainError>,
+    {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| dwh_pipeline::DomainError::internal(e.to_string()))?;
+        f(&conn)
+    }
+
     pub fn join_prep_get(&self) -> Option<JoinPrepareHandle> {
         self.join_prep
             .lock()

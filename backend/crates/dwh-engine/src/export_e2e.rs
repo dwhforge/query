@@ -573,7 +573,7 @@ mod tests {
         fs::write(&owner_path, owner.to_json_pretty().unwrap()).unwrap();
         let stale = resolve(&consumer.references, &consumer.workspace);
         let err = stale.expect_err("owner change must require refresh");
-        assert!(err.contains("update available"), "{err}");
+        assert!(err.to_string().contains("update available"), "{err}");
 
         let refreshed = refresh_reference(
             &ResolveInput {

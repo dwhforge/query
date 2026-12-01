@@ -740,29 +740,31 @@ function App() {
       return;
     }
     // Check creation (binding integrity, id minting, projection normalization) is Rust-owned.
-    const base = projectRef.current;
-    let created;
+    // Accept only while the Project is still the snapshot the Host computed from (ADR-0056 CAS).
+    let createdNote = "";
     try {
-      created = await mappingServiceFor().check.createCheck(base, {
-        mapId: checkSetup.mapId,
-        hostQueryId: checkSetup.hostQueryId,
-        ...(checkSetup.joinStepIndex != null ? { joinStepIndex: checkSetup.joinStepIndex } : {}),
-        leftAttrs: result.leftAttrs,
-        rightAttrs: result.rightAttrs,
-        sampleColumns: result.sampleColumns,
+      await commitMappingEdit(async (base) => {
+        const created = await mappingServiceFor().check.createCheck(base, {
+          mapId: checkSetup.mapId,
+          hostQueryId: checkSetup.hostQueryId,
+          ...(checkSetup.joinStepIndex != null ? { joinStepIndex: checkSetup.joinStepIndex } : {}),
+          leftAttrs: result.leftAttrs,
+          rightAttrs: result.rightAttrs,
+          sampleColumns: result.sampleColumns,
+        });
+        if (created.kind === "refused") {
+          throw new Error(created.message);
+        }
+        createdNote = created.note;
+        return appendMappingCheck(base, created.check);
       });
     } catch (e) {
-      setError(typeof e === "string" ? e : String(e));
+      setError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
       return;
     }
-    if (created.kind === "refused") {
-      setError(created.message);
-      return;
-    }
-    setProject((p) => appendMappingCheck(p, created.check));
     setCheckSetup(null);
     setCenterTab(QUALITY_WORKSPACE_TAB);
-    setCheckDeltaNote(created.note);
+    setCheckDeltaNote(createdNote);
     setError(null);
   }
 

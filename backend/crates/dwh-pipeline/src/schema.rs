@@ -404,9 +404,13 @@ mod tests {
 
     #[test]
     fn apply_keymap_appends_new_output_column() {
+        use crate::model::ApplyKeyMapOutputBinding;
         let prev = vec!["ext".into(), "region".into()];
         let step = TransformationStep::ApplyKeyMap {             columns: vec!["ext".into()],
-            output_bindings: vec![],
+            output_bindings: vec![ApplyKeyMapOutputBinding {
+                map_column: "canonical".into(),
+                destination_column: "canonical".into(),
+            }],
             as_of_column: None,
             map_id: "m".into(),
             entries: vec![],

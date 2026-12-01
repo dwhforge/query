@@ -332,7 +332,7 @@ mod tests {
         let same = plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", "2"], ["p", "q"])], None).unwrap();
         assert_eq!(same.map.entries.len(), 1);
         let err = plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", "2"], ["p", "DIFF"])], None).unwrap_err();
-        assert!(err.contains("no values were overwritten") && err.starts_with("Source tuple"), "{err}");
+        assert!(err.to_string().contains("no values were overwritten") && err.starts_with("Source tuple"), "{err}");
         // Single-row (Suggest Right) never authorizes replacement and does not prefix the key.
         let single = plan_tuple_mapping(&w, &ctx(), &sel(["1", "2"], ["p", "DIFF"])).unwrap_err();
         assert!(single.starts_with("This From tuple"));
@@ -364,10 +364,10 @@ mod tests {
     fn duplicate_from_tuples_refuse_in_selection_and_in_map() {
         let w = ws(vec![]);
         let dup = [sel(["1", "2"], ["p", "q"]), sel(["1", "2"], ["p", "q"])];
-        assert!(plan_batch_tuple_mapping(&w, &ctx(), &dup, None).unwrap_err().contains("duplicate From tuples"));
+        assert!(plan_batch_tuple_mapping(&w, &ctx(), &dup, None).unwrap_err().to_string().contains("duplicate From tuples"));
         let m = seeded(&[(["1", "2"], ["p", "q"]), (["1", "2"], ["r", "s"])]);
         let err = plan_batch_tuple_mapping(&ws(vec![m]), &ctx(), &[sel(["9", "9"], ["p", "q"])], None).unwrap_err();
-        assert!(err.contains("duplicate From tuples"), "{err}");
+        assert!(err.to_string().contains("duplicate From tuples"), "{err}");
     }
 
     #[test]
@@ -375,15 +375,15 @@ mod tests {
         let w = ws(vec![]);
         let mut wrong_join = sel(["1", "2"], ["p", "q"]);
         wrong_join.left_on = vec!["wrong".into(), "b".into()];
-        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[wrong_join], None).unwrap_err().contains("Join fields changed"));
-        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", " "], ["p", "q"])], None).unwrap_err().contains("whitespace-only"));
-        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[], None).unwrap_err().contains("at least one"));
+        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[wrong_join], None).unwrap_err().to_string().contains("Join fields changed"));
+        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[sel(["1", " "], ["p", "q"])], None).unwrap_err().to_string().contains("whitespace-only"));
+        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[], None).unwrap_err().to_string().contains("at least one"));
         let mut short = sel(["1", "2"], ["p", "q"]);
         short.output_values.pop();
-        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[short], None).unwrap_err().contains("aligned"));
+        assert!(plan_batch_tuple_mapping(&w, &ctx(), &[short], None).unwrap_err().to_string().contains("aligned"));
         let mut moved = ctx();
         moved.join_step_index = 3;
-        assert!(plan_batch_tuple_mapping(&w, &moved, &[sel(["1", "2"], ["p", "q"])], None).unwrap_err().contains("Join changed"));
+        assert!(plan_batch_tuple_mapping(&w, &moved, &[sel(["1", "2"], ["p", "q"])], None).unwrap_err().to_string().contains("Join changed"));
     }
 
     #[test]
@@ -398,7 +398,7 @@ mod tests {
         }
         let mut c = ctx();
         c.join_step_index = 1;
-        assert!(plan_batch_tuple_mapping(&w, &c, &[sel(["1", "2"], ["p", "q"])], None).unwrap_err().contains("incompatible Mapping"));
+        assert!(plan_batch_tuple_mapping(&w, &c, &[sel(["1", "2"], ["p", "q"])], None).unwrap_err().to_string().contains("incompatible Mapping"));
         let probe = c.probe();
         assert!(resolve_tuple_mapping(&w, &probe, true).is_err());
         let lenient = resolve_tuple_mapping(&w, &probe, false).unwrap();
@@ -410,6 +410,37 @@ mod tests {
         // Existing row with a blank output cannot be represented by a ready Mapping.
         let m = seeded(&[(["7", "8"], ["p", ""])]);
         let err = plan_batch_tuple_mapping(&ws(vec![m]), &ctx(), &[sel(["1", "2"], ["p", "q"])], None).unwrap_err();
-        assert!(err.contains("not ready to Apply"), "{err}");
+        assert!(err.to_string().contains("not ready to Apply"), "{err}");
+    }
+
+    #[test]
+    fn batch_tuple_lifecycle_for_n_1_through_6() {
+        for n in 1usize..=6 {
+            let selections: Vec<_> = (0..n)
+                .map(|i| {
+                    let a = format!("{i}");
+                    let b = format!("{}", i + 10);
+                    sel([&a, &b], ["p", "q"])
+                })
+                .collect();
+            let plan = plan_batch_tuple_mapping(&ws(vec![]), &ctx(), &selections, None).unwrap();
+            assert_eq!(plan.map.entries.len(), n, "n={n}");
+            // Re-applying the same full batch is idempotent (no overwrite).
+            let again =
+                plan_batch_tuple_mapping(&ws(vec![plan.map.clone()]), &ctx(), &selections, None)
+                    .unwrap();
+            assert_eq!(again.map.entries.len(), n, "idempotent n={n}");
+        }
+    }
+
+    #[test]
+    fn trim_collision_on_from_tuple_is_refused() {
+        // Two selections that share identity after JSON tuple keying collide as duplicates.
+        let dup = [
+            sel(["1", "2"], ["p", "q"]),
+            sel(["1", "2"], ["r", "s"]),
+        ];
+        let err = plan_batch_tuple_mapping(&ws(vec![]), &ctx(), &dup, None).unwrap_err();
+        assert!(err.to_string().contains("duplicate From tuples"), "{err}");
     }
 }

@@ -294,7 +294,7 @@ mod tests {
             }],
         };
         let err = validate_mapping_delta(&delta, 2, None).unwrap_err();
-        assert!(err.contains("empty from part"), "{err}");
+        assert!(err.to_string().contains("empty from part"), "{err}");
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod tests {
             baselines: vec![baseline("B", true, "X")],
         };
         let err = validate_mapping_delta(&delta2, 1, None).unwrap_err();
-        assert!(err.contains("missing baseline"), "{err}");
+        assert!(err.to_string().contains("missing baseline"), "{err}");
     }
 
     #[test]
@@ -334,7 +334,7 @@ mod tests {
             baselines: vec![],
         };
         let err = validate_mapping_delta(&delta, 1, None).unwrap_err();
-        assert!(err.contains("must not carry valid_from"), "{err}");
+        assert!(err.to_string().contains("must not carry valid_from"), "{err}");
     }
 
     #[test]
@@ -391,7 +391,7 @@ mod tests {
             baselines: vec![],
         };
         let err = validate_mapping_delta(&delta, 1, Some(VF)).unwrap_err();
-        assert!(err.contains("duplicate upsert"), "{err}");
+        assert!(err.to_string().contains("duplicate upsert"), "{err}");
     }
 
     #[test]
@@ -402,7 +402,7 @@ mod tests {
             baselines: vec![],
         };
         let err = validate_mapping_delta(&delta, 1, Some(VF)).unwrap_err();
-        assert!(err.contains("requires valid_from"), "{err}");
+        assert!(err.to_string().contains("requires valid_from"), "{err}");
     }
 
     #[test]
@@ -413,7 +413,7 @@ mod tests {
             baselines: vec![],
         };
         let err = validate_mapping_delta(&delta, 1, Some(VF)).unwrap_err();
-        assert!(err.contains("requires valid_from"), "{err}");
+        assert!(err.to_string().contains("requires valid_from"), "{err}");
     }
 
     #[test]
@@ -440,7 +440,7 @@ mod tests {
             baselines: vec![],
         };
         let err = validate_mapping_delta(&delta, 1, Some(VF)).unwrap_err();
-        assert!(err.contains("both upserts and deletes"), "{err}");
+        assert!(err.to_string().contains("both upserts and deletes"), "{err}");
     }
 
     #[test]
@@ -452,7 +452,7 @@ mod tests {
             baselines: vec![scd_baseline("A", "2020-01-01", true)],
         };
         let err = validate_mapping_delta(&delta, 1, Some(VF)).unwrap_err();
-        assert!(err.contains("missing baseline"), "{err}");
+        assert!(err.to_string().contains("missing baseline"), "{err}");
     }
 
     #[test]

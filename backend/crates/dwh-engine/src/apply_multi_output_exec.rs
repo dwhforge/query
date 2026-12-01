@@ -228,8 +228,7 @@ mod tests {
                     .map_err(|e| e.to_string())
             })
             .unwrap_err();
-        assert!(
-            err.contains("KeyMap sku_map: ambiguous From"),
+        assert!(err.to_string().contains("KeyMap sku_map: ambiguous From"),
             "COUNT(*) must hit uniqueness guard message, got: {err}"
         );
     }

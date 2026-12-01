@@ -1997,7 +1997,7 @@ mod tests {
         let mut plan = plan_for(&p, vec![planned_map(MappingDecision::Force, Some(binding(false)))], None);
         plan.expected_fingerprint = "nope".into();
         let err = commit_pg_import(&p, &plan).unwrap_err();
-        assert!(err.contains("stale"));
+        assert!(err.to_string().contains("stale"));
         assert!(p.workspace.queries.is_empty());
         let mut live = commit_pg_import(
             &p,
@@ -2013,12 +2013,12 @@ mod tests {
         plan.dirty_map_ids = vec![map_id];
         plan.commit_token = "tok-dirty".into();
         let err = commit_pg_import(&live, &plan).unwrap_err();
-        assert!(err.contains("discard"));
+        assert!(err.to_string().contains("discard"));
         assert_eq!(live.workspace.key_maps[0].output_columns.clone(), vec!["product_id".to_string(), "variant_code".to_string()]);
         plan.discard_confirmed = true;
         plan.save_in_flight_map_ids = plan.dirty_map_ids.clone();
         let err = commit_pg_import(&live, &plan).unwrap_err();
-        assert!(err.contains("in flight"));
+        assert!(err.to_string().contains("in flight"));
         live.workspace.queries.push(QueryDef {
             id: "q_extra".into(),
             name: "extra".into(),
@@ -2238,7 +2238,7 @@ mod tests {
         };
         fresh.columns[0].data_type = "integer".into();
         let err = metadata_matches(&plan, &[fresh]).unwrap_err();
-        assert!(err.contains("review again"));
+        assert!(err.to_string().contains("review again"));
     }
 
     #[test]
@@ -2267,11 +2267,11 @@ mod tests {
         metadata_matches(&plan, &[fresh.clone()]).expect("same unique set, any column order");
         fresh.unique_sets.clear();
         let err = metadata_matches(&plan, &[fresh.clone()]).unwrap_err();
-        assert!(err.contains("unique constraints"), "{err}");
+        assert!(err.to_string().contains("unique constraints"), "{err}");
         fresh.unique_sets = vec![vec!["supplier_id".into(), "external_sku".into()]];
         fresh.update_ok = false;
         let err = metadata_matches(&plan, &[fresh]).unwrap_err();
-        assert!(err.contains("privileges"), "{err}");
+        assert!(err.to_string().contains("privileges"), "{err}");
     }
 
     fn test_registry(map_id: &str, write_back: bool, status: &str) -> PgImportRegistry {
@@ -2380,7 +2380,7 @@ mod tests {
     fn v3_project_is_refused_not_migrated() {
         let raw = r#"{"format_version":3,"id":"p","name":"p","connections":[],"sources":[],"workspace":{"queries":[],"focus_query_id":"","key_maps":[]},"dbt_target":"v1"}"#;
         let err = Project::from_json(raw).unwrap_err();
-        assert!(err.contains("Unsupported project format_version 3"), "{err}");
+        assert!(err.to_string().contains("Unsupported project format_version 3"), "{err}");
     }
 
     #[test]

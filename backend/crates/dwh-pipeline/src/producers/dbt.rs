@@ -1546,7 +1546,7 @@ mod tests {
                 name: "sales".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),
@@ -1623,7 +1623,7 @@ mod tests {
                 name: "sales".into(),
                 steps: vec![
                     TransformationStep::LoadCsv { path: "x.csv".into(), path_kind: Default::default() },
-                    TransformationStep::ApplyKeyMap {                         columns: vec![],
+                    TransformationStep::ApplyKeyMap {                         columns: vec!["channel".into()],
                         output_bindings: vec![],
                         as_of_column: None,
                         map_id: map.id.clone().into(),

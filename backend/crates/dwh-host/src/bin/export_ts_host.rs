@@ -285,7 +285,8 @@ fn main() {
         .collect();
     names.sort();
 
-    // Full wire fingerprint (command meta + DTO bodies) — Host and TS clients compare this.
+    // Full wire fingerprint (command meta + transitive DTO bodies). Embed into the
+    // Host binary via include_str!; also stamp HOST_API_FINGERPRINT in commands.ts.
     let fp = dwh_host::compute_wire_fingerprint(&out);
     let gen_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/generated");
     std::fs::create_dir_all(&gen_dir).expect("create generated/");
@@ -296,10 +297,9 @@ fn main() {
     // `commands.ts`: typed command map. Types without a generated ts-rs DTO degrade to
     // `UntypedArgs`/`JsonValue` and are listed in `UNTYPED_HOST_COMMAND_TYPES`.
     let generated: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
-    // api_fingerprint() reads the file we just wrote.
     std::fs::write(
         out.join("commands.ts"),
-        dwh_host::generate_commands_ts_with(&|t| generated.contains(t)),
+        dwh_host::generate_commands_ts_with_fp(&|t| generated.contains(t), &fp),
     )
     .expect("write commands.ts");
 

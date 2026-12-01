@@ -1845,6 +1845,86 @@ mod tests {
         assert_eq!(fail["error"]["code"], "root_required");
     }
 
+    #[test]
+    fn unrelated_empty_append_is_not_a_deletion_consequence() {
+        // Append that does not reference the deleted query must stay out of consequences
+        // even when it is empty / draft-shaped.
+        let mut p = base();
+        let report = p.workspace.queries.iter_mut().find(|q| q.id == "report").unwrap();
+        report.steps.push(TransformationStep::Append {
+            other_query_ids: vec![],
+        });
+        let PrepareRemoveQueryResult::Ok(prep) = prepare_remove_query(&p, "customers") else {
+            panic!("expected ok")
+        };
+        assert!(
+            prep.consequences
+                .iter()
+                .all(|c| !(c.operation == RemovalOperation::Append && c.action == RemovalAction::RemoveStep && c.step_index == 3)),
+            "empty Append unrelated to customers must not be listed: {:?}",
+            prep.consequences
+        );
+        let r = remove_query(&p, "customers", None, Some(&prep.revision));
+        assert!(r.is_ok() && r.changed());
+        let report = query(r.project(), "report");
+        assert!(
+            matches!(report.steps.last(), Some(TransformationStep::Append { other_query_ids }) if other_query_ids.is_empty()),
+            "unrelated empty Append must survive deletion"
+        );
+    }
+
+    #[test]
+    fn empty_project_after_last_query_delete_repairs_focus_and_navigation() {
+        let mut p = project(json!([csv("only", "Only")]));
+        p.workspace.focus_query_id = "only".into();
+        let sel = QuerySelection {
+            query_id: Some("only".into()),
+            step_index: Some(0),
+        };
+        let r = remove_query(&p, "only", Some(&sel), None);
+        assert!(r.is_ok() && r.changed());
+        assert!(r.project().workspace.queries.is_empty());
+        assert_eq!(r.project().workspace.focus_query_id, "");
+        assert_eq!(
+            r.navigation(),
+            Some(&QuerySelection {
+                query_id: None,
+                step_index: None
+            })
+        );
+    }
+
+    #[test]
+    fn multi_input_append_loses_only_deleted_input() {
+        let mut p = base();
+        // Add a third query and an Append that lists both customers and the third.
+        p.workspace.queries.push(
+            serde_json::from_value(csv("extra", "Extra")).expect("extra query"),
+        );
+        let report = p.workspace.queries.iter_mut().find(|q| q.id == "report").unwrap();
+        report.steps.push(TransformationStep::Append {
+            other_query_ids: vec!["customers".into(), "extra".into()],
+        });
+        let PrepareRemoveQueryResult::Ok(prep) = prepare_remove_query(&p, "customers") else {
+            panic!("expected ok")
+        };
+        assert!(prep.consequences.iter().any(|c| {
+            c.operation == RemovalOperation::Append && c.action == RemovalAction::RemoveInput
+        }));
+        let r = remove_query(&p, "customers", None, Some(&prep.revision));
+        let report = query(r.project(), "report");
+        let append = report
+            .steps
+            .iter()
+            .rev()
+            .find_map(|s| match s {
+                TransformationStep::Append { other_query_ids } => Some(other_query_ids.clone()),
+                _ => None,
+            })
+            .expect("Append retained");
+        assert_eq!(append, vec![crate::model::ObjectTarget::Local("extra".into())]);
+    }
+
     /// Unsynchronized Sources used to rebuild the id HashSet per insert (O(n²)).
     /// 5k LoadCsv roots must stay comfortably sub-second on a quiet CI runner.
     #[test]

@@ -126,8 +126,7 @@ fn live_manual_source_bind_upsert_read_and_hash_concurrency() {
     );
     let err = write_key_map_with_expected(&db, &map, &dsn, Some(&w.content_hash))
         .expect_err("stale hash");
-    assert!(
-        err.contains("content hash mismatch") || err.contains("concurrently"),
+    assert!(err.to_string().contains("content hash mismatch") || err.to_string().contains("concurrently"),
         "{err}"
     );
     assert_eq!(
@@ -329,7 +328,7 @@ fn live_scd_overlap_refuses_and_rolls_back_prior_deletes() {
         ],
     };
     let err = write_key_map_with_delta(&db, &map, &dsn, Some(&delta), None).expect_err("overlap");
-    assert!(err.contains("overlapping SCD") || err.contains("refused"), "{err}");
+    assert!(err.to_string().contains("overlapping SCD") || err.to_string().contains("refused"), "{err}");
     assert_eq!(
         psql_query(&dsn, "SELECT count(*) FROM dwh_p1a_rb.scd_map"),
         "2",
@@ -458,8 +457,7 @@ fn live_same_table_concurrent_overlapping_scd_inserts() {
         "overlapping SCD inserts: exactly one success after lock serialize: a={r1:?} b={r2:?}"
     );
     let err = r1.err().or(r2.err()).expect("loser");
-    assert!(
-        err.contains("overlapping") || err.contains("refused") || err.contains("concurrent"),
+    assert!(err.to_string().contains("overlapping") || err.to_string().contains("refused") || err.to_string().contains("concurrent"),
         "loser must refuse overlap/concurrency: {err}"
     );
     let count: usize = psql_query(&dsn, "SELECT count(*) FROM dwh_p1a_scd_conc.scd_map")
@@ -686,8 +684,7 @@ fn live_two_writers_same_static_baseline_stale_refuses() {
     let ok = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
     assert_eq!(ok, 1, "exactly one baseline writer: a={r1:?} b={r2:?}");
     let err = r1.err().or(r2.err()).expect("stale");
-    assert!(
-        err.contains("concurrently") || err.contains("refused"),
+    assert!(err.to_string().contains("concurrently") || err.to_string().contains("refused"),
         "{err}"
     );
     let product = psql_query(
@@ -763,8 +760,7 @@ fn live_two_writers_same_scd_version_baseline_stale_refuses() {
         "exactly one SCD version writer: a={r1:?} b={r2:?}"
     );
     let err = r1.err().or(r2.err()).expect("stale");
-    assert!(
-        err.contains("concurrently") || err.contains("refused"),
+    assert!(err.to_string().contains("concurrently") || err.to_string().contains("refused"),
         "{err}"
     );
     assert_eq!(
@@ -873,8 +869,7 @@ fn live_full_set_expected_hash_refuses_after_concurrent_change() {
         *guard = None;
     }
     let err = writer.join().unwrap().expect_err("stale hash");
-    assert!(
-        err.contains("content hash mismatch") || err.contains("concurrently"),
+    assert!(err.to_string().contains("content hash mismatch") || err.to_string().contains("concurrently"),
         "{err}"
     );
     assert_eq!(
@@ -918,8 +913,7 @@ fn live_full_set_scd_duplicate_business_keys_ok_self_overlap_refused() {
         scd_entry("s1", "pB", "2021-01-01", None),
     ];
     let err = write_key_map_with_expected(&db, &map, &dsn, None).expect_err("self-overlap");
-    assert!(
-        err.contains("overlapping") || err.contains("refused"),
+    assert!(err.to_string().contains("overlapping") || err.to_string().contains("refused"),
         "{err}"
     );
     // Prior good state retained.

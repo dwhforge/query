@@ -4,6 +4,7 @@ pub mod dbt_cli;
 pub mod destination;
 pub mod derive_ops;
 pub mod dialect;
+pub mod domain_error;
 pub mod emit;
 pub mod export_manifest;
 pub mod export_tree;
@@ -26,6 +27,8 @@ pub mod references;
 pub mod schema;
 pub mod secrets;
 pub mod sql_escape;
+
+pub use domain_error::{DomainError, DomainErrorKind};
 
 pub use compiler::{CompiledCtes, GraphCompiler, PipelineCompiler};
 pub use graph::{

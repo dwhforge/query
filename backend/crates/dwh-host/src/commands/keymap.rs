@@ -44,16 +44,6 @@ pub struct KeyMapWhArgs {
     pub import_registry: Option<dwh_pipeline::PgImportRegistry>,
 }
 
-fn map_keymap_engine_err(e: String) -> RpcError {
-    if crate::error::is_engine_conflict_message(&e) {
-        HostError::conflict(e).into()
-    } else if e.contains("invalid") || e.contains("missing") {
-        HostError::validation(e).into()
-    } else {
-        RpcError::from(e)
-    }
-}
-
 pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapWriteResult, RpcError> {
     if matches!(args.key_map.storage, KeyMapStorage::Source { .. }) {
         if let Some(reason) = source_write_refusal(args.import_registry.as_ref(), &args.key_map) {
@@ -67,7 +57,7 @@ pub fn write_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapWriteRe
         args.delta.as_ref(),
         args.expected_content_hash.as_deref(),
     )
-    .map_err(map_keymap_engine_err)
+    .map_err(RpcError::from)
 }
 
 pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapReadResult, RpcError> {
@@ -77,7 +67,7 @@ pub fn read_key_map(db: &DbSession, args: KeyMapWhArgs) -> Result<KeyMapReadResu
         from_prefix: args.from_prefix,
         from_exact: args.from_exact,
     };
-    run_read_key_map_paged(db, &args.key_map, &args.connection_string, &q).map_err(map_keymap_engine_err)
+    run_read_key_map_paged(db, &args.key_map, &args.connection_string, &q).map_err(RpcError::from)
 }
 
 #[cfg(test)]

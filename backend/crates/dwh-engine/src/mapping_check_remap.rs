@@ -224,15 +224,15 @@ mod tests {
         let f = frozen(&w, &[("a", "9")]);
         let drifted = ws(map(&[("a", "changed")]));
         let err = confirm_frozen_check_remap(&f, &drifted, &[check()], None, None).unwrap_err();
-        assert!(err.contains("Mapping changed since preview"), "{err}");
+        assert!(err.to_string().contains("Mapping changed since preview"), "{err}");
         // Known input revision moved at confirm → refuse.
         let mut moved = frozen(&w, &[("a", "9")]);
         moved.expected_input_revisions =
             vec![CheckInputRevision { ref_id: "host".into(), revision: Some("v3:other".into()), unknown_reason: None }];
         let err = confirm_frozen_check_remap(&moved, &w, &[check()], None, None).unwrap_err();
-        assert!(err.contains("Inputs changed since preview"), "{err}");
-        assert!(confirm_frozen_check_remap(&frozen(&w, &[]), &w, &[check()], None, None).unwrap_err().contains("No From→To"));
-        assert!(confirm_frozen_check_remap(&f, &w, &[], None, None).unwrap_err().contains("not found"));
+        assert!(err.to_string().contains("Inputs changed since preview"), "{err}");
+        assert!(confirm_frozen_check_remap(&frozen(&w, &[]), &w, &[check()], None, None).unwrap_err().to_string().contains("No From→To"));
+        assert!(confirm_frozen_check_remap(&f, &w, &[], None, None).unwrap_err().to_string().contains("not found"));
     }
 
     #[test]
@@ -243,9 +243,9 @@ mod tests {
             dirty_delta: Some(KeyMapDirtyDelta { upserts: vec![KeyMapEntry::pair("zzz", "0")], ..Default::default() }),
             local_draft: true,
         };
-        assert!(confirm_frozen_check_remap(&f, &w, &[check()], None, Some(&draft)).unwrap_err().contains("outside the check preview"));
+        assert!(confirm_frozen_check_remap(&f, &w, &[check()], None, Some(&draft)).unwrap_err().to_string().contains("outside the check preview"));
         let local = OpenTabDraft { dirty_delta: None, local_draft: true };
-        assert!(confirm_frozen_check_remap(&f, &w, &[check()], None, Some(&local)).unwrap_err().contains("Save or discard"));
+        assert!(confirm_frozen_check_remap(&f, &w, &[check()], None, Some(&local)).unwrap_err().to_string().contains("Save or discard"));
         let same = OpenTabDraft {
             dirty_delta: Some(KeyMapDirtyDelta { upserts: vec![KeyMapEntry::pair("a", "9")], ..Default::default() }),
             local_draft: false,
@@ -255,11 +255,11 @@ mod tests {
         composite.from_columns = vec!["x".into(), "y".into()];
         let cw = ws(composite);
         let err = confirm_frozen_check_remap(&frozen(&cw, &[("a", "9")]), &cw, &[check()], None, None).unwrap_err();
-        assert!(err.contains("arity-1"), "{err}");
+        assert!(err.to_string().contains("arity-1"), "{err}");
         let mut source = map(&[]);
         source.storage = KeyMapStorage::Source { source: "s".into(), table: "t".into(), connection_id: None, db_schema: None };
         let sw = ws(source);
         let err = confirm_frozen_check_remap(&frozen(&sw, &[("a", "9")]), &sw, &[check()], None, None).unwrap_err();
-        assert!(err.contains("warehouse baselines"), "{err}");
+        assert!(err.to_string().contains("warehouse baselines"), "{err}");
     }
 }

@@ -526,7 +526,10 @@ mod tests {
                                 .into(),
                         },
                         TransformationStep::ApplyKeyMap {                             columns: vec!["ext".into()],
-                            output_bindings: vec![],
+                            output_bindings: vec![dwh_pipeline::ApplyKeyMapOutputBinding {
+                                map_column: "canonical".into(),
+                                destination_column: "canonical".into(),
+                            }],
                             as_of_column: None,
                             map_id: "m".into(),
                             entries: vec![KeyMapEntry::pair("x", "NEW")],
@@ -544,6 +547,8 @@ mod tests {
             focus_query_id: "left".into(),
             key_maps: vec![{
                 let mut m = KeyMapDef::new("m", "m");
+                m.from_columns = vec!["ext".into()];
+                m.output_columns = vec!["canonical".into()];
                 m.entries = vec![KeyMapEntry::pair("x", "NEW")];
                 m
             }],

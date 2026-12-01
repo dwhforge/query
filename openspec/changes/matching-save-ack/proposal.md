@@ -9,4 +9,4 @@ drafts on refusal/conflict/error/cancellation. Preserve existing source-map
 exact-key reads, dirty-delta concurrency, and import policy.
 
 Review order: proposal → specs → design → tasks. Assignment review and baseline:
-[baseline report](../../../docs/technical/assets/PR-00A-baseline.md).
+`baseline report`.

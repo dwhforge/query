@@ -40,14 +40,14 @@ used to prove this risk.
 
 ## Changed files
 
-- [App integration](../../../src/App.tsx): shared guard, save outcomes/baseline,
+- [App integration](../../../packages/ui/src/App.tsx): shared guard, save outcomes/baseline,
   clean project application, editor cleanup, write guards and stale export reply protection.
-- [Lifecycle helpers](../../../src/app/projectLifecycle.ts) and
-  [unit tests](../../../src/app/projectLifecycle.test.ts): independent lab
+- [Lifecycle helpers](../../../packages/ui/src/app/projectLifecycle.ts) and
+  `unit tests`: independent lab
   construction and staged permission/save/load/commit checks.
-- [Project switch dialog](../../../src/components/ProjectSwitchDialog.tsx):
+- [Project switch dialog](../../../packages/ui/src/components/ProjectSwitchDialog.tsx):
   English UI, native modal focus containment, Cancel default, Escape cancellation.
-- [Electron regressions](../../../e2e/electron/help-lab-switch.spec.ts).
+- [Electron regressions](../../../frontend/e2e/electron/help-lab-switch.spec.ts).
 - [ADR-0045](../../../docs/adr/0045-safe-help-lab-switch.md), explicit
   [ADR-0013 supersession note](../../../docs/adr/0013-project-persistence.md:23),
   OpenSpec packet, merged [Help Lab contract](../../specs/help-lab/spec.md), and media.
@@ -84,13 +84,13 @@ held real host write was exercised in Electron.
 | Command / suite | Actual result |
 |---|---|
 | [UI build](../../../package.json:10) | Final exit 0; existing large-chunk warning remains |
-| [Unit runner](../../../scripts/run-unit-tests.mjs) | Final exit 0; all 29 test files pass |
-| [Targeted Electron runner](../../../scripts/run-electron-e2e.mjs) with the new suite | Final exit 0; 13 passed in 55.5s including worker overhead |
+| `Unit runner` | Final exit 0; all 29 test files pass |
+| `Targeted Electron runner` with the new suite | Final exit 0; 13 passed in 55.5s including worker overhead |
 | Full Electron suite, earlier 9-test PR-01 revision | 14 passed, 1 failed, 2 skipped; not a green full-suite claim |
 | Existing mapping-create collision-name scenario on unmodified executor HEAD | Same failure waiting for the expected collision-safe output name; baseline reproduction confirmed |
-| [Pipeline package tests](../../../crates/dwh-pipeline/Cargo.toml) | Exit 101; 168 passed, 2 failed |
-| [Engine package tests](../../../crates/dwh-engine/Cargo.toml) | Exit 101; 115 passed, 1 failed, 1 ignored |
-| [Host package tests](../../../crates/dwh-host/Cargo.toml) | Exit 101; 31 passed, 2 failed |
+| [Pipeline package tests](../../../backend/crates/dwh-pipeline/Cargo.toml) | Exit 101; 168 passed, 2 failed |
+| [Engine package tests](../../../backend/crates/dwh-engine/Cargo.toml) | Exit 101; 115 passed, 1 failed, 1 ignored |
+| [Host package tests](../../../backend/crates/dwh-host/Cargo.toml) | Exit 101; 31 passed, 2 failed |
 
 The pipeline failures concern absolute versus relative reference-copy paths.
 The engine failure concerns an unknown prior schema for an ApplyKeyMap output.

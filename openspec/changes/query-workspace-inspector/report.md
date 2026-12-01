@@ -20,19 +20,19 @@ not the older UX roadmap's similarly numbered presentation work.
 
 | Owner | Before | After |
 |---|---|---|
-| [App](../../../src/App.tsx) | Query graph/result/Inspector markup, all step-family drafts/refs, query-wide hydration, schema requests, shell and cross-tool application effects | Overall frame/menu/Explorer, top-level tool tabs and mounted Mapping/Matching sessions, semantic navigation and domain transformation adapters, independent scenario controllers, shared panel geometry, narrow Lens integration |
-| [QueryWorkspace](../../../src/components/query/QueryWorkspace.tsx) | Absent | Graph/result/Inspector composition; typed graph and geometry ports; named shell-content slot; mounted visibility rather than draft reset on tool/side-bar hiding |
-| [QueryResultDock](../../../src/components/query/QueryResultDock.tsx) | Embedded in App | Data/Model toolbar, preview phases and Sample/Full actions, diagnostic samples, result table and generated model SQL; distinct preview/Join view-and-action ports |
-| [QueryInspector](../../../src/components/query/QueryInspector.tsx) | Embedded in App | Query focus/publish/execution controls, source schema and external read-only context, Applied Steps, add-step controls and identity-scoped editor composition |
-| [QueryStepEditor](../../../src/components/query/QueryStepEditor.tsx) | Global shared draft fields for all kinds | Dispatch only; concrete families get only required read/command ports, never setters from App |
-| [Text editor](../../../src/components/query/TextStepEditor.tsx) | Shared Filter/SQL/Group/Sort/Limit/Rename fields and DOM refs | Local fields/refs seeded from the selected step, no rehydration from the first same-kind step in the query |
-| [Columns editor](../../../src/components/query/ColumnsStepEditor.tsx) | App upstream request and selection state | Owns upstream choices/request lifetime; [Fields control](../../../src/components/SelectColumnsEditor.tsx) retains visible text independently of normalized IR |
-| [Derive editor](../../../src/components/query/DeriveStepEditor.tsx) | Shared expression/mode/operation state | Local expression and ready-made-operation controls; existing engine/dialect transform semantics |
-| [Join editor](../../../src/components/query/JoinStepEditor.tsx) | App right-query/type/key refs, hydration and schema effect | Local right/type/key draft and schema lifecycle, existing JoinKeyEditor, host-scoped read-only draft API for canvas connection |
-| [Relation editor](../../../src/components/query/RelationStepEditor.tsx) | Shared From/Append picker state | Local target pickers with existing local/external object-target parsing |
-| [Mapping step editor](../../../src/components/query/MappingStepEditor.tsx) | Global document lookups for Normalize/Apply fields | Editor-local DOM scope/fields, existing transformation and Mapping-open commands; no Mapping document ownership change |
-| [Load editor](../../../src/components/query/LoadStepEditor.tsx) | Embedded source-step view | Source-path view and existing Change file command; no new source persistence or file-picker policy |
-| [Column transitions](../../../src/components/query/columnDraft.ts) | Apply reset the Fields input using normalized selection | Pure choose/edit/toggle transitions; Apply reads selected columns without rewriting visible comma/whitespace text |
+| [App](../../../packages/ui/src/App.tsx) | Query graph/result/Inspector markup, all step-family drafts/refs, query-wide hydration, schema requests, shell and cross-tool application effects | Overall frame/menu/Explorer, top-level tool tabs and mounted Mapping/Matching sessions, semantic navigation and domain transformation adapters, independent scenario controllers, shared panel geometry, narrow Lens integration |
+| [QueryWorkspace](../../../packages/ui/src/components/query/QueryWorkspace.tsx) | Absent | Graph/result/Inspector composition; typed graph and geometry ports; named shell-content slot; mounted visibility rather than draft reset on tool/side-bar hiding |
+| [QueryResultDock](../../../packages/ui/src/components/query/QueryResultDock.tsx) | Embedded in App | Data/Model toolbar, preview phases and Sample/Full actions, diagnostic samples, result table and generated model SQL; distinct preview/Join view-and-action ports |
+| [QueryInspector](../../../packages/ui/src/components/query/QueryInspector.tsx) | Embedded in App | Query focus/publish/execution controls, source schema and external read-only context, Applied Steps, add-step controls and identity-scoped editor composition |
+| [QueryStepEditor](../../../packages/ui/src/components/query/QueryStepEditor.tsx) | Global shared draft fields for all kinds | Dispatch only; concrete families get only required read/command ports, never setters from App |
+| [Text editor](../../../packages/ui/src/components/query/TextStepEditor.tsx) | Shared Filter/SQL/Group/Sort/Limit/Rename fields and DOM refs | Local fields/refs seeded from the selected step, no rehydration from the first same-kind step in the query |
+| [Columns editor](../../../packages/ui/src/components/query/ColumnsStepEditor.tsx) | App upstream request and selection state | Owns upstream choices/request lifetime; [Fields control](../../../packages/ui/src/components/SelectColumnsEditor.tsx) retains visible text independently of normalized IR |
+| [Derive editor](../../../packages/ui/src/components/query/DeriveStepEditor.tsx) | Shared expression/mode/operation state | Local expression and ready-made-operation controls; existing engine/dialect transform semantics |
+| [Join editor](../../../packages/ui/src/components/query/JoinStepEditor.tsx) | App right-query/type/key refs, hydration and schema effect | Local right/type/key draft and schema lifecycle, existing JoinKeyEditor, host-scoped read-only draft API for canvas connection |
+| [Relation editor](../../../packages/ui/src/components/query/RelationStepEditor.tsx) | Shared From/Append picker state | Local target pickers with existing local/external object-target parsing |
+| [Mapping step editor](../../../packages/ui/src/components/query/MappingStepEditor.tsx) | Global document lookups for Normalize/Apply fields | Editor-local DOM scope/fields, existing transformation and Mapping-open commands; no Mapping document ownership change |
+| [Load editor](../../../packages/ui/src/components/query/LoadStepEditor.tsx) | Embedded source-step view | Source-path view and existing Change file command; no new source persistence or file-picker policy |
+| [Column transitions](../../../packages/ui/src/components/query/columnDraft.ts) | Apply reset the Fields input using normalized selection | Pure choose/edit/toggle transitions; Apply reads selected columns without rewriting visible comma/whitespace text |
 
 Against the actual PR-04B working App snapshot: **7,732 → 5,923 lines**,
 **102 added / 1,911 removed**, net 1,809 fewer. This is not a line-count-only
@@ -98,19 +98,19 @@ were reused, not replaced by another authoring service/store.
 ## Validation history
 
 - All **40 frontend unit files passed**, including new pure column-draft
-  transitions; [final unit log](../../../../../../tmp/pr05-units-final.log).
+  transitions; `final unit log`.
 - Initial focused Inspector Electron: **5 passed (33.1 seconds)**;
-  [log](../../../../../../tmp/pr05-inspector-initial.log). This includes same-kind
+  `log`. This includes same-kind
   step/query hydration and exact Filter input, GroupBy recompute/tool retention,
   held upstream Fields response, held Join schema across query/step changes,
   real dirty guard / ordinary Save / explicit export focus.
 - First combined rebuilt Electron: **46 passed, 14 failed (5.6 minutes)**;
-  [log](../../../../../../tmp/pr05-electron-final.log). Failures include page or
+  `log`. Failures include page or
   browser closure during launch/before assertions and mid-scenario closure; this
   run is not green. No runtime/harness policy change was made to explain them
   away. The unchanged comparison case passed in this run; no causal fix is claimed.
 - Second rebuilt combined run: **51 passed, 9 failed (9.5 minutes)**;
-  [log](../../../../../../tmp/pr05-electron-rerun.log). All five Inspector cases
+  `log`. All five Inspector cases
   passed. Failures were six launch closures, one fixture-open timeout, one
   closure during held-status release and one other closure. Comparison passed
   again, sometimes slowly. This is also not a green combined suite.
@@ -118,7 +118,7 @@ were reused, not replaced by another authoring service/store.
   execution, exit 127**: its nested shell interpreted the pipe-separated grep
   expression as commands and the reporter hit EPIPE. This was a command/harness
   invocation error, not an application-test result. Preserved
-  [log](../../../../../../tmp/pr05-electron-closure-check.log). No wrapper change
+  `log`. No wrapper change
   is included in PR-05; the corrected invocation uses the existing Playwright
   Node CLI directly after rebuilding the E2E UI.
 - Final direct-CLI diagnostic rerun: **14 passed (1.7 minutes), exit 0**, with
@@ -126,10 +126,10 @@ were reused, not replaced by another authoring service/store.
   in the preceding combined run and all five new Inspector cases. The corrected
   command rebuilt the E2E UI and enabled browser-process logging, but changed no
   application or launch/teardown policy. Evidence:
-  [diagnostic Electron](../../../../../../tmp/pr05-electron-diagnostic.log),
-  [E2E build](../../../../../../tmp/pr05-diagnostic-ui.log).
+  `diagnostic Electron`,
+  `E2E build`.
 - Final ordinary production build: **passed, exit 0**, with the existing large-
-  chunk warning; [log](../../../../../../tmp/pr05-build-final.log). Final all-unit
+  chunk warning; `log`. Final all-unit
   rerun also passed all **40 files** after the last source edit (restoring the
   Mapping step editor's existing vertical spacing).
 

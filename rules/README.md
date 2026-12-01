@@ -34,6 +34,19 @@ Cursor `.mdc` files may **point** at these rules; they must not silently soften 
 
 ## Finding verification
 
-- Lightweight docs: `node frontend/scripts/test-ux-docs.mjs` (see `workflows/verification.md`).
+- Lightweight docs: `npm run test:docs` (see `workflows/verification.md`).
 - Contracts: `workflows/contracts.md` → `npm run types:generate` / `types:check`.
 - Full product gates: listed under `verification` in `policy.yaml` and `workflows/verification.md`.
+
+## Enforcement boundary (important)
+
+`rules/policy.yaml` **registers** verification commands by change class. It does **not** auto-classify Git diffs or force every registered check on every commit.
+
+| Layer | What happens |
+|-------|----------------|
+| **Registered in policy** | Named invocations agents/developers should run for a given change class |
+| **GitHub Actions (`ci.yml`)** | Fixed subset runs on every PR/push (currently includes `npm run test:docs`, architecture, typecheck, unit, component, CLI, OpenCode, dist independence, build, plus Rust jobs) |
+| **Manual / agent obligation** | Remaining policy checks for the change class (e.g. `types:check` on contract edits, `cargo test` on Rust domain) when CI does not already cover them |
+| **Procedural** | OpenSpec review order, ADR updates, exception-register discipline — enforced by process, not a policy engine |
+
+Do not claim automated enforcement beyond what CI and the local scripts actually execute.

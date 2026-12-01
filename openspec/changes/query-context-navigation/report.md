@@ -26,13 +26,13 @@ The capability delta is merged into [Query navigation SoT](../../specs/query-nav
 
 | Owner | Responsibility |
 |---|---|
-| [Navigation scenario](../../../src/app/queryNavigation.ts) | Frontend-only context transitions, explicit query/Join/Mapping/Matching commands, destination resolution and captured Join input revision validation |
-| [App adapters](../../../src/App.tsx) | Current owner reads, one selection/editor hydration path, explicit Lens layout, centralized diagnostic cleanup and guarded async panel completion |
-| [Matching session shape](../../../src/app/matching/types.ts) | Optional captured original host query/Join target, in process only |
-| [Matching UI](../../../src/components/MatchingWorkspace.tsx) | Disabled unavailable-target action and readable explanation; no fallback to the current query |
-| [Mapping editor](../../../src/components/KeyMapEditor.tsx:431) | Stable mounted Save API registration with current callback dispatch; no parent/editor render feedback loop |
-| [Behavioral units](../../../src/app/queryNavigation.test.ts) | Commands, invalid destinations, original Join, dependency revisions, preserved export focus and context ABA/refusal semantics |
-| [Electron navigation](../../../e2e/electron/query-navigation.spec.ts) | Original Join return with retained dirty draft; missing/changed targets; keyboard Show me, real preview and editor hydration; held diagnostic work across rapid query/tab changes; same-target sample dismissal |
+| [Navigation scenario](../../../packages/ui/src/app/queryNavigation.ts) | Frontend-only context transitions, explicit query/Join/Mapping/Matching commands, destination resolution and captured Join input revision validation |
+| [App adapters](../../../packages/ui/src/App.tsx) | Current owner reads, one selection/editor hydration path, explicit Lens layout, centralized diagnostic cleanup and guarded async panel completion |
+| [Matching session shape](../../../packages/ui/src/app/matching/types.ts) | Optional captured original host query/Join target, in process only |
+| [Matching UI](../../../packages/ui/src/components/MatchingWorkspace.tsx) | Disabled unavailable-target action and readable explanation; no fallback to the current query |
+| [Mapping editor](../../../packages/ui/src/components/KeyMapEditor.tsx:431) | Stable mounted Save API registration with current callback dispatch; no parent/editor render feedback loop |
+| [Behavioral units](../../../packages/ui/src/app/queryNavigation.test.ts) | Commands, invalid destinations, original Join, dependency revisions, preserved export focus and context ABA/refusal semantics |
+| [Electron navigation](../../../frontend/e2e/electron/query-navigation.spec.ts) | Original Join return with retained dirty draft; missing/changed targets; keyboard Show me, real preview and editor hydration; held diagnostic work across rapid query/tab changes; same-target sample dismissal |
 
 Ordinary Explorer/query/step/graph selection, Help Lab Show me and comparison,
 Matching Lens return and quality inspection share the semantic selection adapter.
@@ -58,8 +58,8 @@ The action validates both when rendered and when invoked.
 - Typed workspace tabs and mounted separate Mapping/Matching owners remain in place.
 - Reopening an existing Mapping activates its mounted editor without merging the
   persisted map over its draft. New editors still use the existing opening path.
-- Project persistence/replacement stays in the [PR-02 controller](../../../src/app/projectController.ts)
-  and [replacement-only reset](../../../src/app/projectSessionReset.ts).
+- Project persistence/replacement stays in the [PR-02 controller](../../../packages/ui/src/app/projectController.ts)
+  and [replacement-only reset](../../../packages/ui/src/app/projectSessionReset.ts).
 - Help Lab Show me does not collapse layout or steal keyboard focus; explicit
   Matching Lens return retains its existing focused-layout behavior.
 - PR-00A acknowledged Save, source dirty-delta ownership and no-rollback semantics
@@ -112,7 +112,7 @@ cases and the corrected lifecycle hold case passed. Both failures were in Mappin
 tab setup; editor inputs disappeared and subsequent cleanup found the E2E hooks
 removed. A repeated typed-tab diagnostic run with renderer error logging then
 reproduced React maximum-update-depth errors with a stack pointing to Save API
-registration. The [Mapping editor registration](../../../src/components/KeyMapEditor.tsx:431)
+registration. The [Mapping editor registration](../../../packages/ui/src/components/KeyMapEditor.tsx:431)
 depended on App's changing inline callback, published a fresh API into parent
 state, and consequently retriggered itself on each render. Registration is now
 stable per mounted map/owner availability; its methods dispatch through current
@@ -144,36 +144,36 @@ unavailable and preview cancellation/stale-result regressions.
 Executed production build and frontend units through the normal npm scripts.
 The normal Electron entry point ran these seven files with one worker and the
 single-token exclusion pattern **6.*source.key.to**:
-[navigation](../../../e2e/electron/query-navigation.spec.ts),
-[lifecycle](../../../e2e/electron/help-lab-switch.spec.ts),
-[tabs](../../../e2e/electron/workspace-tabs.spec.ts),
-[Matching](../../../e2e/electron/matching-save.spec.ts),
-[journey](../../../e2e/electron/help-lab-journey.spec.ts),
-[mapping-create](../../../e2e/electron/mapping-create.spec.ts), and
-[execution states](../../../e2e/electron/execution-states.spec.ts).
+[navigation](../../../frontend/e2e/electron/query-navigation.spec.ts),
+[lifecycle](../../../frontend/e2e/electron/help-lab-switch.spec.ts),
+[tabs](../../../frontend/e2e/electron/workspace-tabs.spec.ts),
+[Matching](../../../frontend/e2e/electron/matching-save.spec.ts),
+[journey](../../../frontend/e2e/electron/help-lab-journey.spec.ts),
+[mapping-create](../../../frontend/e2e/electron/mapping-create.spec.ts), and
+[execution states](../../../frontend/e2e/electron/execution-states.spec.ts).
 Then reran only the typed-tab file with three repetitions and one worker. Both
 invocations used an isolated virtual display. Exact runner arguments appear in
 the raw logs; a worker host-build skip follows entry-point host verification.
 
 Local evidence, not repository artifacts:
-[build](../../../../../../tmp/pr03-build-delivery.log),
-[units](../../../../../../tmp/pr03-unit-delivery.log),
-[52-case Electron](../../../../../../tmp/pr03-electron-complete.log),
-[15-case repeated tabs](../../../../../../tmp/pr03-tabs-verified.log),
-[exit status](../../../../../../tmp/pr03-complete-status.log),
-[pre-fix renderer-loop diagnostic](../../../../../../tmp/pr03-tabs-diagnostic.log),
-[initial navigation run](../../../../../../tmp/pr03-electron-navigation.log),
-[first expanded run](../../../../../../tmp/pr03-electron-focused.log),
-[held-preview timeout](../../../../../../tmp/pr03-electron-verified.log), and
-[pre-fix 52-case run](../../../../../../tmp/pr03-electron-delivery.log).
+`build`,
+`units`,
+`52-case Electron`,
+`15-case repeated tabs`,
+`exit status`,
+`pre-fix renderer-loop diagnostic`,
+`initial navigation run`,
+`first expanded run`,
+`held-preview timeout`, and
+`pre-fix 52-case run`.
 
 ## Baseline failures and manual gaps
 
 The historical broad baseline is **33 passed, 2 failed, 2 skipped**. This change
 does not claim to make the full broad suite green. The flagship comparison case
-at [journey line 128](../../../e2e/electron/help-lab-journey.spec.ts:128) passed in
+at [journey line 128](../../../frontend/e2e/electron/help-lab-journey.spec.ts:128) passed in
 the expanded run, but no isolated before/after causal experiment establishes
-that PR-03 fixed its historical failure. The [mapping-create case](../../../e2e/electron/mapping-create.spec.ts:291)
+that PR-03 fixed its historical failure. The [mapping-create case](../../../frontend/e2e/electron/mapping-create.spec.ts:291)
 reproduced its known failure and is excluded explicitly from the final focused run.
 
 No human visual review, cross-platform/focus/accessibility audit, actual live

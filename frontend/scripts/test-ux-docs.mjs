@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /** Documentation regression: local links/media, index consistency, optional public URLs.
- *  Read-only — never rewrites files. */
+ *  Read-only — never rewrites files. Works from any cwd (resolves repo root from this file). */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractLocalLinkTargets, linkLocator } from "./lib/markdownLocalLinks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -47,36 +48,6 @@ const REQUIRED_PNGS = [
 
 const ASSET_DIR = "docs/technical/assets";
 
-const seedFiles = [
-  "README.md",
-  "AGENTS.md",
-  "docs/README.md",
-  "docs/documentation-policy.md",
-  "docs/technical/README.md",
-  "docs/technical/ARCHITECTURE.md",
-  "docs/technical/GETTING_STARTED.md",
-  "docs/technical/DEMOS.md",
-  "docs/technical/RELEASE_NOTES.md",
-  "docs/technical/host-concurrency-model-tokio.md",
-  "docs/plans/README.md",
-  "docs/methodology/README.md",
-  "infra/README.md",
-  "rules/README.md",
-  "rules/workflows/contracts.md",
-  "rules/workflows/verification.md",
-  "docs/adr/0046-flagship-lab-assistance.md",
-  "docs/adr/0054-repository-layout.md",
-  "docs/adr/0055-application-sdk-and-hosts.md",
-  "docs/adr/0056-rust-domain-authority.md",
-  "docs/adr/0057-canonical-domain-no-dual-representation.md",
-];
-
-for (const change of ["recon-lab-task", "recon-lab-hints", "recon-lab-comparison", "execution-confidence"]) {
-  const dir = `openspec/changes/${change}`;
-  seedFiles.push(...["proposal.md", "design.md", "tasks.md", "report.md"].map((name) => `${dir}/${name}`));
-  seedFiles.push(`${dir}/specs/${change === "execution-confidence" ? "execution-lifecycle" : "help-lab"}/spec.md`);
-}
-
 function walkMarkdown(dirRel) {
   const abs = path.join(root, dirRel);
   if (!fs.existsSync(abs)) return [];
@@ -84,12 +55,21 @@ function walkMarkdown(dirRel) {
   for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
     const rel = path.join(dirRel, entry.name);
     if (entry.isDirectory()) out.push(...walkMarkdown(rel));
-    else if (entry.isFile() && entry.name.endsWith(".md")) out.push(rel);
+    else if (entry.isFile() && entry.name.endsWith(".md")) out.push(rel.split(path.sep).join("/"));
   }
   return out;
 }
 
-const files = [...new Set([...seedFiles, ...walkMarkdown("docs"), ...walkMarkdown("rules")])];
+const files = [
+  ...new Set([
+    "README.md",
+    "AGENTS.md",
+    "infra/README.md",
+    ...walkMarkdown("docs"),
+    ...walkMarkdown("rules"),
+    ...walkMarkdown("openspec"),
+  ]),
+];
 
 for (const rel of REQUIRED_DOC_LAYOUT) {
   assert.ok(fs.existsSync(path.join(root, rel)), `missing required path: ${rel}`);
@@ -108,19 +88,17 @@ let links = 0;
 const broken = [];
 for (const file of files) {
   const abs = path.join(root, file);
-  assert.ok(fs.existsSync(abs), `seed/walk file missing: ${file}`);
+  assert.ok(fs.existsSync(abs), `markdown file missing: ${file}`);
   const body = fs.readFileSync(abs, "utf8");
-  const targets = [...body.matchAll(/\]\(([^)]+)\)|\bsrc="([^"]+)"/g)].map((match) => match[1] ?? match[2]);
-  for (const target of targets) {
-    if (/^(https?:|mailto:)/i.test(target)) continue;
-    const locator = target.split("#")[0].replace(/:\d+$/, "").trim();
+  for (const target of extractLocalLinkTargets(body)) {
+    const locator = linkLocator(target);
     if (!locator) continue;
     const resolved = path.resolve(root, path.dirname(file), locator);
     if (!fs.existsSync(resolved)) broken.push(`${file}: missing ${target}`);
     links += 1;
   }
 }
-assert.equal(broken.length, 0, `broken local references:\n${broken.join("\n")}`);
+assert.equal(broken.length, 0, `broken local references (${broken.length}):\n${broken.slice(0, 80).join("\n")}${broken.length > 80 ? `\n… +${broken.length - 80} more` : ""}`);
 
 const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 assert.match(readme, /git clone --branch main /);

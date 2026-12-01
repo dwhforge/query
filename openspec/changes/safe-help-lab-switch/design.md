@@ -11,10 +11,10 @@ is delivered; exact validation and remaining coverage gaps are in the
 
 ## Existing paths and evidence boundary
 
-The [demo loader](../../../src/App.tsx:2696) asks about Matching decisions before
+The [demo loader](../../../packages/ui/src/App.tsx:2696) asks about Matching decisions before
 loading, then builds project state from the previous project. It clears editor
-tabs after success. [Save](../../../src/App.tsx:3486) uses the current path when
-present. [Save As](../../../src/App.tsx:3500) already handles fork identity.
+tabs after success. [Save](../../../packages/ui/src/App.tsx:3486) uses the current path when
+present. [Save As](../../../packages/ui/src/App.tsx:3500) already handles fork identity.
 These observations inform tests; they do not replace an interactive reproducer.
 
 ## Proposed minimal implementation

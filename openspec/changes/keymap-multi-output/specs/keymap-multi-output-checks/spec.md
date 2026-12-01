@@ -1,11 +1,11 @@
 # Spec: keymap-multi-output-checks (delta)
 
-Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../docs/adr/0037-keymap-multi-output.md).
+Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../../docs/adr/0037-keymap-multi-output.md).
 
 ## ADDED Requirements
 
 ### Requirement: MappingCheck respects multi-output without changing grain
-[ADR-0035](../../../../docs/adr/0035-mapping-check-attrs-ux.md) grain and axes SHALL remain: grain is the Join keys; axes are selected side attributes; composite keys keep every part including date. The Apply↔Join link, revision fingerprint, Inspect, and jump into Lens SHALL include `output_columns` and each step's `output_bindings`. Inspect SHALL show the full matched output tuple.
+[ADR-0035](../../../../../docs/adr/0035-mapping-check-attrs-ux.md) grain and axes SHALL remain: grain is the Join keys; axes are selected side attributes; composite keys keep every part including date. The Apply↔Join link, revision fingerprint, Inspect, and jump into Lens SHALL include `output_columns` and each step's `output_bindings`. Inspect SHALL show the full matched output tuple.
 
 #### Scenario: Two outputs are not two matches
 - **GIVEN** a check scope where one key maps to two filled destinations

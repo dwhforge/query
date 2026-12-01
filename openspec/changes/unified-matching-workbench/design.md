@@ -142,8 +142,8 @@ and preparation remain authoritative even when the displayed baseline looks safe
 
 ## 3. Ownership and focused boundaries
 
-Keep [App session ownership and callbacks](../../../src/App.tsx:5455).
-The existing [workspace component](../../../src/components/MatchingWorkspace.tsx)
+Keep [App session ownership and callbacks](../../../packages/ui/src/App.tsx:5455).
+The existing [workspace component](../../../packages/ui/src/components/MatchingWorkspace.tsx)
 becomes a small composition boundary rather than accumulating another subsystem.
 Suggested responsibilities (names are conceptual, not new files in Phase 1):
 
@@ -187,7 +187,7 @@ pending work. Restart restores the project Mapping, **not the in-process draft**
 
 ## 4. Identity and sparse reverse index
 
-Reuse [collision-safe tuple tokens](../../../src/app/matching/types.ts:239) and
+Reuse [collision-safe tuple tokens](../../../packages/ui/src/app/matching/types.ts:239) and
 producer candidate IDs. Conceptual references carry:
 
 - Source: project/session/run namespace, complete ordered nullable LEFT tuple,
@@ -286,7 +286,7 @@ not be interpreted as that many matched pairs without actual partner counts.
 ### Resolve the relevant definition, not an arbitrary schema match
 
 For JOIN origin, reuse the map preference and compatibility rules in
-[existing tuple preparation](../../../src/app/keyMap/tupleMapping.ts:13): attached
+`existing tuple preparation`: attached
 Apply Mapping first; otherwise its generated name and exact generated From/output
 column shapes, seed/static storage and output bindings. A small shared read-only
 resolver can expose that selection without staging entries or changing the graph.
@@ -311,7 +311,7 @@ user's back. Existing write serialization and conflict refusal remain unchanged.
 
 ## 7. Actual JOIN acquisition: existing Host is sufficient, within limits
 
-**Inspect executed JOIN** invokes [existing key explanation](../../../src/lib/bridge.ts:454)
+**Inspect executed JOIN** invokes [existing key explanation](../../../packages/ui/src/lib/bridge.ts:454)
 with RIGHT side, exact ordered RIGHT output tuple, original session JOIN and the
 same project references/connections/sources execution context. Capture current
 context and validate it again before display. Only lossless supported values may
@@ -319,7 +319,7 @@ be translated to the existing typed query; do not guess numeric/date identity fr
 labels. NULL follows actual SQL equality. Return refusal/unavailable if a safe query
 cannot be formed.
 
-Interpret [engine results](../../../crates/dwh-engine/src/join_lens.rs:875) honestly:
+Interpret [engine results](../../../backend/crates/dwh-engine/src/join_lens.rs:875) honestly:
 
 - Full query-time LEFT/RIGHT input-row and JOIN-result counts for the key; samples
   capped at 50 per grid. When all matching rows fit, record enumeration is complete

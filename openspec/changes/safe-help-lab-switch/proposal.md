@@ -16,7 +16,7 @@ The requested save-target isolation changes the original sample-load consequence
 in [ADR-0013](../../../docs/adr/0013-project-persistence.md:23), now explicitly
 superseded by ADR-0045 following product-owner clarification.
 Opening a lab currently replaces content through the existing
-[loader](../../../src/App.tsx:2696); [Save](../../../src/App.tsx:3486) uses an
+[loader](../../../packages/ui/src/App.tsx:2696); [Save](../../../packages/ui/src/App.tsx:3486) uses an
 existing saved path. This is source-level risk, not reproduced user data loss.
 
 ## Scope
@@ -52,7 +52,7 @@ reconciliation flagship loads offline and retains its dirty-join focus.
 - Brief baseline: fd6f1691847a23d793ca8a5a1aa4c06652886eae.
 - Inspected branch: feature/matching at bd61e2b4a90d2efa482fd4462a896df535a4af89.
 - Branch comparison: two Matching files differ from the brief baseline:
-  [semantic expansion](../../../src/app/matching/semanticExpand.ts) and
-  [Matching workspace](../../../src/components/MatchingWorkspace.tsx).
+  [semantic expansion](../../../packages/ui/src/app/matching/semanticExpand.ts) and
+  [Matching workspace](../../../packages/ui/src/components/MatchingWorkspace.tsx).
 - Pre-fix reproduction, actual screenshots and final validation are recorded in
   the [delivery report](report.md). Broader suite failures are not marked passed.

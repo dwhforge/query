@@ -19,7 +19,7 @@ This ADR is the **storage-model** stage after typed wire / format_version / life
 
 ## Consequences
 
-- Migrate on load: strip `entries` when `storage.kind == source`.
+- After an accepted CURRENT `format_version` check, `prepare_project_document` runs idempotent sanitization: `strip_source_keymap_entries` clears `entries` on `storage.kind == source` or `query` maps (and matching ApplyKeyMap snapshots). This is **not** a legacy version migration ([ADR-0057](0057-canonical-domain-no-dual-representation.md)).
 - UI save path already uses `mapForProjectAst` ([ADR-0032](0032-ui-host-decomposition.md) KeyMap service).
 - Seed offload requires ADR amendment + new CURRENT (fixtures updated; old files unsupported).
 

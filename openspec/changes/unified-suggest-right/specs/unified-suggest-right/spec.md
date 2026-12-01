@@ -1,6 +1,6 @@
 # Unified Suggest Right
 
-Decision: [ADR-0049](../../../docs/adr/0049-unified-suggest-right.md).
+Decision: [ADR-0049](../../../../../docs/adr/0049-unified-suggest-right.md).
 
 ## Ordered tuple semantics
 

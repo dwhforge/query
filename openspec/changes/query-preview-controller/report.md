@@ -21,19 +21,19 @@ decision or ADR. Delivered requirements are merged into
 
 ## Before / after responsibilities
 
-Before, [App](../../../src/App.tsx) owned the result/snapshot/phase/mode/loading
+Before, [App](../../../packages/ui/src/App.tsx) owned the result/snapshot/phase/mode/loading
 states, timer, generation, heavy cache, input-reset/cache effects, full async
 runPreview body, debounce, quality-tab preemption and refresh/cancel policy.
 ProjectSessionReset reached into six separate preview invalidation/state ports.
 
 | Owner after extraction | Exact responsibility |
 |---|---|
-| [Controller](../../../src/app/queryPreview/controller.ts:44) (152 lines) | Entire Query Data request lifecycle: immutable result/input snapshot, phase/loading, existing requestGen, cancellable 150 ms debounce, heavy cache ownership/invalidation, sample/full run, transport trimming, error/cancel classification, repeated refresh, local/host cancel, analysis preemption and replacement reset |
-| [Hook](../../../src/app/queryPreview/useQueryPreview.ts:7) (50 lines) | Stable controller construction, current-input/error refs, subscription, React scheduling/cleanup and quality-tab host cancellation; render-time snapshot matching; explicit selection signal for post-render sample requests |
-| [App preview adapter](../../../src/App.tsx:1111) | Supplies project, existing scoped workspace, availability/surface and one client-error callback; renders the returned view and calls narrow actions. No preview state setters, generation, timer, cache or async orchestration remain in App |
-| [Selection adapter](../../../src/App.tsx:1605) | Synchronous preview invalidation before semantic selection; same-target selection requests a fresh post-render sample without making QueryContext an execution scheduler |
-| [Replacement adapter](../../../src/App.tsx:3375) / [session reset](../../../src/app/projectSessionReset.ts:40) | Calls one resetPreview port exactly once on committed replacement; the adapter also retains the existing separate diagnostic session-generation advance |
-| [App scope construction](../../../src/App.tsx:1018) | Retains selected-query/focus fallback, through-selected-Join workspace construction and Mapping-quality inspection exception |
+| [Controller](../../../packages/ui/src/app/queryPreview/controller.ts:44) (152 lines) | Entire Query Data request lifecycle: immutable result/input snapshot, phase/loading, existing requestGen, cancellable 150 ms debounce, heavy cache ownership/invalidation, sample/full run, transport trimming, error/cancel classification, repeated refresh, local/host cancel, analysis preemption and replacement reset |
+| [Hook](../../../packages/ui/src/app/queryPreview/useQueryPreview.ts:7) (50 lines) | Stable controller construction, current-input/error refs, subscription, React scheduling/cleanup and quality-tab host cancellation; render-time snapshot matching; explicit selection signal for post-render sample requests |
+| [App preview adapter](../../../packages/ui/src/App.tsx:1111) | Supplies project, existing scoped workspace, availability/surface and one client-error callback; renders the returned view and calls narrow actions. No preview state setters, generation, timer, cache or async orchestration remain in App |
+| [Selection adapter](../../../packages/ui/src/App.tsx:1605) | Synchronous preview invalidation before semantic selection; same-target selection requests a fresh post-render sample without making QueryContext an execution scheduler |
+| [Replacement adapter](../../../packages/ui/src/App.tsx:3375) / [session reset](../../../packages/ui/src/app/projectSessionReset.ts:40) | Calls one resetPreview port exactly once on committed replacement; the adapter also retains the existing separate diagnostic session-generation advance |
+| [App scope construction](../../../packages/ui/src/App.tsx:1018) | Retains selected-query/focus fallback, through-selected-Join workspace construction and Mapping-quality inspection exception |
 | App non-preview owners | Model SQL preview, Join column inference, prepare/status/diagnostics, diagnostic sample view and numeric progress polling, check/remap handoffs, Mapping/Matching drafts and persistence remain where they were |
 
 Tracked App diff against final external HEAD: **21 added / 195 removed** (net
@@ -73,7 +73,7 @@ input/effect options and returns view state plus narrow owner actions.
 
 ### Deterministic behavioral units
 
-[Controller tests](../../../src/app/queryPreview/controller.test.ts) use deferred
+`Controller tests` use deferred
 promises and an injected clock, not real-time sleeps. Cover fast query/step-scope
 changes, replaced debounce, stale success/error/loading completion, render/effect
 gap, exact-input ABA, explicit same-target re-entry, host + local cancel, cleanup,
@@ -81,7 +81,7 @@ error/empty/cancel terminal states, required/unused map transport, separate samp
 full caches, cache-hit supersession, repeated/overlapping refresh and project reset.
 Cache edits include a map row outside the cheap fingerprint samples (asserting
 the key itself is unchanged), connections, sources, path, UID, references and
-bindings. [Session-reset tests](../../../src/app/projectSessionReset.test.ts)
+bindings. [Session-reset tests](../../../packages/ui/src/app/projectSessionReset.test.ts)
 assert the single reset call and preserve all other owner resets.
 
 One intermediate build failed because the new test fixtures used the wrong

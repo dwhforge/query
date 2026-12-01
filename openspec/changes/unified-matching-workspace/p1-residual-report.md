@@ -17,7 +17,7 @@ the P2 performance/bulk/preview risks below remain open.
 
 ## Advanced lookup beyond shortlist
 
-The [Host lookup and verifier](../../../crates/dwh-host/src/commands/matching.rs)
+The [Host lookup and verifier](../../../backend/crates/dwh-host/src/commands/matching.rs)
 now support explicit source-scoped manual lookup independent of shortlist size or
 soft cutoff. It reuses actual bounded acquisition from the original pre-JOIN left
 and consumed right inputs and compares the frozen snapshot before returning any
@@ -27,15 +27,15 @@ result. Lookup is a heavy read-only RPC, not a new engine, parser, store or ledg
   stable target-ID ordering, 20 results per page, bounded aligned offset.
 - Results contain actual identity, fields, complete ordered outputs, occurrences,
   source/run/evidence identity, total matches and bounded universe count/cap.
-- The existing [pair comparison](../../../crates/dwh-engine/src/matching/retrieve.rs)
+- The existing [pair comparison](../../../backend/crates/dwh-engine/src/matching/retrieve.rs)
   was extracted and reused by shortlist ranking and lookup: normalized hard equality
   is never relaxed; soft signals are scored and reference context remains unscored.
   A zero soft score is not an inadmissibility rule for an explicit human choice.
-- The existing [Review detail](../../../src/components/MatchingWorkspace.tsx)
+- The existing [Review detail](../../../packages/ui/src/components/MatchingWorkspace.tsx)
   searches through Host, pages results and separates radio selection from explicit
   confirmation. Manual source–candidate evidence and lookup page metadata enter
   the same proposal and authoritative decision ledger. No parallel decisions.
-- The [Advanced service](../../../src/app/matching/advanced.ts) and detail generation
+- The [Advanced service](../../../packages/ui/src/app/matching/advanced.ts) and detail generation
   guards reject late query/source/run/context replies, changed decisions, closed
   sessions and ABA. Lookup itself does not modify the ledger.
 - At commit, a manual decision supplies its exact source/query/page metadata. Host
@@ -71,7 +71,7 @@ the safety check less strict.
 
 ## Critical real App/Electron interleavings
 
-[The new Electron suite](../../../e2e/electron/matching-residual.spec.ts) uses real
+[The new Electron suite](../../../frontend/e2e/electron/matching-residual.spec.ts) uses real
 CSV/DuckDB/Host evidence and the actual App handlers and guarded project reducer.
 It does not inject synthetic Matching proposals or fake successful verification.
 IPC holds delegate to the real handler and delay its response. Existing E2E project

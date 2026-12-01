@@ -24,13 +24,13 @@ Progress cleanup shared the same setter with quality/export operations.
 
 | Owner after extraction | Responsibility |
 |---|---|
-| [Join controller](../../../src/app/joinDiagnostics/controller.ts:46) | Panel prepare/diagnostics, existing request-generation guard, key validation, prepared/reload status, analysis cancellation/preemption, request-local polling, finite clamped numeric progress, error/cancel classification, sample intent sequencing, sample view and local reset |
-| [React adapter](../../../src/app/joinDiagnostics/useJoinDiagnostics.ts:7) | Stable construction, current-input/effect refs, external-store subscription, layout-time context cleanup/status, render-time stale masking and context/lease-bound Lens busy reporting |
-| [App adapter](../../../src/App.tsx:1090) | Current project/context and narrow effects; render existing state; compose Join progress over independently owned quality/export progress |
-| [App domain projection](../../../src/App.tsx:2509) | Left-before-Join, right object/reference and through-Join output workspace transformations; no sample async lifecycle or setters |
-| [Replacement adapter](../../../src/App.tsx:3015) / [reset](../../../src/app/projectSessionReset.ts:49) | One resetJoin port on committed replacement, independent from preview and Mapping/Matching resets |
-| [Existing Join Lens](../../../src/components/JoinLens.tsx) | Unchanged UI and internal prepare/side-sample/fuzzy/explanation behavior; only its parent busy/progress mirror is extracted |
-| [Existing preview owner](../../../src/app/queryPreview/controller.ts) | Unchanged debounce, snapshot, sample/full, cache, refresh and ordinary-preview cancel; no Join implementation moved into it |
+| [Join controller](../../../packages/ui/src/app/joinDiagnostics/controller.ts:46) | Panel prepare/diagnostics, existing request-generation guard, key validation, prepared/reload status, analysis cancellation/preemption, request-local polling, finite clamped numeric progress, error/cancel classification, sample intent sequencing, sample view and local reset |
+| [React adapter](../../../packages/ui/src/app/joinDiagnostics/useJoinDiagnostics.ts:7) | Stable construction, current-input/effect refs, external-store subscription, layout-time context cleanup/status, render-time stale masking and context/lease-bound Lens busy reporting |
+| [App adapter](../../../packages/ui/src/App.tsx:1090) | Current project/context and narrow effects; render existing state; compose Join progress over independently owned quality/export progress |
+| [App domain projection](../../../packages/ui/src/App.tsx:2509) | Left-before-Join, right object/reference and through-Join output workspace transformations; no sample async lifecycle or setters |
+| [Replacement adapter](../../../packages/ui/src/App.tsx:3015) / [reset](../../../packages/ui/src/app/projectSessionReset.ts:49) | One resetJoin port on committed replacement, independent from preview and Mapping/Matching resets |
+| [Existing Join Lens](../../../packages/ui/src/components/JoinLens.tsx) | Unchanged UI and internal prepare/side-sample/fuzzy/explanation behavior; only its parent busy/progress mirror is extracted |
+| [Existing preview owner](../../../packages/ui/src/app/queryPreview/controller.ts) | Unchanged debounce, snapshot, sample/full, cache, refresh and ordinary-preview cancel; no Join implementation moved into it |
 | Other App owners | Schema inference/editor hydration, Model SQL, quality check/remap transformations, export, mounted Mapping and Matching state/persistence remain separate |
 
 App diff is **46 added / 397 removed** (net 351 fewer lines). The controller is
@@ -76,10 +76,10 @@ There is no bag of App state setters in either extracted module.
   execution/navigation/lifecycle/tabs/Matching cases and 10 flagship journey
   cases. This includes all five new held Join cases and the unchanged comparison
   case that timed out on the first run. Evidence:
-  [final Electron log](../../../../../../tmp/pr04b-electron-final.log).
+  `final Electron log`.
 - Final ordinary production build: **passed, exit 0** (17.05 seconds), with the
   existing large-chunk warning. Evidence:
-  [production build log](../../../../../../tmp/pr04b-build-final.log).
+  `production build log`.
 - A temporary source export of unchanged starting HEAD, built separately with
   the same existing host, ran the two selected comparison cases: **2 passed
   (24.9 seconds)**. This confirms the failure is not deterministic baseline

@@ -169,7 +169,7 @@ snapshot, external revision probe, or durable freshness guarantee.
 
 NULL, empty string, whitespace-only string, literal ∅, and significant whitespace
 SHALL remain distinct in review. The existing
-[tupleMappingBlock()](../../../../../src/lib/joinLensTuple.ts:18) gate SHALL block NULL,
+[tupleMappingBlock()](../../../../../packages/ui/src/lib/joinLensTuple.ts:18) gate SHALL block NULL,
 empty and whitespace-only parts on either side before Mapping confirmation.
 Significant leading/trailing whitespace in otherwise nonempty values SHALL be
 retained in identity and persistence, not implicitly trimmed or case-folded.

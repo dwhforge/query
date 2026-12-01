@@ -9,11 +9,11 @@ Parent final validation is recorded below. Decision:
 [ADR-0050](../../../docs/adr/0050-unified-batch-tuple-matching.md); contract:
 [merged spec](../../specs/unified-batch-tuple-matching/spec.md).
 
-Implemented areas inspected: [batch helpers](../../../src/lib/joinLensBatch.ts),
-[Find Matches UI](../../../src/components/JoinLensAuto.tsx),
-[batch Mapping planner](../../../src/app/keyMap/tupleMapping.ts:13),
-[App handler](../../../src/App.tsx:3280), and
-[atomic reducer](../../../src/App.tsx:380). Rust matching, Suggest Right and
+Implemented areas inspected: [batch helpers](../../../packages/ui/src/lib/joinLensBatch.ts),
+`Find Matches UI`,
+`batch Mapping planner`,
+[App handler](../../../packages/ui/src/App.tsx:3280), and
+[atomic reducer](../../../packages/ui/src/App.tsx:380). Rust matching, Suggest Right and
 MatchingWorkspace implementations are unchanged by the batch feature. Existing
 implementation/test working-tree changes were not edited by this documentation
 task. No historical change reports were rewritten.
@@ -56,22 +56,22 @@ Older reports contain their own historical results, not additional runs here.
 
 The three review findings have been addressed:
 
-1. [Batch prompting](../../../src/lib/joinLensBatch.ts:138) no longer concatenates
+1. [Batch prompting](../../../packages/ui/src/lib/joinLensBatch.ts:138) no longer concatenates
    single-record Suggest Right prompts. It emits one ordered Join alignment,
    bounded source groups/allowlists and one response schema. The
-   [batch parser](../../../src/lib/joinLensBatch.ts:220) parses once and validates
+   [batch parser](../../../packages/ui/src/lib/joinLensBatch.ts:220) parses once and validates
    all groups; multiple structured payloads and oversized responses are rejected
    wholesale with feedback instead of importing only an initial block. Tuple
    identity/type/arity, source-specific target allowlists and rationale checks
    remain. Suggest Right's own prompt/parser remain unchanged.
-2. [Bulk eligibility](../../../src/lib/joinLensBatch.ts:76) uses Rust's existing
+2. [Bulk eligibility](../../../packages/ui/src/lib/joinLensBatch.ts:76) uses Rust's existing
    0.88 cutoff and 0.03 ambiguity gap, with every scored competitor checked,
    including below-cutoff/hidden ones. Untouched pending/unselected records only;
    complete right coverage, safe full tuples and fuzzy winner provenance are
    required. Unknown scores, ambiguous/tied competitors, competing LLM proposals
    and user-touched/manual decisions are excluded. The counted action and bulk
    undo change draft decisions only, never project state. Write remains separate.
-3. A [local typed receipt](../../../src/lib/joinLensBatchCommit.ts) identifies the
+3. A [local typed receipt](../../../packages/ui/src/lib/joinLensBatchCommit.ts) identifies the
    exact acknowledged resulting context, project session, actual shifted Join
    index and applied count. The wrapper shows a scoped success summary across its
    own committed-context transition, clears old decisions and waits for explicit
@@ -96,7 +96,7 @@ are still not certified. Existing large-chunk/native build warnings remain.
 
 ## Original Electron source evidence
 
-[join-batch-save suite](../../../e2e/electron/join-batch-save.spec.ts:34) creates
+[join-batch-save suite](../../../frontend/e2e/electron/join-batch-save.spec.ts:34) creates
 temporary real left/right CSVs, with differing left/right field names and reverse
 physical target-column order. Each arity uses five distinct unmatched sources
 across six rows, including repeated source occurrences and context guards.
@@ -120,7 +120,7 @@ across six rows, including repeated source occurrences and context guards.
   outputs agree. Context guard sources stay unmapped and the repeated source
   maps consistently. Screenshots are emitted per arity after commit/reopen.
 
-The [host lifecycle test](../../../crates/dwh-host/tests/join_tuple_lifecycle.rs:327)
+The [host lifecycle test](../../../backend/crates/dwh-host/tests/join_tuple_lifecycle.rs:327)
 also loops batch arities 1–5, retrieves without workspace mutation, then exercises
 complete multi-entry Mapping/Apply execution and cold Save/reopen. It constructs
 the committed workspace directly; it does not prove the renderer reducer path.
@@ -143,14 +143,14 @@ the exact historical shell invocation or new execution by this docs task**.
 | Engine tuples, serial | `cargo test -p dwh-engine --lib join_fuzzy::tuple_tests -- --test-threads=1` |
 | Engine tuples, parallel/default threads (known crash attempt) | `cargo test -p dwh-engine --lib join_fuzzy::tuple_tests` |
 
-Sources: [unit harness](../../../scripts/run-unit-tests.mjs),
-[Auto browser config](../../../src/components/JoinLensAuto.playwright.config.ts),
-[Suggest Right browser config](../../../src/components/FindRightDialog.playwright.config.ts),
-[Electron runner](../../../scripts/run-electron-e2e.mjs),
-[Electron config](../../../playwright.config.ts),
-[isolated launch helper](../../../e2e/electron/helpers/launch.mjs),
-[host suggest test](../../../crates/dwh-host/tests/join_tuple_suggest.rs), and
-[engine tuple tests](../../../crates/dwh-engine/src/join_fuzzy_tuple_tests.rs).
+Sources: `unit harness`,
+`Auto browser config`,
+[Suggest Right browser config](../../../packages/ui/src/components/FindRightDialog.playwright.config.ts),
+`Electron runner`,
+`Electron config`,
+[isolated launch helper](../../../frontend/e2e/electron/helpers/launch.mjs),
+[host suggest test](../../../backend/crates/dwh-host/tests/join_tuple_suggest.rs), and
+[engine tuple tests](../../../backend/crates/dwh-engine/src/join_fuzzy_tuple_tests.rs).
 The browser override assumes system Chromium at that path; omit/adapt it where
 Playwright's browser is installed. Xvfb is for headless Linux; an existing display
 can run the same npm harness without it.
@@ -162,7 +162,7 @@ isolated app state and existing E2E hooks to bypass native Open/Save pickers;
 search, execution and persistence are real, not mocked. A separate production
 build is not implied by an E2E-enabled UI build.
 The engine filter uses the actual
-[tuple_tests module declaration](../../../crates/dwh-engine/src/join_fuzzy.rs:1380),
+[tuple_tests module declaration](../../../backend/crates/dwh-engine/src/join_fuzzy.rs:1380),
 not its differently named source file, to avoid a misleading zero-test run.
 
 ## Exact gaps and limits
@@ -190,7 +190,7 @@ not its differently named source file, to avoid a misleading zero-test run.
   visible; manual search/LLM are not dataset-wide. No global session call/currency
   budget or durable batch draft restore is added.
 - **Representability.** NULL/empty/whitespace-only tuple parts are blocked via
-  [tupleMappingBlock()](../../../src/lib/joinLensTuple.ts:18); significant
+  [tupleMappingBlock()](../../../packages/ui/src/lib/joinLensTuple.ts:18); significant
   whitespace and literal ∅ retain exact identity. This does not prohibit existing
   whitespace-only stored values under ADR-0037 generally.
   Distinct From tuples that collide under existing KeyMap trim-based uniqueness

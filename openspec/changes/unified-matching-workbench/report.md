@@ -50,7 +50,7 @@ Architecture review is pending; Phases 2–4 have not started.
 | Whitespace/diff check | Passed |
 | Packet and index local links, including source line-range bounds | Passed final check: 10 documents / 278 links; trailing whitespace clean |
 | Changed-file scope check | Passed: 10 documentation-only files; runtime and merged capability specs untouched |
-| Existing [UX documentation check](../../../scripts/test-ux-docs.mjs) | Passed: 26 documents, 117 links/media references and source/license assertions; remote HTTP checks not requested |
+| Existing `UX documentation check` | Passed: 26 documents, 117 links/media references and source/license assertions; remote HTTP checks not requested |
 | Runtime build/unit/browser/Electron/native tests | **Not run**: Phase 1 deliberately changes documentation only |
 
 The packet-specific local-link check covers the new documents; the existing UX

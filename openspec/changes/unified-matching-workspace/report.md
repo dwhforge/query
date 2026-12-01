@@ -38,22 +38,22 @@ One existing Matching tab, existing session owner and existing proposal/candidat
 model own both producers. There is no new tab mechanism, fuzzy engine, LLM parser,
 Mapping store or independent mutable batch decision array.
 
-- [Shared model](../../../src/app/matching/types.ts) and
-  [review logic](../../../src/app/matching/reviewLogic.ts): one authoritative
+- [Shared model](../../../packages/ui/src/app/matching/types.ts) and
+  [review logic](../../../packages/ui/src/app/matching/reviewLogic.ts): one authoritative
   full-source-key decision ledger; suggested candidate, temporary selection,
   explicit confirmation and persistence receipt remain different operations.
-- [Basic adapter](../../../src/app/matching/basic.ts) reuses existing real tuple
-  retrieval and [batch prompt/parser/policies](../../../src/lib/joinLensBatch.ts).
+- [Basic adapter](../../../packages/ui/src/app/matching/basic.ts) reuses existing real tuple
+  retrieval and [batch prompt/parser/policies](../../../packages/ui/src/lib/joinLensBatch.ts).
   Pure legacy-shaped invocation projections are not a second stateful review.
   Exact nullable ordered tuples, JSON-array identity, occurrences, all scored
   competitors, field scores, provenance, alternatives and incomplete coverage
   survive adaptation. NULL and empty strings are never collapsed.
-- [Advanced service](../../../src/app/matching/advanced.ts) reuses
-  [contextual trial](../../../src/app/matching/runTrial.ts), the existing
+- [Advanced service](../../../packages/ui/src/app/matching/advanced.ts) reuses
+  [contextual trial](../../../packages/ui/src/app/matching/runTrial.ts), the existing
   contextual engine, semantic expansion and ranking. Host acquisition reads actual
   selected fields from the original left pre-JOIN input after preceding transforms
   and the consumed right output. It is not a preview or JOIN-key-only reconstruction.
-- [Shared workspace](../../../src/components/MatchingWorkspace.tsx) retains
+- [Shared workspace](../../../packages/ui/src/components/MatchingWorkspace.tsx) retains
   review/detail/evidence/alternatives/final diff, filters, search, score sorting,
   pagination, draft bulk and undo. Basic manual browsing pages its retrieved right
   universe; no per-source card explosion. Plan editing does not create a new Review.
@@ -85,7 +85,7 @@ over-cap inputs currently refuse explicitly.
 
 Both producers use the original session JOIN binding, not the currently selected
 canvas step. Host reacquisition verifies candidate membership, plan/evidence/run
-identity and outputs. [The existing batch planner](../../../src/app/keyMap/tupleMapping.ts)
+identity and outputs. `The existing batch planner`
 prepares complete Mapping + Apply privately; the guarded project reducer publishes
 once. Dirty Mapping/save-flight/incompatible-map/stale ownership gates remain.
 The typed receipt carries the owned transition and shifted JOIN index. Pending
@@ -102,10 +102,10 @@ These are targeted safeguards, not a broad App/project-store refactor.
 
 ### Lens Candidates and removed UI
 
-[Join Lens](../../../src/components/JoinLens.tsx) exposes All rows and No match,
+[Join Lens](../../../packages/ui/src/components/JoinLens.tsx) exposes All rows and No match,
 with one Find Matches entry opening the existing Matching tab. RIGHT under No
 match has No match / Candidates. The original unmatched-right list is preserved.
-[Candidates](../../../src/components/JoinLensCandidates.tsx) calls the existing
+[Candidates](../../../packages/ui/src/components/JoinLensCandidates.tsx) calls the existing
 focused tuple fuzzy path for one exact selected LEFT tuple. Top-8 real RIGHT tuples,
 mean/field scores, differences, occurrences and coverage are read-only; targets
 already joined elsewhere remain inspectable. First opening is lazy, new selections
@@ -113,10 +113,10 @@ use explicit retrieval or an exact cache hit, the LRU holds at most 16 results,
 and generation/context/ABA guards reject late replies and errors. There are no
 accept, Mapping, LLM or batch actions in Candidates.
 
-[Suggest Right](../../../src/components/FindRightDialog.tsx) is unchanged from the
+[Suggest Right](../../../packages/ui/src/components/FindRightDialog.tsx) is unchanged from the
 requested baseline and remains modal. The obsolete inline batch component and its
 configuration were removed only after equivalent workflow coverage was migrated
-to [shared workflow tests](../../../src/components/MatchingWorkflow.ui.spec.ts).
+to [shared workflow tests](../../../packages/ui/src/components/MatchingWorkflow.ui.spec.ts).
 Pure batch helper tests and all real batch/Suggest Electron journeys remain.
 
 ## Final verification actually executed

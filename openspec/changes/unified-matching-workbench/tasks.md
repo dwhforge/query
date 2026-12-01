@@ -66,8 +66,8 @@ must not relabel unavailable complete inspection as successful sample inspection
 
 ## Acceptance matrix and required evidence
 
-All positive end-to-end rows use the real [Electron runner](../../../scripts/run-electron-e2e.mjs),
-[isolated launch](../../../e2e/electron/helpers/launch.mjs), temporary CSVs and actual
+All positive end-to-end rows use the real `Electron runner`,
+[isolated launch](../../../frontend/e2e/electron/helpers/launch.mjs), temporary CSVs and actual
 DuckDB/Host responses. Existing build-gated IPC holds may delay **real** replies
 for races; never substitute synthetic successful acquisition/verification. Component
 and pure tests supplement, not replace, integration evidence.
@@ -98,19 +98,19 @@ and pure tests supplement, not replace, integration evidence.
 
 ## Verification targets
 
-Retain and extend [workspace browser](../../../src/components/MatchingWorkspace.ui.spec.ts),
-[workflow browser](../../../src/components/MatchingWorkflow.ui.spec.ts),
-[Basic Electron](../../../e2e/electron/join-batch-save.spec.ts),
-[Advanced Electron](../../../e2e/electron/matching-advanced.spec.ts),
-[residual Electron](../../../e2e/electron/matching-residual.spec.ts),
-[Mapping Save](../../../e2e/electron/matching-save.spec.ts),
-[Candidates](../../../e2e/electron/join-candidates.spec.ts),
-[Suggest Right](../../../e2e/electron/join-tuple-save.spec.ts),
-[Help Lab](../../../e2e/electron/help-lab-journey.spec.ts) and tab/switch regressions.
+Retain and extend [workspace browser](../../../packages/ui/src/components/MatchingWorkspace.ui.spec.ts),
+[workflow browser](../../../packages/ui/src/components/MatchingWorkflow.ui.spec.ts),
+[Basic Electron](../../../frontend/e2e/electron/join-batch-save.spec.ts),
+[Advanced Electron](../../../frontend/e2e/electron/matching-advanced.spec.ts),
+[residual Electron](../../../frontend/e2e/electron/matching-residual.spec.ts),
+[Mapping Save](../../../frontend/e2e/electron/matching-save.spec.ts),
+[Candidates](../../../frontend/e2e/electron/join-candidates.spec.ts),
+[Suggest Right](../../../frontend/e2e/electron/join-tuple-save.spec.ts),
+[Help Lab](../../../frontend/e2e/electron/help-lab-journey.spec.ts) and tab/switch regressions.
 Add dedicated reverse-index/inspection tests without replacing the real journeys.
 
 The [package scripts](../../../package.json) and
-[Electron runner](../../../scripts/run-electron-e2e.mjs) define the build/test
+`Electron runner` define the build/test
 entrypoints. Use a virtual display on headless Linux; rebuild release Host and E2E
 UI rather than trusting stale artifacts. Verify portable Host precedence. Record
 actual commands in the implementation report; prior pass counts are not this

@@ -11,9 +11,8 @@ Implementation-facing docs for DWHQuery: architecture, developer setup, IR, Host
 | [GETTING_STARTED.md](GETTING_STARTED.md) | Install, first launch, troubleshooting |
 | [export-and-run.md](export-and-run.md) | Export / dbt / destination |
 | [DEMOS.md](DEMOS.md) | Labs and fixtures |
-| [host-concurrency-model-tokio.md](host-concurrency-model-tokio.md) | Host concurrency & resource ownership |
 | [query-edit-ipc-perf.md](query-edit-ipc-perf.md) | Measured `query_edit` IPC cost |
 | [zero-manual-domain-mapping-exceptions.md](zero-manual-domain-mapping-exceptions.md) | Living exception register |
-| [assets/](assets/) | Screenshots referenced by README / optional capture |
+| [assets/](assets/) | Screenshots referenced by docs / OpenSpec evidence |
 
 Policy: [`../documentation-policy.md`](../documentation-policy.md).

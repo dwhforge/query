@@ -19,6 +19,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
+      - name: Documentation consistency
+        run: npm run test:docs
       - name: Architecture dependency check (ADR-0055)
         run: npm run test:architecture
       - name: TypeScript typecheck

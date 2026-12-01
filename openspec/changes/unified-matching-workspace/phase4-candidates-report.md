@@ -17,11 +17,11 @@ end-to-end in the working tree.” Work proceeded on that actual checkout; no re
 checkout, stash, commit or replacement of prior implementation was performed.
 Historical phase reports are retained, not rewritten to claim a different baseline.
 
-No changes to [App](../../../src/App.tsx),
-[MatchingWorkspace](../../../src/components/MatchingWorkspace.tsx),
-[FindRightDialog](../../../src/components/FindRightDialog.tsx), Host, engine,
+No changes to [App](../../../packages/ui/src/App.tsx),
+[MatchingWorkspace](../../../packages/ui/src/components/MatchingWorkspace.tsx),
+[FindRightDialog](../../../packages/ui/src/components/FindRightDialog.tsx), Host, engine,
 bridge, persisted format or merged capability specs. The legacy
-[JoinLensAuto source](../../../src/components/JoinLensAuto.tsx) and its direct
+`JoinLensAuto source` and its direct
 component tests remain intact and unmounted from Lens, including callback-free
 Lens callers. No broad App refactor or new matching engine.
 
@@ -155,9 +155,9 @@ preceding milestones. These are not new paid-provider or connector claims.
 
 | File | Scope |
 |---|---|
-| [JoinLens](../../../src/components/JoinLens.tsx) | Narrow right-panel slots/selector/source wiring; remove inline batch mounting and obsolete contextual hint; modal unchanged |
-| [JoinLensCandidates](../../../src/components/JoinLensCandidates.tsx) | Read-only existing-RPC retrieval, exact context/tuple/generation guards, bounded LRU, evidence rendering |
-| [Browser spec](../../../src/components/JoinLensCandidates.ui.spec.ts) / [config](../../../src/components/JoinLensCandidates.playwright.config.ts) | 22 real-Lens component browser checks |
-| [Tuple Electron journey](../../../e2e/electron/join-tuple-save.spec.ts) | Add Candidates prelude; retain original modal/Mapping/Apply/Save/cold-reopen checks |
-| [Candidate Electron journey](../../../e2e/electron/join-candidates.spec.ts) | Real already-joined RIGHT target despite zero unmatched-right rows, no writes and independent modal |
+| [JoinLens](../../../packages/ui/src/components/JoinLens.tsx) | Narrow right-panel slots/selector/source wiring; remove inline batch mounting and obsolete contextual hint; modal unchanged |
+| [JoinLensCandidates](../../../packages/ui/src/components/JoinLensCandidates.tsx) | Read-only existing-RPC retrieval, exact context/tuple/generation guards, bounded LRU, evidence rendering |
+| [Browser spec](../../../packages/ui/src/components/JoinLensCandidates.ui.spec.ts) / [config](../../../packages/ui/src/components/JoinLensCandidates.playwright.config.ts) | 22 real-Lens component browser checks |
+| [Tuple Electron journey](../../../frontend/e2e/electron/join-tuple-save.spec.ts) | Add Candidates prelude; retain original modal/Mapping/Apply/Save/cold-reopen checks |
+| [Candidate Electron journey](../../../frontend/e2e/electron/join-candidates.spec.ts) | Real already-joined RIGHT target despite zero unmatched-right rows, no writes and independent modal |
 | [Proposal](proposal.md), [Lens delta](specs/join-lens-no-match/spec.md), [design](design.md), [tasks](tasks.md), this report | In-flight scope/contract/evidence only; no merged spec edits |

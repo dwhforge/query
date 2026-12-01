@@ -1,6 +1,6 @@
 # Spec: keymap-multi-output-ui (delta)
 
-Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../docs/adr/0037-keymap-multi-output.md).
+Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../../docs/adr/0037-keymap-multi-output.md).
 
 ## ADDED Requirements
 

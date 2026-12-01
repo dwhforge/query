@@ -57,3 +57,6 @@ notes:
   - Application/UI/Host logic changes are out of documentation-only scope even if comments change.
   - Do not relocate backend/, packages/, or hosts/ without an Accepted ADR amendment.
   - OpenSpec behavior deltas require proposal → specs → design → tasks before implementation.
+  - This file registers verification; it does not classify diffs. GitHub Actions runs a fixed subset
+    (see .github/workflows/ci.yml). Agents/developers must run any additional registered checks
+    required by the change class that CI does not already execute.

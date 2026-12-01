@@ -1,7 +1,7 @@
 # Spec: keymap-multi-output-apply
 
 ADR: [0037](../../../docs/adr/0037-keymap-multi-output.md).
-Design: [`design.md`](../../design.md) (emit uniqueness/overlap guard — decided, not open).
+Design: ``design.md`` (emit uniqueness/overlap guard — decided, not open).
 
 ## Requirements
 

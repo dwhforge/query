@@ -1,6 +1,6 @@
 # Spec: keymap-multi-output-adapters (delta)
 
-Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../docs/adr/0037-keymap-multi-output.md).
+Change: [`keymap-multi-output`](../../). ADR: [0037](../../../../../docs/adr/0037-keymap-multi-output.md).
 
 ## ADDED Requirements
 
@@ -27,7 +27,7 @@ Source maps SHALL bind several existing columns without creating them in the dat
 - **THEN** Save is refused
 
 ### Requirement: Query multi-output
-Query-backed maps SHALL choose outputs from the map query schema, keep a read-only grid, Refresh, and jump-to-query. Apply SHALL join the live relation (preview CTE / export `ref` of the exported model). Dependency edges, cycle detection, and query revision helpers from [ADR-0036](../../../../docs/adr/0036-query-backed-keymap.md) SHALL remain. Computed rows SHALL NOT be copied into `entries` or Apply snapshots. UI sample LIMIT SHALL NOT bound Apply or validation. Every declared output SHALL be covered by the ready NULL / uniqueness rules.
+Query-backed maps SHALL choose outputs from the map query schema, keep a read-only grid, Refresh, and jump-to-query. Apply SHALL join the live relation (preview CTE / export `ref` of the exported model). Dependency edges, cycle detection, and query revision helpers from [ADR-0036](../../../../../docs/adr/0036-query-backed-keymap.md) SHALL remain. Computed rows SHALL NOT be copied into `entries` or Apply snapshots. UI sample LIMIT SHALL NOT bound Apply or validation. Every declared output SHALL be covered by the ready NULL / uniqueness rules.
 
 #### Scenario: Preview sample does not bound Apply
 - **GIVEN** a query-backed multi-output map whose grid shows a limited sample

@@ -2,7 +2,7 @@
 
 Scope is Matching Save acknowledgement only. PR-00B and PR-01–06 are not
 implemented. The assignment was checked against current HEAD; see the separate
-[assignment review and baseline](../../../docs/technical/assets/PR-00A-baseline.md).
+`assignment review and baseline`.
 
 ## Before / after responsibilities
 

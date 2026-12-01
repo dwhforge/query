@@ -33,31 +33,31 @@ neither is replaced by the shared batch review. No detachment or output rebindin
 
 | Existing location | Observed behavior | Recommended change |
 |---|---|---|
-| [Matching session/model](../../../src/app/matching/types.ts:44) | String-only candidates/keys, proposal provenance, separate decisions | Extend this model, not a parallel batch session |
-| [Matching review](../../../src/components/MatchingWorkspace.tsx:46) | Existing table/detail/final diff; Mapping Save callback | Keep UI owner; add producer/run/commit callbacks and Basic/Advanced plan disclosure |
-| [Live trial gate](../../../src/components/MatchingWorkspace.tsx:424) | Ordinary UI reports unavailable | Replace only when its real producer is wired; preserve demo policy |
-| [Plan defaults](../../../src/app/matching/planDefaults.ts:45) | Outputs currently copy preferred target identity | JOIN defaults must copy ordered right-side JOIN keys; identity remains independent |
-| [Lens Matching entry](../../../src/App.tsx:5748) | Captures JOIN and parent metadata, creates separate contextual session | Route Find Matches into this existing tab owner; capture immutable commit binding |
-| [Lens batch mounting](../../../src/components/JoinLens.tsx:2307) | Mounts separate batch component | Remove competing review once shared Basic gate passes |
-| [Batch retrieval](../../../src/components/JoinLensAuto.tsx:117) | Real existing tuple fuzzy bridge call | Move orchestration into matching scenario adapter; keep existing Rust scorer |
-| [Batch LLM](../../../src/components/JoinLensAuto.tsx:161) and [helpers](../../../src/lib/joinLensBatch.ts:138) | Bounded grouped prompt/parser and guarded merges | Reuse algorithms with shared model input/output; no retained mutable legacy queue |
-| [Review decisions/bulk](../../../src/app/matching/reviewLogic.ts:166) | State-based bulk and mutable suggestion when choosing alternative | One decision reducer; keep producer evidence immutable; replace permissive bulk with evidence-based eligibility |
-| [Batch eligibility](../../../src/lib/joinLensBatch.ts:85) | Checks every competitor and right coverage | Preserve policy in shared review selector; do not round-trip decisions into legacy state |
-| [Contextual trial adapter](../../../src/app/matching/runTrial.ts:127) | Accepts actual caller rows; result mapping drops fields/evidence | Reuse trial/retrieval with verified Host inputs and lossless field/score evidence |
-| [Contextual retrieval](../../../crates/dwh-engine/src/matching/retrieve.rs:194) | Pure in-memory ranking, no actual source acquisition | Keep algorithm; add bounded Host acquisition/orchestration, not another matcher |
-| [Host matching gates](../../../crates/dwh-host/src/commands/matching.rs:35) | Stateless retrieve/validate over supplied candidates | Bind live acquisition/evidence to Host-owned verification; do not label supplied arrays as a server-owned registry |
-| [Batch planner](../../../src/app/keyMap/tupleMapping.ts:13) | Private map preparation + exact tuple/readiness gates | Reuse for both JOIN-bound producer outputs |
-| [Batch App commit](../../../src/App.tsx:3290) | Atomic fold but resolves current Lens target | Factor explicit session-bound target argument; never read current selection for authority |
-| [Reducer receipt handling](../../../src/App.tsx:1575) and [receipt type](../../../src/lib/joinLensBatchCommit.ts:2) | Commit acknowledgement and shifted JOIN identity | Reuse transaction receipt in Matching session; preserve exact transition/ABA guards |
-| [Batch acknowledgement UI](../../../src/components/JoinLensAuto.tsx:30) | Protects own context transition, explicit refresh | Move behavior into existing Matching lifecycle; do not remount away a pending receipt |
-| [Mapping-only persistence](../../../src/app/matching/persistSave.ts:89) | Seed/source Save acknowledgement, independent of Apply | Keep for pre-existing Mapping entry; never chain it before JOIN-bound Apply |
+| [Matching session/model](../../../packages/ui/src/app/matching/types.ts:44) | String-only candidates/keys, proposal provenance, separate decisions | Extend this model, not a parallel batch session |
+| [Matching review](../../../packages/ui/src/components/MatchingWorkspace.tsx:46) | Existing table/detail/final diff; Mapping Save callback | Keep UI owner; add producer/run/commit callbacks and Basic/Advanced plan disclosure |
+| [Live trial gate](../../../packages/ui/src/components/MatchingWorkspace.tsx:424) | Ordinary UI reports unavailable | Replace only when its real producer is wired; preserve demo policy |
+| [Plan defaults](../../../packages/ui/src/app/matching/planDefaults.ts:45) | Outputs currently copy preferred target identity | JOIN defaults must copy ordered right-side JOIN keys; identity remains independent |
+| [Lens Matching entry](../../../packages/ui/src/App.tsx:5748) | Captures JOIN and parent metadata, creates separate contextual session | Route Find Matches into this existing tab owner; capture immutable commit binding |
+| [Lens batch mounting](../../../packages/ui/src/components/JoinLens.tsx:2307) | Mounts separate batch component | Remove competing review once shared Basic gate passes |
+| `Batch retrieval` | Real existing tuple fuzzy bridge call | Move orchestration into matching scenario adapter; keep existing Rust scorer |
+| `Batch LLM` and [helpers](../../../packages/ui/src/lib/joinLensBatch.ts:138) | Bounded grouped prompt/parser and guarded merges | Reuse algorithms with shared model input/output; no retained mutable legacy queue |
+| [Review decisions/bulk](../../../packages/ui/src/app/matching/reviewLogic.ts:166) | State-based bulk and mutable suggestion when choosing alternative | One decision reducer; keep producer evidence immutable; replace permissive bulk with evidence-based eligibility |
+| [Batch eligibility](../../../packages/ui/src/lib/joinLensBatch.ts:85) | Checks every competitor and right coverage | Preserve policy in shared review selector; do not round-trip decisions into legacy state |
+| [Contextual trial adapter](../../../packages/ui/src/app/matching/runTrial.ts:127) | Accepts actual caller rows; result mapping drops fields/evidence | Reuse trial/retrieval with verified Host inputs and lossless field/score evidence |
+| [Contextual retrieval](../../../backend/crates/dwh-engine/src/matching/retrieve.rs:194) | Pure in-memory ranking, no actual source acquisition | Keep algorithm; add bounded Host acquisition/orchestration, not another matcher |
+| [Host matching gates](../../../backend/crates/dwh-host/src/commands/matching.rs:35) | Stateless retrieve/validate over supplied candidates | Bind live acquisition/evidence to Host-owned verification; do not label supplied arrays as a server-owned registry |
+| `Batch planner` | Private map preparation + exact tuple/readiness gates | Reuse for both JOIN-bound producer outputs |
+| [Batch App commit](../../../packages/ui/src/App.tsx:3290) | Atomic fold but resolves current Lens target | Factor explicit session-bound target argument; never read current selection for authority |
+| [Reducer receipt handling](../../../packages/ui/src/App.tsx:1575) and [receipt type](../../../packages/ui/src/lib/joinLensBatchCommit.ts:2) | Commit acknowledgement and shifted JOIN identity | Reuse transaction receipt in Matching session; preserve exact transition/ABA guards |
+| `Batch acknowledgement UI` | Protects own context transition, explicit refresh | Move behavior into existing Matching lifecycle; do not remount away a pending receipt |
+| `Mapping-only persistence` | Seed/source Save acknowledgement, independent of Apply | Keep for pre-existing Mapping entry; never chain it before JOIN-bound Apply |
 
 ## 2. Concrete authoritative model
 
-Extend [MatchingProposalView](../../../src/app/matching/types.ts:58),
-[MatchingCandidateView](../../../src/app/matching/types.ts:44),
-[MatchingDecisionView](../../../src/app/matching/types.ts:80) and
-[MatchingTabSession](../../../src/app/matching/types.ts:128). Producer wire DTOs
+Extend [MatchingProposalView](../../../packages/ui/src/app/matching/types.ts:58),
+[MatchingCandidateView](../../../packages/ui/src/app/matching/types.ts:44),
+[MatchingDecisionView](../../../packages/ui/src/app/matching/types.ts:80) and
+[MatchingTabSession](../../../packages/ui/src/app/matching/types.ts:128). Producer wire DTOs
 remain adapters, not UI state. Suggested fields below are implementation contracts
 to add in those existing types; they do not describe already implemented fields.
 
@@ -72,11 +72,11 @@ to add in those existing types; they do not describe already implemented fields.
 | View status | Derive proposed/ambiguous/incomplete/confirmed/deferred/rejected/stale/saved from evidence, ledger and acknowledged receipt; retain existing filter vocabulary through selectors rather than a second status writer |
 
 Nullable parts use the same structured value semantics as the
-[Rust tuple report](../../../crates/dwh-engine/src/join_fuzzy.rs:119). The current
+[Rust tuple report](../../../backend/crates/dwh-engine/src/join_fuzzy.rs:119). The current
 wire uses nullable strings after SQL casts, not rich SQL scalar types: preserve
 that exact null/string distinction, do not claim numeric/date type fidelity.
 Use canonical structured-array encoding for lookup tokens. The current
-[NUL-joined token](../../../src/app/matching/types.ts:176) cannot safely distinguish
+[NUL-joined token](../../../packages/ui/src/app/matching/types.ts:176) cannot safely distinguish
 arbitrary embedded delimiters; migrate matching-only token consumers together,
 including replacement keys and final diff. Do not change stored Mapping IR.
 
@@ -100,7 +100,7 @@ edits invalidate affected review; do not automatically rerun or drop dirty work.
 
 1. Call existing real tuple fuzzy retrieval with the captured JOIN context and
    optional focused source, using the existing full-tuple bridge path from
-   [batch retrieval](../../../src/components/JoinLensAuto.tsx:117).
+   `batch retrieval`.
 2. Validate ordered alignment/arity against the binding. Adapt every retrieved
    source/right tuple and every scored competitor, retaining counts, nullability,
    mean/field scores and truncation. Display only bounded initial alternatives;
@@ -124,8 +124,8 @@ renamed as contextual columns. Record source/target schema and acquisition scope
 Acquire only the union of key, comparison, identity and output fields through a
 narrow Host request bound to original JOIN + confirmed plan. Resolve actual left
 input after all preceding transforms and right consumed query output, reusing
-[JOIN input preparation](../../../crates/dwh-engine/src/join_prepare.rs:397) and
-[existing tuple acquisition pattern](../../../crates/dwh-engine/src/join_fuzzy.rs:190).
+[JOIN input preparation](../../../backend/crates/dwh-engine/src/join_prepare.rs:397) and
+[existing tuple acquisition pattern](../../../backend/crates/dwh-engine/src/join_fuzzy.rs:190).
 The nearest FromQuery default is display guidance, not authority to skip Filter,
 Derive, Rename, Normalize or Apply steps preceding this JOIN.
 
@@ -146,13 +146,13 @@ ordinary preview or the Basic 200-tuple report. Respect existing execution
 ownership/cancellation and clear evidence on project/connection changes.
 
 Feed acquired actual rows into
-[runMatchingTrial](../../../src/app/matching/runTrial.ts:127) and existing
-[matching retrieval](../../../crates/dwh-engine/src/matching/retrieve.rs:194).
+[runMatchingTrial](../../../packages/ui/src/app/matching/runTrial.ts:127) and existing
+[matching retrieval](../../../backend/crates/dwh-engine/src/matching/retrieve.rs:194).
 Return/join original Host acquisition fields by exact source/candidate IDs instead
 of the current synthetic key labels and ID-only candidate display. Preserve the
 actual LLM allowlist map, currently omitted by the session adapter. Reuse existing
-[semantic expansion](../../../src/app/matching/semanticExpand.ts) and
-[ranking](../../../src/app/matching/llmRank.ts) only with the verified live field
+[semantic expansion](../../../packages/ui/src/app/matching/semanticExpand.ts) and
+[ranking](../../../packages/ui/src/app/matching/llmRank.ts) only with the verified live field
 snapshot, remaining budget and user permission. No fixture-derived target snapshot.
 
 **Required correctness gate before Advanced enablement:** inspected contextual
@@ -169,7 +169,7 @@ disabled. This is repair/reuse of the existing engine, not a replacement engine.
 
 ## 4. Candidate verification and JOIN-bound commit
 
-The current [Host accept API](../../../crates/dwh-host/src/commands/matching.rs:99)
+The current [Host accept API](../../../backend/crates/dwh-host/src/commands/matching.rs:99)
 constructs its candidate registry from the request. It validates consistency, but
 does not establish that arbitrary caller candidate bodies came from a live query.
 The batch handler also accepts materialized selections. Do not claim either is
@@ -231,7 +231,7 @@ coverage and unknown evidence without claiming dataset-wide freshness or confide
    provenance deduplication, incomplete/unknown evidence, late reply preservation,
    conservative bulk count/undo and no preselection.
 2. Basic existing Matching UI + explicit JOIN-bound atomic commit. Adapt the real
-   [batch Electron journey](../../../e2e/electron/join-batch-save.spec.ts) to use
+   [batch Electron journey](../../../frontend/e2e/electron/join-batch-save.spec.ts) to use
    the actual Matching tab: CSV/Rust fuzzy, bounded loopback LLM, multi-source
    acceptance, old-or-complete project publication, execute, Save, fresh-process
    reopen and equal execution. Verify rightOn differs from candidate ID and from

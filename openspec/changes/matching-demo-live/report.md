@@ -20,15 +20,15 @@ requirements are merged into [Matching workspace SoT](../../specs/matching-works
 
 | File | Responsibility after PR-00B |
 |---|---|
-| [types](../../../src/app/matching/types.ts) | In-process execution mode; ordinary constructor always defaults to live |
-| [execution policy](../../../src/app/matching/executionPolicy.ts) | Detached demo construction, shared live-unavailable copy and demo/fixture write refusal |
-| [trial execution](../../../src/app/matching/runTrial.ts) | Explicit demo branch; fixture loader rejects live sessions; missing live plan/input rejects; host errors propagate without fixture fallback |
-| [Matching UI](../../../src/components/MatchingWorkspace.tsx) | No unconditional fixture trial; blank rather than sample plan at Mapping entry; persistent data-origin disclosure; demo-only trial and blocked write/review labels |
-| [App](../../../src/App.tsx) | Six-line import/callback integration opens a separate demo tab; preserves existing live draft/map/Lens context |
-| [persistence](../../../src/app/matching/persistSave.ts) | Refuses demo/fixture data before context reads, planning or writes; includes mode in PR-00A async save revision |
-| [trial tests](../../../src/app/matching/runTrial.test.ts) | Live missing/empty/error/cancelled/empty-host behavior, host input forwarding, confirmed-draft retention and reproducible offline demo |
-| [persistence tests](../../../src/app/matching/persistSave.test.ts) | Existing save contracts with independent synthetic evidence; origin refusal before dependency calls; mode invalidates save revision |
-| [Electron cases](../../../e2e/electron/matching-save.spec.ts) | Four real save-path regressions use independent synthetic evidence; two additional demo/live boundary cases; explicit dirty-state teardown retained |
+| [types](../../../packages/ui/src/app/matching/types.ts) | In-process execution mode; ordinary constructor always defaults to live |
+| [execution policy](../../../packages/ui/src/app/matching/executionPolicy.ts) | Detached demo construction, shared live-unavailable copy and demo/fixture write refusal |
+| [trial execution](../../../packages/ui/src/app/matching/runTrial.ts) | Explicit demo branch; fixture loader rejects live sessions; missing live plan/input rejects; host errors propagate without fixture fallback |
+| [Matching UI](../../../packages/ui/src/components/MatchingWorkspace.tsx) | No unconditional fixture trial; blank rather than sample plan at Mapping entry; persistent data-origin disclosure; demo-only trial and blocked write/review labels |
+| [App](../../../packages/ui/src/App.tsx) | Six-line import/callback integration opens a separate demo tab; preserves existing live draft/map/Lens context |
+| `persistence` | Refuses demo/fixture data before context reads, planning or writes; includes mode in PR-00A async save revision |
+| [trial tests](../../../packages/application/src/matching/runTrial.test.ts) | Live missing/empty/error/cancelled/empty-host behavior, host input forwarding, confirmed-draft retention and reproducible offline demo |
+| `persistence tests` | Existing save contracts with independent synthetic evidence; origin refusal before dependency calls; mode invalidates save revision |
+| [Electron cases](../../../frontend/e2e/electron/matching-save.spec.ts) | Four real save-path regressions use independent synthetic evidence; two additional demo/live boundary cases; explicit dirty-state teardown retained |
 | [OpenSpec index](../../README.md) and this change packet | ADR linkage, merged contracts, completed tasks and evidence/limits |
 
 ## New contracts
@@ -111,7 +111,7 @@ rerun; no Rust source changed.
   restart / export journey is claimed.
 - The broad Electron suite was not rerun in PR-00B. Its documented baseline is
   33 passed, 2 failed, 2 skipped; the flagship comparison and source-key `to`
-  failures are not fixed by this slice. See [PR-00A baseline](../../../docs/technical/assets/PR-00A-baseline.md).
+  failures are not fixed by this slice. See `PR-00A baseline`.
 - For PR-01 extraction, preserve execution mode through all tab/ref/session
   transformations, retain the shared persistence refusal and save revision,
   and keep demo construction separate from live entry. Do not infer data origin

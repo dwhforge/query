@@ -13,10 +13,10 @@ Completed delta is merged into [workspace-tabs SoT](../../specs/workspace-tabs/s
 
 | File | Before | After |
 |---|---|---|
-| [App](../../../src/App.tsx) | Overloaded active string, reserved service names, raw map IDs, Matching prefix and inline close/fallback | Typed navigation value, transition applier, existing owner-derived dirty confirmation and existing Join/Lens return effects |
-| [Tab transitions](../../../src/app/workbench/tabs.ts) | Absent | Small pure navigation-only union, kind-tagged tuple keys, open/activate/close/reset; no documents, effects, dirty store or framework |
-| [Transition units](../../../src/app/workbench/tabs.test.ts) | Absent | Collision/escaping, duplicate open, unknown activation, dirty cancel/discard, active/inactive close, neighbor fallback, immutable reset |
-| [Electron tabs](../../../e2e/electron/workspace-tabs.spec.ts) | Absent | Five real mounted UI lifecycle cases using the existing isolated harness |
+| [App](../../../packages/ui/src/App.tsx) | Overloaded active string, reserved service names, raw map IDs, Matching prefix and inline close/fallback | Typed navigation value, transition applier, existing owner-derived dirty confirmation and existing Join/Lens return effects |
+| [Tab transitions](../../../packages/ui/src/app/workbench/tabs.ts) | Absent | Small pure navigation-only union, kind-tagged tuple keys, open/activate/close/reset; no documents, effects, dirty store or framework |
+| [Transition units](../../../packages/ui/src/app/workbench/tabs.test.ts) | Absent | Collision/escaping, duplicate open, unknown activation, dirty cancel/discard, active/inactive close, neighbor fallback, immutable reset |
+| [Electron tabs](../../../frontend/e2e/electron/workspace-tabs.spec.ts) | Absent | Five real mounted UI lifecycle cases using the existing isolated harness |
 | [OpenSpec packet](proposal.md) and [index](../../README.md) | No PR-01 contract | Focused reviewed scope, completed tasks, merged contract and evidence |
 
 Mapping documents and dirty-delta/editor APIs remain in the existing App-owned
@@ -91,11 +91,11 @@ Run history is not hidden:
 3. Verification rerun with unchanged runtime/tests: **24 passed**. The transient
    failure remains a stability observation, not proof the race cannot recur.
 
-Local logs: [build](../../../../../../tmp/pr01-build-final.log),
-[units](../../../../../../tmp/pr01-unit-final.log),
-[verified Electron](../../../../../../tmp/pr01-electron-verified.log),
-[first Electron attempt](../../../../../../tmp/pr01-electron.log), and
-[second Electron attempt](../../../../../../tmp/pr01-electron-final.log).
+Local logs: `build`,
+`units`,
+`verified Electron`,
+`first Electron attempt`, and
+`second Electron attempt`.
 Logs and exit-marker files are local evidence, not committed artifacts.
 
 ## Limits and manual gaps

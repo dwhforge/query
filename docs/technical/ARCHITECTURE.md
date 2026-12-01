@@ -90,8 +90,15 @@ Local sidecar binary: framed JSON-RPC over Unix socket (default) or TCP, Tokio a
 | Query editing legality / graph authority | Rust domain commands; Application sequences UX |
 | Mapping / Matching decisions | Rust authorize / merge / apply paths; UI drafts only |
 | Application snapshots | Application holds UI/working copies; Host re-validates on mutation |
-| Revision-safe async acceptance | Clients correlate by RPC `id`; supersession/cancel use structured errors ([ADR-0031](../adr/0031-execution-lifecycle.md)) |
 | Preview rows | Ephemeral ≤ sample/full limits; never durable project payload |
+
+### Async acceptance (three distinct mechanisms)
+
+1. **RPC correlation** — Framed replies carry request `id`. That associates a response with a request on the wire. It does **not** prove the Project snapshot is still current.
+2. **UI / Application stale-result handling** — Controllers keep a request/operation generation (e.g. preview `requestGen`, tab ABA). When a newer operation supersedes an older one, late replies are ignored even if the RPC `id` matched an earlier call ([ADR-0031](../adr/0031-execution-lifecycle.md)).
+3. **Project revision / CAS** — Mutating Host commands (notably `query_edit`) may carry `expectedRevision`. Rust accepts the edit only against that snapshot; Application `acceptQueryEditResult` also refuses applying a Host result onto a newer local Project. This is **per-command CAS**, not a global multi-resource transaction.
+
+Limitations: cancel/supersession do not roll back committed mutations; preview cache and pending heavy lanes follow Host concurrency rules; not every read path is revision-gated.
 
 Invariants: Workspace AST is SoT for visual editing; DuckDB SQL and dbt are projections ([ADR-0004](../adr/0004-two-way-visual-text.md) H0). Raw table data is not sent to an LLM.
 

@@ -7,10 +7,10 @@ amendments; no further approval gate was introduced.
 
 ## Delivered implementation
 
-- The existing [Matching workspace](../../../src/components/MatchingWorkspace.tsx)
-  now composes focused [record values](../../../src/components/matching/RecordValues.tsx),
-  [relationship browser](../../../src/components/matching/RelationshipBrowser.tsx) and
-  [inspector](../../../src/components/matching/RelationshipInspector.tsx). The
+- The existing [Matching workspace](../../../packages/ui/src/components/MatchingWorkspace.tsx)
+  now composes focused [record values](../../../packages/ui/src/components/matching/RecordValues.tsx),
+  [relationship browser](../../../packages/ui/src/components/matching/RelationshipBrowser.tsx) and
+  [inspector](../../../packages/ui/src/components/matching/RelationshipInspector.tsx). The
   workspace shrank from 2,021 to approximately 1,600 lines rather than absorbing
   another subsystem. No new engine, global store, RPC, durable draft or broad App
   ownership refactor was added.
@@ -28,7 +28,7 @@ amendments; no further approval gate was introduced.
   input keys inhabit a distinct namespace in that same list: transformations do
   not magically recover original aliases. Authorities, counts and coverage are
   separate and non-additive. Saved-only/executed-only records are read-only.
-- [Sparse selectors](../../../src/app/matching/relationships.ts) reference acquired
+- [Sparse selectors](../../../packages/ui/src/app/matching/relationships.ts) reference acquired
   records and stored edges, not a Cartesian product. Review projection preserves
   unchanged collection identity; focus/search/panel changes do not rebuild the
   graph. The 10,000-source/edge unit probe measured **21.2 ms** in the final unit
@@ -36,12 +36,12 @@ amendments; no further approval gate was introduced.
   candidate/target/related lists to 20 rows; source paging remains the existing
   policy. Executed samples are capped at 50. Caches retain at most 8 executed-key
   replies and 16 source-scoped lookup pages. Full UI heap profiling is not claimed.
-- The [shared pure resolver](../../../src/app/keyMap/tupleMapping.ts) preserves
+- The `shared pure resolver` preserves
   batch attached-map preference, exact generated name/schema and storage policy.
   Direct Suggest Right retains its historical selection behavior. Compatible seed
   definitions are a read-only projection, separate from the frozen write baseline;
   source/query/ref/range baselines are explicitly unavailable, never empty-complete.
-- The narrow [App port](../../../src/App.tsx) delegates explicit actual inspection
+- The narrow [App port](../../../packages/ui/src/App.tsx) delegates explicit actual inspection
   to the existing key explanation RPC against the original JOIN, with pre/post
   context checks. Full LEFT/RIGHT/result row counts and timestamped bounded LEFT
   examples are distinct from proposals and from historical previews. Intent epochs,
@@ -84,11 +84,11 @@ cold reopen. Browser/component fixtures supplement, never replace, that evidence
 
 ### New real integration assertions
 
-[Workbench journeys](../../../e2e/electron/matching-workbench.spec.ts) cover the
+[Workbench journeys](../../../frontend/e2e/electron/matching-workbench.spec.ts) cover the
 vendor workflow above, 60 LEFT input rows / 2 RIGHT input rows / 120 result rows
 with only 50 sampled LEFT rows, and held real executed replies after focus ABA,
 context ABA, project replacement and close. These cannot install evidence, decide
-or publish. The [residual journey](../../../e2e/electron/matching-residual.spec.ts)
+or publish. The [residual journey](../../../frontend/e2e/electron/matching-residual.spec.ts)
 now takes a zero-soft-score, beyond-shortlist manual lookup through RIGHT focus
 before the same explicit confirmation and final Host page replay/cold reopen.
 Existing stale-context, failed private Apply, both Save/write orderings, LLM,

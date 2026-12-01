@@ -14,13 +14,13 @@ Delivered delta is merged into [project lifecycle SoT](../../specs/project-lifec
 
 | File | Before | After |
 |---|---|---|
-| [App](../../../src/App.tsx) | Dirty baseline, persistence normalization, Save/Save As, permission/staging, Recent pruning, replacement reset and export-map refresh orchestration | Live-owner/effect adapters, chooser rendering and controller entry calls; existing reducer and document owners remain |
-| [Controller](../../../src/app/projectController.ts) | Absent | Baseline, normalized snapshot, separate owner dirty reads, single-flight gates, Save acknowledgement, UID/path policy, Open/Recent/lab staging, committed application and guarded export refresh |
-| [Session reset](../../../src/app/projectSessionReset.ts) | Inline incomplete reset in App | Explicit testable reset contract: typed navigation, old editor owners, selected query/step, preview/model/diagnostics/preparation/check state and project-owned lab task |
-| [Existing lifecycle core](../../../src/app/projectLifecycle.ts) | Pure lab constructor, canonical fingerprint and permission/staging guard | **Unchanged**, reused by controller; not rewritten or replaced |
-| [Controller units](../../../src/app/projectController.test.ts) | Absent | Deferred picker/write/load/MRU/export refresh races with independent project/draft/mutation owners |
-| [Reset units](../../../src/app/projectSessionReset.test.ts) | Absent | Explicit setter contract, typed navigation destinations, Help Lab retention, stale request invalidation and task ownership |
-| [Electron lifecycle](../../../e2e/electron/help-lab-switch.spec.ts) | Existing 13 mounted scenarios | Same scenarios plus deterministic held-preview completion proving failed Open remains visible |
+| [App](../../../packages/ui/src/App.tsx) | Dirty baseline, persistence normalization, Save/Save As, permission/staging, Recent pruning, replacement reset and export-map refresh orchestration | Live-owner/effect adapters, chooser rendering and controller entry calls; existing reducer and document owners remain |
+| [Controller](../../../packages/ui/src/app/projectController.ts) | Absent | Baseline, normalized snapshot, separate owner dirty reads, single-flight gates, Save acknowledgement, UID/path policy, Open/Recent/lab staging, committed application and guarded export refresh |
+| [Session reset](../../../packages/ui/src/app/projectSessionReset.ts) | Inline incomplete reset in App | Explicit testable reset contract: typed navigation, old editor owners, selected query/step, preview/model/diagnostics/preparation/check state and project-owned lab task |
+| [Existing lifecycle core](../../../packages/ui/src/app/projectLifecycle.ts) | Pure lab constructor, canonical fingerprint and permission/staging guard | **Unchanged**, reused by controller; not rewritten or replaced |
+| [Controller units](../../../packages/ui/src/app/projectController.test.ts) | Absent | Deferred picker/write/load/MRU/export refresh races with independent project/draft/mutation owners |
+| [Reset units](../../../packages/ui/src/app/projectSessionReset.test.ts) | Absent | Explicit setter contract, typed navigation destinations, Help Lab retention, stale request invalidation and task ownership |
+| [Electron lifecycle](../../../frontend/e2e/electron/help-lab-switch.spec.ts) | Existing 13 mounted scenarios | Same scenarios plus deterministic held-preview completion proving failed Open remains visible |
 
 The controller is not a thin wrapper around App orchestration: it owns the full
 scenario and operation flags. It does not own a second copy of Project or
@@ -100,11 +100,11 @@ Run history is retained, not presented as all-green from the outset:
 4. Final run with unchanged runtime and corrected harness: **24 passed**.
 
 Local evidence (not repository artifacts):
-[production build](../../../../../../tmp/pr02-build-verified.log),
-[units](../../../../../../tmp/pr02-unit-verified.log),
-[final Electron](../../../../../../tmp/pr02-electron-final.log),
-[first Electron](../../../../../../tmp/pr02-electron.log),
-[second Electron](../../../../../../tmp/pr02-electron-verified.log).
+`production build`,
+`units`,
+`final Electron`,
+`first Electron`,
+`second Electron`.
 
 ## Limits and manual gaps
 

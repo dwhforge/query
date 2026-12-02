@@ -3,6 +3,8 @@
 //! A future `dwhforge-matching` adapter replaces this comparison executor,
 //! not the SQL source acquisition, review/publication, or UI progress protocol.
 use crate::DbSession;
+use crate::key_match::{CandidateSearch, FuzzyPair, KeyMatchOptions, MatchPolicy, MatchRecord};
+use super::retrieve::{MatchingCandidateScore, MatchingSourceRow, MatchingTargetRow};
 use super::types::MatchingPlan;
 use super::scoring_sql::{hard_predicate, score_expression, norm};
 use crate::matching_dataset::{DatasetMatchingRequest, DatasetMatchingPage, DatasetMatchRow};
@@ -11,7 +13,7 @@ use dwh_pipeline::quote_ident;
 const TOP_K: u64 = 30;
 
 /// Algorithm boundary. Only typed results cross this interface; SQL belongs
-/// exclusively to the current SqlMatchingExecutor implementation. In particular
+/// exclusively to the current DwhMatchingExecutor implementation. In particular
 /// non-SQL matchers may prepare indexes and run models without expressing them
 /// as DuckDB predicates. The Host owns data acquisition and Review decisions.
 #[derive(Clone, Debug)]
@@ -34,6 +36,18 @@ pub(crate) trait PreparedMatchingRun: Send + Sync {
 }
 
 pub(crate) trait MatchingExecutor: Send + Sync {
+    /// Native (non-SQL) entry points; all callers select the same executor.
+    /// Policies are explicit, so Join typo guards and dictionary label scoring
+    /// do not silently change when the engine implementation changes.
+    fn normalize_native_label(&self, label: &str) -> String;
+    fn match_native_keys(&self, left: &[MatchRecord], right: &[MatchRecord],
+                         options: KeyMatchOptions, policy: MatchPolicy, search: CandidateSearch)
+        -> Vec<FuzzyPair>;
+    fn score_join_tuple(&self, left: &[Option<String>], right: &[Option<String>])
+        -> (Option<f64>, Vec<Option<f64>>);
+    fn score_advanced_pair(&self, plan: &MatchingPlan, src: &MatchingSourceRow,
+                           target: &MatchingTargetRow)
+        -> Result<Option<MatchingCandidateScore>, String>;
     /// Prepare one run over full, already-acquired LEFT/RIGHT datasets.
     fn prepare(&self, db: &DbSession, run_id: &str, req: &DatasetMatchingRequest,
                lt: &str, rt: &str) -> Result<(), String>;
@@ -46,11 +60,27 @@ pub(crate) trait MatchingExecutor: Send + Sync {
         -> Result<Box<dyn PreparedMatchingRun>,String>;
 }
 
-pub(crate) struct SqlMatchingExecutor;
-static SQL_EXECUTOR: SqlMatchingExecutor = SqlMatchingExecutor;
+pub(crate) struct DwhMatchingExecutor;
+static SQL_EXECUTOR: DwhMatchingExecutor = DwhMatchingExecutor;
 pub(crate) fn matching_executor() -> &'static dyn MatchingExecutor { &SQL_EXECUTOR }
 
-impl MatchingExecutor for SqlMatchingExecutor {
+impl MatchingExecutor for DwhMatchingExecutor {
+    fn normalize_native_label(&self, label: &str) -> String { super::native::normalize_label(label) }
+    fn match_native_keys(&self, left: &[MatchRecord], right: &[MatchRecord],
+                         options: KeyMatchOptions, policy: MatchPolicy, search: CandidateSearch)
+        -> Vec<FuzzyPair> {
+        super::native::native_match_keys(left, right, options, policy, search)
+    }
+    fn score_join_tuple(&self, left: &[Option<String>], right: &[Option<String>])
+        -> (Option<f64>, Vec<Option<f64>>) {
+        super::native::native_score_key_tuple(left, right)
+    }
+    fn score_advanced_pair(&self, plan: &MatchingPlan, src: &MatchingSourceRow,
+                           target: &MatchingTargetRow)
+        -> Result<Option<MatchingCandidateScore>, String> {
+        super::native::native_matching_pair_evidence(plan, src, target)
+    }
+
     fn prepare_left(&self, db: &DbSession, raw: &str, lt: &str,
                     plan: &MatchingPlan, left_fields: &[String]) -> Result<(), String> {
         let key_json = json_values("l", &plan.map_key_fields);

@@ -5,6 +5,7 @@ use super::caps::{
     LLM_CANDIDATES_PER_KEY, LOCAL_TARGET_UNIVERSE_ROWS, MASS_RUN_UNIQUE_KEYS,
     MAX_LLM_CALLS_PER_RUN, RETRIEVAL_SHORTLIST_PER_KEY, TRIAL_UNIQUE_KEYS,
 };
+use super::native::normalize;
 use super::types::{
     MatchingCandidate, MatchingFieldRole, MatchingPlan, MatchingProposal, MatchingProposalState,
     MatchingProvenance,
@@ -119,113 +120,11 @@ pub struct MatchingCandidateScore {
     pub field_scores: Vec<Option<f64>>,
 }
 
-/// Apply only explicitly supported plan operations, in the declared order.
-fn normalize(value: &str, operations: &[String]) -> String {
-    operations
-        .iter()
-        .fold(value.to_owned(), |value, op| match op.as_str() {
-            "trim" => value.trim().to_owned(),
-            "lower" => value.to_lowercase(),
-            "upper" => value.to_uppercase(),
-            "collapse_space" => value.split_whitespace().collect::<Vec<_>>().join(" "),
-            "ltrim_zeros" => value.trim_start_matches('0').to_owned(),
-            // The canonical plan normalization token is `casefold` (trim + case
-            // fold). Accept it as a case fold so the shared Basic/Advanced plan
-            // vocabulary is honored instead of refused. Identity/outputs are never
-            // normalized, so this only affects comparison values.
-            "casefold" => value.trim().to_lowercase(),
-            _ => unreachable!("normalization validated before retrieval"),
-        })
-}
-
-/// Strip common English legal / noise tokens for soft business-name compare.
-/// Tier‑1 only — no thesaurus. Semantic aliases are cascade Tier‑2 (LLM expand).
-fn business_core(s: &str) -> String {
-    let mut t = s.to_owned();
-    for noise in [
-        " limited",
-        " ltd.",
-        " ltd",
-        " llc.",
-        " llc",
-        " inc.",
-        " inc",
-        " corp.",
-        " corp",
-        " co.",
-        " company",
-        " international",
-        " division",
-        " div.",
-        " the ",
-    ] {
-        t = t.replace(noise, " ");
-    }
-    t.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let (n, m) = (a.len(), b.len());
-    if n == 0 {
-        return m;
-    }
-    if m == 0 {
-        return n;
-    }
-    if n > 48 || m > 48 {
-        return n.max(m);
-    }
-    let mut prev: Vec<usize> = (0..=m).collect();
-    let mut cur = vec![0; m + 1];
-    for i in 1..=n {
-        cur[0] = i;
-        for j in 1..=m {
-            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev[m]
-}
-
-fn field_score(src: &str, tgt: &str) -> f64 {
-    let a = src;
-    let b = tgt;
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
-    }
-    if a == b {
-        return 1.0;
-    }
-    let ca = business_core(&a);
-    let cb = business_core(&b);
-    if !ca.is_empty() && ca == cb {
-        return 0.95;
-    }
-    // Containment / shared prefix — typos and truncated labels.
-    if a.contains(b) || b.contains(a) || ca.contains(&cb) || cb.contains(&ca) {
-        return 0.85;
-    }
-    let min_l = ca.len().min(cb.len()).max(1);
-    let dist = levenshtein(&ca, &cb);
-    if dist * 100 / min_l <= 25 && min_l >= 4 {
-        return 0.8;
-    }
-    let min_raw = a.len().min(b.len());
-    let mut pref = 0;
-    for (x, y) in a.chars().zip(b.chars()) {
-        if x == y {
-            pref += 1;
-        } else {
-            break;
-        }
-    }
-    if min_raw > 0 && pref * 100 / min_raw >= 70 {
-        return 0.7;
-    }
-    0.0
+// Public legacy evidence endpoint delegates into the selected computation engine.
+// Neither Advanced Matching nor Join Lens owns an independent scorer.
+pub fn matching_pair_evidence(plan: &MatchingPlan, src: &MatchingSourceRow, target: &MatchingTargetRow)
+    -> Result<Option<MatchingCandidateScore>, String> {
+    super::processor::matching_executor().score_advanced_pair(plan, src, target)
 }
 
 fn key_cap(mode: MatchingRunMode) -> usize {
@@ -235,44 +134,9 @@ fn key_cap(mode: MatchingRunMode) -> usize {
     }
 }
 
-/// The same comparison contract for shortlist ranking and explicit human lookup.
-/// Soft cutoff is a retrieval policy, never an admissibility constraint.
-pub fn matching_pair_evidence(plan: &MatchingPlan, src: &MatchingSourceRow, target: &MatchingTargetRow)
-    -> Result<Option<MatchingCandidateScore>, String> {
-    for op in &plan.normalization {
-        if !matches!(op.as_str(), "trim" | "lower" | "upper" | "collapse_space" | "ltrim_zeros" | "casefold") {
-            return Err(format!("refused: unsupported normalization operation {op:?}"));
-        }
-    }
-    let mut total = 0.0;
-    let mut n = 0;
-    let mut field_scores = Vec::new();
-    for c in &plan.comparisons {
-        let sv = src.fields.get(&c.source_field).ok_or("Missing source comparison field")?;
-        let tv = target.fields.get(&c.target_field).ok_or("Missing target comparison field")?;
-        let sv = normalize(sv, &plan.normalization);
-        let tv = normalize(tv, &plan.normalization);
-        if c.role == MatchingFieldRole::HardConstraint && (sv.trim().is_empty() || tv.trim().is_empty() || sv != tv) {
-            return Ok(None);
-        }
-        field_scores.push(if c.role == MatchingFieldRole::SoftSignal {
-            let value = field_score(&sv, &tv); total += value; n += 1; Some(value)
-        } else { None });
-    }
-    Ok(Some(MatchingCandidateScore { candidate_id: format!("cand:{}", target.target_id),
-        score: (n > 0).then(|| total / n as f64), field_scores }))
-}
-
 /// Retrieve bounded candidates/proposals. Refuses silent full download over universe cap.
 pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetrieveResult, String> {
     let started = std::time::Instant::now();
-    if req.target_rows.len() > LOCAL_TARGET_UNIVERSE_ROWS {
-        return Err(format!(
-            "refused: target universe {} exceeds local cap {} — use server-side retrieval or reduce scope (no silent full download)",
-            req.target_rows.len(),
-            LOCAL_TARGET_UNIVERSE_ROWS
-        ));
-    }
     if req.plan.outputs.is_empty() {
         return Err("refused: plan outputs empty".into());
     }
@@ -311,7 +175,10 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
         }
     }
 
-    let cap = key_cap(req.mode);
+    let cap = match req.mode {
+        MatchingRunMode::Trial => key_cap(MatchingRunMode::Trial),
+        MatchingRunMode::Mass => req.source_rows.len(), // no hidden Mass prefix
+    };
     let keys_requested = req.source_rows.len();
     let (process, rest) = if req.source_rows.len() > cap {
         (&req.source_rows[..cap], req.source_rows.len() - cap)
@@ -364,49 +231,43 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
             field_scores: Vec<Option<f64>>,
         }
 
-        let mut ranks: Vec<Rank> = Vec::new();
-        for t in &req.target_rows {
-            scored += 1;
-            if let Some(evidence) = matching_pair_evidence(&req.plan, src, t)? {
-                ranks.push(Rank { target_id: t.target_id.clone(), score: evidence.score,
-                    field_scores: evidence.field_scores });
+        // Streaming full-RIGHT scoring: only the best K are held for a LEFT.
+        // This is exact Top-K under the current policy (not ANN retrieval).
+        // Ties keep original RIGHT input order, matching the old stable sort.
+        fn insert_rank(rows: &mut Vec<Rank>, candidate: Rank, limit: usize) {
+            let position = rows.iter().position(|r| r.score
+                .partial_cmp(&candidate.score).is_some_and(|order| order.is_lt()))
+                .unwrap_or(rows.len());
+            if position < limit {
+                rows.insert(position, candidate);
+                if rows.len() > limit { rows.pop(); }
             }
         }
-
-        ranks.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        let eligible_count = ranks
-            .iter()
-            .filter(|r| r.score.map_or(true, |s| s >= 0.7))
-            .count();
-        let mut shortlist: Vec<Rank> = ranks
-            .iter()
-            .filter(|r| r.score.map_or(true, |s| s >= 0.7))
-            .take(RETRIEVAL_SHORTLIST_PER_KEY)
-            .cloned()
-            .collect();
-
-        // Truncation/expand drive proposal *state* (IncompleteSearch).
-        // Shortlist that omits any acquired target additionally marks
-        // search_incomplete so high-confidence bulk cannot manufacture a gap
-        // from a proper subset of the right universe (E2E Advanced honest block).
-        // Hard-empty shortlists stay NoCandidates — those targets were evaluated.
+        let mut eligible_count = 0usize;
+        let mut shortlist: Vec<Rank> = Vec::with_capacity(RETRIEVAL_SHORTLIST_PER_KEY);
+        let mut fallback: Vec<Rank> = Vec::with_capacity(RETRIEVAL_SHORTLIST_PER_KEY.min(10));
+        for t in &req.target_rows {
+            scored = scored.checked_add(1).ok_or("comparison metric exceeds u32; run smaller batches")?;
+            if let Some(evidence) = matching_pair_evidence(&req.plan, src, t)? {
+                let eligible = evidence.score.map_or(true, |s| s >= 0.7);
+                let rank = Rank { target_id: t.target_id.clone(), score: evidence.score,
+                    field_scores: evidence.field_scores };
+                if eligible {
+                    eligible_count += 1;
+                    insert_rank(&mut shortlist, rank, RETRIEVAL_SHORTLIST_PER_KEY);
+                } else if req.allow_expand {
+                    insert_rank(&mut fallback, rank, RETRIEVAL_SHORTLIST_PER_KEY.min(10));
+                }
+            }
+        }
         let truncated = eligible_count > RETRIEVAL_SHORTLIST_PER_KEY;
         let mut incomplete = truncated;
-        if shortlist.is_empty() && req.allow_expand && !ranks.is_empty() {
-            // Relax the soft cutoff only. Hard failures never enter ranks.
-            shortlist = ranks
-                .iter()
-                .take(RETRIEVAL_SHORTLIST_PER_KEY.min(10))
-                .cloned()
-                .collect();
+        if shortlist.is_empty() && req.allow_expand && !fallback.is_empty() {
+            // Expansion never relaxes hard predicates; only soft cutoff.
+            shortlist = fallback;
             incomplete = true;
         }
-        let universe_uncovered = shortlist.len() < req.target_rows.len();
+        let universe_uncovered = eligible_count > shortlist.len();
 
         let pid = format!("prop:{}:{}", i, src.map_key.join("|"));
         let (state, proposed, alts) = if shortlist.is_empty() {
@@ -494,11 +355,11 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
         llm_retries: 0,
         duration_ms: started.elapsed().as_millis() as u64,
         stop_reason,
-        key_cap: cap as u32,
+        key_cap: cap.min(u32::MAX as usize) as u32,
         shortlist_per_key: RETRIEVAL_SHORTLIST_PER_KEY as u32,
         llm_per_key: LLM_CANDIDATES_PER_KEY as u32,
         max_llm_calls: req.llm_budget_remaining.min(MAX_LLM_CALLS_PER_RUN as u32),
-        local_universe: LOCAL_TARGET_UNIVERSE_ROWS as u32,
+        local_universe: req.target_rows.len().min(u32::MAX as usize) as u32,
     };
 
     Ok(MatchingRetrieveResult {
@@ -513,6 +374,7 @@ pub fn matching_retrieve(req: MatchingRetrieveRequest) -> Result<MatchingRetriev
 #[cfg(test)]
 mod retrieve_tests {
     use super::*;
+    use super::super::native::field_score;
     use crate::matching::types::{
         MatchingAmbiguityPolicy, MatchingFieldRole, MatchingPlanComparison, MatchingScopeKind,
     };
@@ -545,7 +407,7 @@ mod retrieve_tests {
     }
 
     #[test]
-    fn refuses_oversize_universe() {
+    fn full_right_universe_is_accepted_without_a_hidden_cap() {
         let targets: Vec<_> = (0..LOCAL_TARGET_UNIVERSE_ROWS + 1)
             .map(|i| MatchingTargetRow {
                 target_id: i.to_string(),
@@ -553,7 +415,7 @@ mod retrieve_tests {
                 output_values: vec![i.to_string()],
             })
             .collect();
-        let err = matching_retrieve(MatchingRetrieveRequest {
+        let out = matching_retrieve(MatchingRetrieveRequest {
             session_id: "s".into(),
             plan: plan(),
             mode: MatchingRunMode::Trial,
@@ -563,8 +425,34 @@ mod retrieve_tests {
             allow_expand: false,
         evidence_revision: 1,
         })
-        .unwrap_err();
-        assert!(err.to_string().contains("local cap"), "{err}");
+        .unwrap();
+        assert_eq!(out.metrics.keys_unprocessed, 0);
+        assert_eq!(out.candidates.len(), LOCAL_TARGET_UNIVERSE_ROWS + 1);
+    }
+
+    #[test]
+    fn scans_right_beyond_legacy_cap_for_actual_match() {
+        let req = MatchingRetrieveRequest {
+            session_id: "s".into(), plan: plan(), mode: MatchingRunMode::Mass,
+            source_rows: vec![MatchingSourceRow {
+                map_key: vec!["ACME".into(), "Europe".into()],
+                fields: [("provider".into(), "ACME".into()),
+                         ("region".into(), "Europe".into())].into_iter().collect(),
+                affected_source_rows: 1,
+            }],
+            target_rows: (0..=10_000).map(|i| MatchingTargetRow {
+                target_id: i.to_string(),
+                fields: [("name".into(), if i == 10_000 { "ACME".into() }
+                    else { format!("UNRELATED_{i}") }),
+                    ("region".into(), "Europe".into())].into_iter().collect(),
+                output_values: vec![i.to_string()],
+            }).collect(),
+            llm_budget_remaining: 220, allow_expand:false, evidence_revision: 1,
+        };
+        let result = matching_retrieve(req).unwrap();
+        assert_eq!(result.metrics.keys_unprocessed, 0);
+        assert_eq!(result.metrics.candidates_scored, 10_001);
+        assert_eq!(result.proposals[0].proposed_candidate_id.as_deref(), Some("cand:10000"));
     }
 
     #[test]
@@ -605,6 +493,27 @@ mod retrieve_tests {
         assert_eq!(out.metrics.keys_processed, TRIAL_UNIQUE_KEYS as u32);
         assert_eq!(out.metrics.keys_unprocessed, 5);
         assert_eq!(out.metrics.stop_reason.as_deref(), Some("key_cap"));
+    }
+
+    #[test]
+    fn mass_mode_processes_all_left_keys_beyond_legacy_200() {
+        let targets = vec![MatchingTargetRow { target_id:"one".into(),
+            fields: [("name".into(),"a1".into()),("region".into(),"Europe".into())]
+                .into_iter().collect(), output_values:vec!["one".into()] }];
+        let sources = (0..240).map(|i| MatchingSourceRow {
+            map_key:vec![format!("k{i}"),"Europe".into()],
+            fields:[("provider".into(),format!("k{i}")),("region".into(),"Europe".into())]
+                .into_iter().collect(), affected_source_rows:1,
+        }).collect();
+        let out=matching_retrieve(MatchingRetrieveRequest {
+            session_id:"s".into(),plan:plan(),mode:MatchingRunMode::Mass,
+            source_rows:sources,target_rows:targets,llm_budget_remaining:220,
+            allow_expand:false,evidence_revision:1,
+        }).unwrap();
+        assert_eq!(out.metrics.keys_requested,240);
+        assert_eq!(out.metrics.keys_processed,240);
+        assert_eq!(out.metrics.keys_unprocessed,0);
+        assert_eq!(out.proposals.len(),240);
     }
 
     #[test]

@@ -189,15 +189,8 @@ pub fn acquire_matching_join(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let target_sql = format!(
-        "SELECT {} FROM ({right_sql}) l LIMIT {}",
-        projection(&target_fields),
-        LOCAL_TARGET_UNIVERSE_ROWS + 1
-    );
+    let target_sql = format!("SELECT {} FROM ({right_sql}) l", projection(&target_fields));
     let raw_targets = query_rows(db, &target_sql, target_fields.len(), false)?;
-    if raw_targets.len() > LOCAL_TARGET_UNIVERSE_ROWS {
-        return Err(format!("refused: target exceeds local cap {LOCAL_TARGET_UNIVERSE_ROWS}; reduce scope or use server-side retrieval"));
-    }
     let target_occurrences = raw_targets.len();
     let mut target_rows: Vec<MatchingJoinTarget> = Vec::new();
     let mut identities = HashMap::new();
@@ -259,13 +252,16 @@ pub fn acquire_matching_join(
     };
     let cap = match mode {
         MatchingRunMode::Trial => TRIAL_UNIQUE_KEYS,
-        MatchingRunMode::Mass => MASS_RUN_UNIQUE_KEYS,
+        MatchingRunMode::Mass => usize::MAX, // all source groups, not an unreported prefix
     };
     let group = (1..=source_fields.len())
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    let sql = format!("SELECT {}, COUNT(*) FROM ({left_sql}) l {filter} GROUP BY {group} ORDER BY {group} LIMIT {}", projection(&source_fields), cap + 1);
+    let limit = if matches!(mode, MatchingRunMode::Trial) {
+        format!(" LIMIT {}", TRIAL_UNIQUE_KEYS + 1)
+    } else { String::new() };
+    let sql = format!("SELECT {}, COUNT(*) FROM ({left_sql}) l {filter} GROUP BY {group} ORDER BY {group}{limit}", projection(&source_fields));
     let rows = query_rows(db, &sql, source_fields.len(), true)?;
     if rows.len() > cap {
         return Err(format!(
@@ -290,6 +286,8 @@ pub fn acquire_matching_join(
             affected_source_rows,
         });
     }
+    let actual_source_count = source_rows.len();
+    let actual_target_count = target_rows.len();
     Ok(MatchingJoinAcquisition {
         query_id: query_id.into(),
         join_index,
@@ -299,8 +297,8 @@ pub fn acquire_matching_join(
         target_fields,
         source_rows,
         target_rows,
-        source_key_cap: cap,
-        target_row_cap: LOCAL_TARGET_UNIVERSE_ROWS,
+        source_key_cap: if matches!(mode, MatchingRunMode::Trial) { cap } else { actual_source_count },
+        target_row_cap: actual_target_count,
         target_occurrences,
         complete: true,
     })

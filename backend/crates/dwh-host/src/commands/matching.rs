@@ -599,20 +599,22 @@ fn validate_join_snapshot(
 }
 
 fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], page: &MatchingLookupPage) -> Result<MatchingJoinLookupResult, RpcError> {
-    if page.text.chars().count() > 200 || page.offset > LOCAL_TARGET_UNIVERSE_ROWS || page.offset % 20 != 0 {
+    if page.text.chars().count() > 200 || page.offset > fresh.acquisition.target_rows.len() || page.offset % 20 != 0 {
         return Err(HostError::validation("Lookup text/page exceeds bounded search limits").into());
     }
     let source = fresh.acquisition.source_rows.iter().find(|r| r.map_key == source_parts)
         .ok_or_else(|| HostError::validation("Unknown lookup source tuple"))?;
     let text = page.text.to_lowercase();
-    let mut rows = Vec::new();
+    let mut candidates = Vec::with_capacity(20);
+    let mut total = 0usize;
     for t in &fresh.acquisition.target_rows {
         if !t.fields.values().chain(t.identity_values.iter()).chain(t.output_values.iter()).any(|v| v.to_lowercase().contains(&text)) { continue; }
         let target = dwh_engine::MatchingTargetRow { target_id: t.target_id.clone(), fields: t.fields.clone(), output_values: t.output_values.clone() };
         let score = dwh_engine::matching_pair_evidence(&fresh.plan, source, &target)
             .map_err(|e| HostError::validation(e))?;
         if let Some(score) = score {
-            rows.push(MatchingJoinLookupCandidate {
+            if total >= page.offset && candidates.len() < 20 {
+                candidates.push(MatchingJoinLookupCandidate {
                 candidate_id: score.candidate_id,
                 target_id: t.target_id.clone(),
                 output_values: t.output_values.clone(),
@@ -621,12 +623,11 @@ fn matching_lookup_page(fresh: &MatchingJoinSnapshot, source_parts: &[String], p
                 occurrences: t.occurrences,
                 score: score.score,
                 field_scores: score.field_scores,
-            });
+                });
+            }
+            total += 1;
         }
     }
-    rows.sort_by(|a, b| a.candidate_id.cmp(&b.candidate_id));
-    let total = rows.len();
-    let candidates: Vec<_> = rows.into_iter().skip(page.offset).take(20).collect();
     Ok(MatchingJoinLookupResult {
         session_id: fresh.session_id.clone(),
         run_id: fresh.run_id.clone(),

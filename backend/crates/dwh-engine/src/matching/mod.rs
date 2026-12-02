@@ -10,6 +10,7 @@ mod observe;
 mod retrieve;
 pub(crate) mod scoring_sql;
 pub(crate) mod processor;
+pub(crate) mod native;
 mod types;
 mod validate;
 

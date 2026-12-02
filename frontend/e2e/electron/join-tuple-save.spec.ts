@@ -81,15 +81,25 @@ for (const width of [1, 2, 3, 4, 5]) {
       await expect(candidates).toHaveCount(0);
       await rightPane.getByRole("button", { name: "Candidates", exact: true }).click();
       await expect(candidates.getByTestId("right-candidate").first()).toBeVisible();
-      await page.getByTestId("join-lens-right-pane").getByRole("button", { name: "Suggest…", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Suggest Right", exact: true });
-      await expect(dialog.getByRole("region", { name: "Source tuple" })).toContainText("UK");
-      await dialog.getByText("Search other records").click();
-      const manual = dialog.getByRole("region", { name: "Manual right search" });
-      await expect(manual).toContainText("ABC Limited");
-      await manual.getByRole("radio").first().check();
-      await dialog.getByRole("button", { name: "Add to mapping", exact: true }).click();
-      await expect(dialog).toBeHidden();
+      if (width === 2) {
+        // Direct selection must persist both ordered RIGHT values, not just [0].
+        const leftPane = page.getByTestId("join-lens-left-pane");
+        await leftPane.locator("button").filter({ hasText: "row0" }).first().click();
+        await rightPane.getByRole("button", { name: "No match", exact: true }).click();
+        await rightPane.locator("button").filter({ hasText: "ABC Limited" }).first().click();
+        await expect(page.getByTestId("join-lens-save-pair")).toBeVisible();
+        await page.getByTestId("join-lens-save-pair").click();
+      } else {
+        await page.getByTestId("join-lens-right-pane").getByRole("button", { name: "Suggest…", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Suggest Right", exact: true });
+        await expect(dialog.getByRole("region", { name: "Source tuple" })).toContainText("UK");
+        await dialog.getByText("Search other records").click();
+        const manual = dialog.getByRole("region", { name: "Manual right search" });
+        await expect(manual).toContainText("ABC Limited");
+        await manual.getByRole("radio").first().check();
+        await dialog.getByRole("button", { name: "Add to mapping", exact: true }).click();
+        await expect(dialog).toBeHidden();
+      }
       await page.getByRole("button", { name: "Apply to left", exact: true }).click();
       if (width > 1) {
         for (let i = 0; i < width; i++) {

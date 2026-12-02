@@ -45,7 +45,7 @@ import { resolveLeftSourceQueryId } from "../app/matching/planDefaults";
 import { workspaceFocusingObject } from "../lib/projectRefs";
 import { FindRightDialog } from "./FindRightDialog";
 import { JoinLensCandidates } from "./JoinLensCandidates";
-import type { LensTupleMapping } from "../lib/joinLensConfirm";
+import { confirmTupleMapping, type LensTupleMapping } from "../lib/joinLensConfirm";
 import { tupleCell, type TupleParts } from "../lib/joinLensTuple";
 import { pairPreview, sourcePreview } from "../lib/joinLensSelectionPreview";
 import { PreviewTable } from "./PreviewTable";
@@ -1902,26 +1902,37 @@ function JoinLensImpl({
       return;
     }
     const fromLabel = fromVals.map((v) => v.trim() || "∅").join(" · ");
+    if (leftOn.length > 1) {
+      // The selection is one ordered, complete tuple. The scalar path loses
+      // all RIGHT columns except the first one.
+      const tuple = confirmTupleMapping(leftOn, rightOn, fromVals, toVals);
+      if ("error" in tuple) {
+        setKeyExplainError(tuple.error);
+        return;
+      }
+      // Reuse the same Rust tuple plan and Apply bindings as Suggest Right.
+      onMapKey("left", [fromVals[0]!], { tupleMapping: tuple });
+    } else {
+      // Single-key Mapping keeps the existing descriptive-cell enrichment.
+      const row = rightRows[rightSel];
+      const cellPatches =
+        row && rightCols.length
+          ? [
+              rightCols
+                .map((c, i) => ({
+                  column: c.name,
+                  value: String(row[i] ?? "").trim(),
+                }))
+                .filter((c) => c.column.trim() && c.value),
+            ]
+          : undefined;
+      onMapKey("left", fromVals, {
+        toValues: [toVals[0] ?? ""],
+        fromParts: [fromVals],
+        cellPatches,
+      });
+    }
     pinCenterToFromKey(fromLabel);
-    // Named cells from the whole right row — App/merge keeps only map output names.
-    const row = rightRows[rightSel];
-    const cellPatches =
-      row && rightCols.length
-        ? [
-            rightCols
-              .map((c, i) => ({
-                column: c.name,
-                value: String(row[i] ?? "").trim(),
-              }))
-              .filter((c) => c.column.trim() && c.value),
-          ]
-        : undefined;
-    onMapKey("left", fromVals.length === 1 ? fromVals : [fromLabel], {
-      // Scalar To list: one suggestion → first right key (not multi-output).
-      toValues: [toVals.map((v) => v.trim()).filter(Boolean)[0] ?? toVals[0] ?? ""],
-      fromParts: [fromVals],
-      cellPatches,
-    });
     const toast = `Opened mapping · ${fromLabel} → ${toVals.map((v) => v.trim() || "∅").join(" · ")}`;
     setMapToast(toast);
     window.setTimeout(() => {
@@ -2577,6 +2588,7 @@ function JoinLensImpl({
               {onMapKey && (
                 <button
                   type="button"
+                  data-testid="join-lens-save-pair"
                   onClick={() => emitMapPair()}
                   className="shrink-0 rounded border border-amber-600/80 bg-amber-500/25 px-3 py-1.5 text-[11px] font-semibold text-amber-50 hover:bg-amber-500/35"
                 >

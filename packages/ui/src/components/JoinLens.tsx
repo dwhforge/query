@@ -229,6 +229,8 @@ type SidePanelProps = {
   contextIndices?: number[];
   /** Rust count for every displayed key tuple, aligned with `rows`. */
   rowCounts?: number[];
+  /** Proposed RIGHT for this complete LEFT tuple, independent of focus. */
+  draftLabelForRow?: (index: number) => string | null;
   pageNav?: { offset: number; limit: number; total: number; onPrevious: () => void; onNext: () => void };
   /** Probe + selected row: primary Map CTA. */
   selectedKeyLabel?: string | null;
@@ -261,6 +263,7 @@ function SidePanel({
   scrollToken,
   contextIndices = EMPTY_SIDE_INDICES,
   rowCounts,
+  draftLabelForRow,
   pageNav,
   selectedKeyLabel,
   onAddToMap,
@@ -426,6 +429,10 @@ function SidePanel({
                   {rowCounts?.[index] ?? indices.length} source rows (full input)
                   {isContext && !selected ? " · focused in result" : ""}
                 </div>
+                {draftLabelForRow?.(index) && (
+                  <div data-testid="join-lens-left-draft" className="mt-1 truncate text-[10px] text-amber-300"
+                    title={draftLabelForRow(index) ?? undefined}>{draftLabelForRow(index)}</div>
+                )}
               </button>
             );
           })
@@ -630,10 +637,10 @@ function JoinLensImpl({
   const [keyPageLoading, setKeyPageLoading] = useState(false);
   const [rightKeyExplain, setRightKeyExplain] = useState<ExplainJoinKeyResult | null>(null);
   const [rightView, setRightView] = useState<"no-match" | "candidates">("candidates");
-  // Suggested candidates are full tuples which may not be present on the
-  // currently paginated All RIGHT page. Keep draft selection independent of rightSel.
-  const [candidateDraft, setCandidateDraft] = useState<{
-    context: string; mapping: LensTupleMapping;
+  // One proposed RIGHT for each complete, ordered LEFT tuple. This is UI-only
+  // draft state, never a saved/approved Mapping. Fence by project + JOIN scope.
+  const [candidateDrafts, setCandidateDrafts] = useState<{
+    scope: string; byLeft: Record<string, LensTupleMapping>;
   } | null>(null);
   const [leftSel, setLeftSel] = useState<number | null>(null);
   const [rightSel, setRightSel] = useState<number | null>(null);
@@ -1951,12 +1958,12 @@ function JoinLensImpl({
 
   function saveCandidateDraft() {
     if (!onMapKey || !activeCandidateDraft || sideMode !== "probe") return;
-    // A candidate is a proposal until this explicit user action. Rust owns
-    // final tuple validation, merge conflicts and Mapping persistence.
+    // Sending to Mapping Editor does not discard proposals for other LEFTs.
+    // Rust remains responsible for validation, conflicts and persistence.
     onMapKey("left", [activeCandidateDraft.fromParts[0]!], {
+      fromParts: [activeCandidateDraft.fromParts],
       tupleMapping: activeCandidateDraft,
     });
-    setCandidateDraft(null);
   }
 
   function acceptFindRight(mapping: LensTupleMapping) {
@@ -2121,7 +2128,9 @@ function JoinLensImpl({
     );
   }, [sideMode, rows, activeIndex, columns, leftOn, visibleLeft, leftRows, leftCols]);
 
-  const suggestFromParts = sideMode === "probe" && !pairMode
+  // The LEFT source stays the same even when a RIGHT was selected. Previous
+  // !pairMode guard lost the source and hid its saved draft while revisiting.
+  const suggestFromParts = sideMode === "probe"
     ? leftSel != null
       ? keyValuesFromRow(leftRows[leftSel] ?? [], leftCols, leftOn).map((v) => v == null ? null : String(v))
       : !sideProbe && centerIsGap && rows[activeIndex]
@@ -2133,20 +2142,34 @@ function JoinLensImpl({
   const candidateSourceColumns = leftSel != null ? leftCols : columns;
   const candidateFromParts = suggestFromParts && leftOn.every((name) =>
     candidateSourceColumns.some((c) => fold(c.name) === fold(name))) ? suggestFromParts : null;
-  // Fence the draft to the exact source tuple and Join revision. Changing
-  // the selected LEFT key cannot accidentally save the previous RIGHT choice.
-  const candidateDraftContext = JSON.stringify({
+  // Scope excludes LEFT selection, pages, mode and current active result row.
+  // Switching among LEFTs restores drafts; changing project/Join cannot leak one.
+  const candidateDraftScope = JSON.stringify({
     projectIdentity, prepareContextRevision, hostQueryId, joinStepIndex,
-    leftOn, rightOn, candidateFromParts, sideMode, enabled,
+    rightQueryId, leftOn, rightOn,
   });
-  const activeCandidateDraft = candidateDraft?.context === candidateDraftContext
-    ? candidateDraft.mapping : null;
+  const currentDrafts = candidateDrafts?.scope === candidateDraftScope
+    ? candidateDrafts.byLeft : null;
+  const draftKey = (parts: readonly (string | null)[]) => JSON.stringify(parts);
+  const activeCandidateDraft = candidateFromParts && currentDrafts
+    ? currentDrafts[draftKey(candidateFromParts)] ?? null : null;
+  const draftCount = Object.keys(currentDrafts ?? {}).length;
+  function selectDraft(mapping: LensTupleMapping) {
+    // Every proposal is keyed by the FULL ordered LEFT tuple; no label joining
+    // ("a·bc" vs "ab·c"), no first-field collisions, no implicit acceptance.
+    const key = draftKey(mapping.fromParts);
+    setCandidateDrafts(prev => ({
+      scope: candidateDraftScope,
+      byLeft: { ...(prev?.scope === candidateDraftScope ? prev.byLeft : {}), [key]: mapping },
+    }));
+  }
 
   // Matching returns candidate JOIN keys, not RIGHT source records.
   // Fetch both original inputs by complete tuple before building a draft preview;
   // never invent descriptive RIGHT fields or reduce the center to key columns.
   const candidateDetailContext = activeCandidateDraft
-    ? JSON.stringify({ candidateDraftContext, outputValues: activeCandidateDraft.outputValues,
+    ? JSON.stringify({ candidateDraftScope, fromParts: activeCandidateDraft.fromParts,
+      outputValues: activeCandidateDraft.outputValues,
       workspace, connections, sources, projectRef })
     : "";
   const [candidateDetail, setCandidateDetail] = useState<{
@@ -2215,6 +2238,9 @@ function JoinLensImpl({
     return { ...base, rows: inspected };
   }, [activeCandidateDraft, sideMode, currentCandidateDetail, leftOn, rightOn]);
 
+
+  const draftRightIndex = activeCandidateDraft
+    ? rightRows.findIndex(row => keysEqual(row, activeCandidateDraft.outputValues)) : -1;
 
   const findRightContext = JSON.stringify({ enabled, workspace, hostQueryId, joinStepIndex,
     connections, sources, projectRef, leftOn, rightOn, activeIndex, leftSel, sideMode, rows, suggestFromParts });
@@ -2294,6 +2320,12 @@ function JoinLensImpl({
         visibleIndices={visibleLeft}
         keyNames={leftOn}
         loading={leftPanelLoading}
+        draftLabelForRow={(index) => {
+          const parts = keyValuesFromRow(leftRows[index] ?? [], leftCols, leftOn)
+            .map(value => value == null ? null : String(value));
+          const draft = currentDrafts?.[draftKey(parts)];
+          return draft ? `→ ${draft.outputValues.map(tupleCell).join(" · ")} · proposed` : null;
+        }}
         search={searchLeft}
         onSearch={(q) => { setSearchLeft(q); setLeftOffset(0); setLeftSel(null); }}
         rowCounts={leftKeyPage?.rows.map(r => r.source_rows)}
@@ -2303,7 +2335,7 @@ function JoinLensImpl({
         selectedIndex={leftSel}
         linkedIndices={linkedLeft}
         listModeLabel={leftListMode}
-        statusHint={leftStatus}
+        statusHint={draftCount ? `${draftCount} proposed key pair(s) · not saved` : leftStatus}
         emptyHint={leftEmpty}
         scrollToken={`L:${scrollToken}`}
         contextIndices={leftContextIndices}
@@ -2311,11 +2343,9 @@ function JoinLensImpl({
           leftSel != null ? keyLabelFor("left", leftSel) : null
         }
         onSelect={(index) => {
-          // Keep the central result-key context aligned with the LEFT row
-          // the user picked. RIGHT selection then completes this pairing.
-          if (sideMode === "probe") {
-            pinCenterToFromKey(keyLabelFor("left", index));
-          }
+          // Change focus, not proposals. Each LEFT restores its own draft.
+          if (sideMode === "probe") pinCenterToFromKey(keyLabelFor("left", index));
+          setRightSel(null); // Never reuse the previous LEFT's current RIGHT.
           setLeftSel((prev) => (prev === index ? null : index));
         }}
         mapButtonLabel={pairMode ? "Save mapping…" : "Save mapping…"}
@@ -2892,7 +2922,7 @@ function JoinLensImpl({
         title="Right"
         mode={sideMode}
         probeAccessory={sideMode === "probe" ? <div role="group" aria-label="Right panel view" className="flex gap-1">
-          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => { setCandidateDraft(null); setRightView("no-match"); }} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>All RIGHT</button>
+          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => setRightView("no-match")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>All RIGHT</button>
           <button type="button" aria-pressed={rightView === "candidates"} onClick={() => setRightView("candidates")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "candidates" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>Suggested</button>
         </div> : null}
         showProbeContent={sideMode === "probe" && rightView === "candidates"}
@@ -2902,9 +2932,9 @@ function JoinLensImpl({
           projectIdentity={projectIdentity} sessionContext={JSON.stringify([enabled, rightQueryId, forceProbeNonce, autoPrepareNonce])}
           selectedMapping={activeCandidateDraft}
           onSelectCandidate={(mapping) => {
-            // Explicit selection changes only a transient draft, not the Mapping.
+            // Retain the choice for this LEFT even while selecting other LEFTs.
             setRightSel(null);
-            setCandidateDraft({ context: candidateDraftContext, mapping });
+            selectDraft(mapping);
           }}
           onSaveCandidate={saveCandidateDraft} />}
         columns={rightCols}
@@ -2918,7 +2948,7 @@ function JoinLensImpl({
         pageNav={rightKeyPage ? { offset: rightOffset, limit: 50, total: rightKeyPage.total_keys,
           onPrevious: () => { setRightOffset(v => Math.max(0,v-50)); setRightSel(null); },
           onNext: () => { setRightOffset(v => v+50); setRightSel(null); } } : undefined}
-        selectedIndex={rightSel}
+        selectedIndex={rightSel ?? (draftRightIndex >= 0 ? draftRightIndex : null)}
         linkedIndices={linkedRight}
         listModeLabel={rightListMode}
         statusHint={rightStatus}
@@ -2934,15 +2964,21 @@ function JoinLensImpl({
           rightSel != null ? keyLabelFor("right", rightSel) : null
         }
         onSelect={(index) => {
-          // A blue "Active result key" in LEFT is a valid pairing context,
-          // but is not represented by leftSel. Without promoting it, selecting
-          // RIGHT silently produces a RIGHT-only preview rather than a pair.
-          if (sideMode === "probe" && leftSel == null) {
-            const activeLeft = leftContextIndices.find((i) => visibleLeft.includes(i));
-            if (activeLeft != null) setLeftSel(activeLeft);
+          // A RIGHT selected through All RIGHT is also a persistent proposal
+          // for the active LEFT, not an ephemeral global rightSel.
+          const activeLeft = leftSel ?? leftContextIndices.find(i => visibleLeft.includes(i));
+          if (sideMode === "probe" && activeLeft != null) {
+            if (leftSel == null) setLeftSel(activeLeft);
+            const from = keyValsFor("left", activeLeft);
+            const to = keyValsFor("right", index);
+            const validated = confirmTupleMapping(leftOn, rightOn, from, to);
+            if ("error" in validated) {
+              setKeyExplainError(validated.error);
+              return;
+            }
+            selectDraft(validated);
           }
-          setCandidateDraft(null);
-          setRightSel((prev) => (prev === index ? null : index));
+          setRightSel(index);
         }}
         mapButtonLabel="Save mapping…"
         onAddToMap={

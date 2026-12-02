@@ -67,10 +67,13 @@ for (const width of [1, 2, 3, 4, 5]) {
       await page.getByRole("separator", { name: "Resize data panel", exact: true }).dblclick();
       await page.getByTestId("join-lens-no-match").click();
       await page.getByRole("row").filter({ hasText: "row0" }).first().click();
-      // Real Host candidate inspection is read-only and does not replace Suggest Right.
+      const rightPane = page.getByTestId("join-lens-right-pane");
+      const leftPaneKeys = page.getByTestId("join-lens-left-pane");
+      await rightPane.getByRole("button", { name: "Suggested", exact: true }).click();
+      const candidates = page.getByTestId("join-lens-candidates");
+      await expect(candidates.getByTestId("right-candidate").first()).toBeVisible();
       const beforeCandidates = await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace));
-      // Suggested entries must be selectable without mutating a Mapping.
-      const beforeSuggestionSelection = await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace));
+      const beforeSuggestionSelection = beforeCandidates;
       await candidates.getByTestId("join-lens-select-candidate").first().click();
       await expect(candidates.getByTestId("join-lens-candidate-draft")).toContainText("not saved");
       await expect(page.getByTestId("join-lens-candidate-preview")).toContainText("Proposed LEFT");
@@ -80,11 +83,26 @@ for (const width of [1, 2, 3, 4, 5]) {
       await expect(page.getByText("RIGHT.partner", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace)))
         .toBe(beforeSuggestionSelection);
-      const rightPane = page.getByTestId("join-lens-right-pane");
-      const leftPaneKeys = page.getByTestId("join-lens-left-pane");
       // Full-input navigation, not preview row duplication; exact count=2 for source.
       await expect(leftPaneKeys).toContainText("3 unique unmatched JOIN tuples");
       await expect(leftPaneKeys).toContainText("2 source rows (full input)");
+      if (width === 2) {
+        const firstLeft = leftPaneKeys.locator("button[aria-pressed]").filter({ hasText: "UK" }).first();
+        await expect(firstLeft).toContainText("proposed");
+        // A second LEFT gets its own RIGHT without discarding the first proposal.
+        const secondLeft = leftPaneKeys.locator("button[aria-pressed]").filter({ hasText: "US" }).first();
+        await secondLeft.click();
+        await rightPane.getByRole("button", { name: "All RIGHT", exact: true }).click();
+        await rightPane.locator("button[aria-pressed]").filter({ hasText: "ABC Limited" }).first().click();
+        await expect(leftPaneKeys).toContainText("2 proposed key pair(s)");
+        await firstLeft.click();
+        await expect(firstLeft).toContainText("proposed");
+        await rightPane.getByRole("button", { name: "Suggested", exact: true }).click();
+        await expect(candidates.getByTestId("join-lens-candidate-draft")).toBeVisible();
+        // Preview is still source data, not a saved or executed JOIN.
+        expect(await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace)))
+          .toBe(beforeCandidates);
+      }
       await rightPane.getByRole("button", { name: "Suggested", exact: true }).click();
       const candidates = page.getByTestId("join-lens-candidates");
       await expect(candidates.getByTestId("right-candidate").first()).toBeVisible();

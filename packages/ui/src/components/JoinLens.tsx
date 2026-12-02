@@ -350,7 +350,7 @@ function SidePanel({
         <span>{pageNav.total ? `${pageNav.offset + 1}–${Math.min(pageNav.total, pageNav.offset + pageNav.limit)} / ${pageNav.total}` : "0 keys"}</span>
         <button type="button" disabled={pageNav.offset + pageNav.limit >= pageNav.total} onClick={pageNav.onNext} className="rounded border border-slate-700 px-2 py-1 disabled:opacity-30">Next</button>
       </div>}
-      {mode === "probe" && onFindRight && (
+      {mode === "probe" && onFindRight && !showProbeContent && (
         <div className="shrink-0 space-y-1.5 border-b border-teal-900/50 bg-teal-950/25 px-2 py-2">
           <div className="text-[10px] uppercase tracking-wide text-slate-400">For left key</div>
           <div className="truncate font-mono text-[11px] text-teal-50" title={suggestFromLabel ?? undefined}>

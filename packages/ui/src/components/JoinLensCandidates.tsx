@@ -119,50 +119,89 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
     JSON.stringify(selectedMapping.leftOn) === JSON.stringify(leftOn) &&
     JSON.stringify(selectedMapping.rightOn) === JSON.stringify(rightOn)
       ? selectedMapping : null;
-  return <section data-testid="join-lens-candidates" aria-label="Right candidates" className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-[11px] text-slate-300">
-    <p>Suggested RIGHT keys · select a full tuple to preview, then Save mapping. Scores are not acceptance decisions. Candidates may already join elsewhere.</p>
-    {sourceParts ? <dl data-testid="candidate-source">{sourceParts.map((v, i) => <div key={i} className="break-all whitespace-pre-wrap"><dt className="text-slate-500">{leftOn[i]}</dt><dd className="font-mono">{tupleCell(v)}</dd></div>)}</dl> : <p>Select a LEFT card or an unmatched result row. Right-only and hypothetical pair selections are not candidate sources.</p>}
-    {!valid && sourceParts && <p>Candidate inspection supports 1–5 ordered Join key pairs.</p>}
-    <button type="button" disabled={!valid || loading} onClick={() => void find()}
-      className="rounded border border-teal-700 px-2 py-1 text-teal-100 disabled:opacity-40">{loading ? "Finding candidates…" : "Find candidates"}</button>
-    {loading && <p role="status">Searching this full tuple…</p>}
-    {error && <p role="alert" className="text-rose-300">{error}</p>}
+  return <section data-testid="join-lens-candidates" aria-label="Right candidates"
+    className="min-h-0 flex-1 overflow-auto p-1.5 text-[11px] text-slate-300">
+    {/* LEFT is identified in the fixed panel header already. Keep only a tiny
+        search/coverage indicator above candidates; details belong below them. */}
+    <div className="mb-1.5 flex items-center justify-between gap-1">
+      <span role="status" className="min-w-0 truncate text-slate-400">
+        {!sourceParts ? "Choose a LEFT key" : loading ? "Finding candidates…" :
+          error ? "Candidate lookup failed" : tuple ?
+            `${candidates.length} suggested RIGHT keys${incomplete ? " · partial" : ""}` :
+            "Finding candidates automatically"}
+      </span>
+      <button type="button" title="Refresh suggestions" aria-label="Refresh suggestions"
+        disabled={!valid || loading} onClick={() => void find()}
+        className="shrink-0 rounded border border-slate-700 px-1.5 py-0.5 text-teal-200 disabled:opacity-40">↻</button>
+    </div>
+    {error && <p role="alert" className="mb-1 rounded bg-rose-950/40 p-1 text-rose-300">{error}</p>}
     {report?.disabled_reason && <p role="alert">{report.disabled_reason}</p>}
+    {chosen && <div className="mb-1.5 flex flex-wrap items-center gap-1 rounded border border-amber-600/70 bg-amber-950/30 p-1.5"
+      data-testid="join-lens-candidate-draft">
+      <span className="min-w-0 flex-1 break-all font-mono text-amber-100" title="Proposed RIGHT tuple · not saved">
+        → {chosen.outputValues.map(tupleCell).join(" · ")} <span className="text-amber-200/70">· not saved</span>
+      </span>
+      <button type="button" onClick={onSaveCandidate} disabled={!onSaveCandidate}
+        className="rounded border border-amber-500 bg-amber-500/20 px-2 py-1 text-amber-50 disabled:opacity-40">
+        Save mapping…
+      </button>
+    </div>}
     {tuple && <>
-      <p data-testid="candidate-coverage">Right coverage: {tuple.right_universe.length} / {tuple.right_distinct_total} distinct tuples · {tuple.right_occurrences_total} rows. Showing {candidates.length} / {source?.candidates.length ?? 0} returned competitors. Source: {source ? tupleCounts(source.source) : "unavailable"}.</p>
-      <p className={incomplete ? "text-amber-200" : "text-slate-500"}>{incomplete ? `Incomplete / bounded coverage (Host cap ${tuple.tuple_cap}); not a dataset-wide best-match guarantee.` : "Complete retrieved tuple coverage; Top-K display only, not an accepted match."} External data changes in place are not detected; cached results are session-local.</p>
       {!source && <p role="alert">This exact source tuple is unavailable in the current Host result.</p>}
       {source && !candidates.length && <p>No candidates returned for this tuple.</p>}
-      <ol className="space-y-2">{candidates.map((c) => {
+      <ol className="space-y-1.5">{candidates.map((c) => {
         const target = tuple.right_universe[c.right_index]!;
-      {chosen && <div className="rounded border border-amber-600/70 bg-amber-950/30 p-2" data-testid="join-lens-candidate-draft">
-        <p className="text-amber-100">Proposed RIGHT tuple · not saved</p>
-        <p className="break-all font-mono">{chosen.outputValues.map(tupleCell).join(" · ")}</p>
-        <button type="button" onClick={onSaveCandidate} disabled={!onSaveCandidate}
-          className="mt-2 rounded border border-amber-500 bg-amber-500/20 px-2 py-1 text-amber-50 disabled:opacity-40">Save mapping…</button>
-      </div>}
-        const validation = sourceParts ? confirmTupleMapping(leftOn, rightOn, sourceParts, target.parts) : { error: "No LEFT tuple" };
+        const validation = sourceParts
+          ? confirmTupleMapping(leftOn, rightOn, sourceParts, target.parts)
+          : { error: "No LEFT tuple" };
         const selected = !!chosen && JSON.stringify(chosen.outputValues) === JSON.stringify(target.parts);
         return <li key={c.right_index} data-testid="right-candidate"
-          className={`rounded border p-2 ${selected ? "border-amber-500 bg-amber-950/20" : "border-slate-700"}`}>
-          <dl>{target.parts.map((v, i) => <div key={i} className="break-all whitespace-pre-wrap"><dt className="text-slate-500">{tuple.right_on[i]}</dt><dd className="font-mono">{tupleCell(v)}</dd></div>)}</dl>
-          <p>Mean score: {c.score == null ? "unknown" : c.score.toFixed(3)} · Join tuple similarity ({report.metric})</p>
-          <p>{tupleCounts(target)}</p>
-          <button type="button" data-testid="join-lens-select-candidate"
-            aria-pressed={selected} disabled={!onSelectCandidate || "error" in validation}
-            title={"error" in validation ? validation.error : "Select this complete RIGHT tuple as a draft"}
-            onClick={() => { if (!("error" in validation)) onSelectCandidate?.(validation); }}
-            className="my-1 rounded border border-teal-600 px-2 py-1 text-teal-100 disabled:opacity-40">
-            {selected ? "Selected RIGHT" : "Select RIGHT"}
-          </button>
-          <details><summary className="cursor-pointer text-teal-200">Field differences / scores</summary>
-            {sourceParts!.map((v, i) => <div key={i} className="my-1 break-all whitespace-pre-wrap border-t border-slate-800">
-              <p>{leftOn[i]} → {rightOn[i]}</p><p className="font-mono">{tupleCell(v)} → {tupleCell(target.parts[i]!)}</p>
-              <p>{v === target.parts[i] ? "Same" : "Changed"} · score {c.field_scores[i] == null ? "unknown" : c.field_scores[i]!.toFixed(3)}</p>
-            </div>)}
+          className={`rounded border p-1.5 ${selected ? "border-amber-500 bg-amber-950/20" : "border-slate-700"}`}>
+          <div className="flex items-start justify-between gap-1">
+            <dl className="min-w-0 flex-1">{target.parts.map((v, i) =>
+              <div key={i} className="break-all">
+                <dt className="inline text-slate-500">{tuple.right_on[i]}: </dt>
+                <dd className="inline font-mono text-slate-100">{tupleCell(v)}</dd>
+              </div>)}</dl>
+            <button type="button" data-testid="join-lens-select-candidate"
+              aria-pressed={selected} disabled={!onSelectCandidate || "error" in validation}
+              title={"error" in validation ? validation.error : "Select this complete RIGHT tuple as a draft"}
+              onClick={() => { if (!("error" in validation)) onSelectCandidate?.(validation); }}
+              className={`shrink-0 rounded border px-1.5 py-1 disabled:opacity-40 ${
+                selected ? "border-amber-500 text-amber-100" : "border-teal-600 text-teal-100"}`}>
+              {selected ? "Selected" : "Select"}
+            </button>
+          </div>
+          <div className="mt-1 text-[10px] text-slate-400">
+            Mean score: {c.score == null ? "unknown" : c.score.toFixed(3)} · {tupleCounts(target)}
+          </div>
+          <details className="mt-0.5">
+            <summary className="cursor-pointer text-[10px] text-teal-200">Field differences / scores</summary>
+            {sourceParts!.map((v, i) =>
+              <div key={i} className="my-1 break-all border-t border-slate-800">
+                <p>{leftOn[i]} → {rightOn[i]}</p>
+                <p className="font-mono">{tupleCell(v)} → {tupleCell(target.parts[i]!)}</p>
+                <p>{v === target.parts[i] ? "Same" : "Changed"} · score {c.field_scores[i] == null ? "unknown" : c.field_scores[i]!.toFixed(3)}</p>
+              </div>)}
           </details>
         </li>;
       })}</ol>
+      <details className="mt-2 border-t border-slate-800 pt-1 text-[10px] text-slate-400">
+        <summary className="cursor-pointer text-slate-400">Coverage &amp; diagnostics</summary>
+        <p data-testid="candidate-coverage">Right coverage: {tuple.right_universe.length} / {tuple.right_distinct_total} distinct tuples · {tuple.right_occurrences_total} rows.
+          Showing {candidates.length} / {source?.candidates.length ?? 0} returned competitors.
+          Source: {source ? tupleCounts(source.source) : "unavailable"}.</p>
+        <p className={incomplete ? "text-amber-200" : "text-slate-400"}>
+          {incomplete ? `Incomplete / bounded coverage (Host cap ${tuple.tuple_cap}); no dataset-wide best-match guarantee.`
+            : "Complete retrieved tuple coverage; Top-K display only, not an accepted match."}
+          {" "}External data changes in place are not detected; cached results are session-local.
+        </p>
+        {sourceParts && <dl data-testid="candidate-source">{sourceParts.map((v, i) =>
+          <div key={i}><dt className="inline">{leftOn[i]}: </dt><dd className="inline font-mono">{tupleCell(v)}</dd></div>)}</dl>}
+      </details>
     </>}
+    {!tuple && sourceParts && <div className="text-slate-500">
+      {!valid ? "Candidate inspection supports 1–5 ordered JOIN key pairs." : "Candidate search starts automatically; use ↻ to retry."}
+    </div>}
   </section>;
 }

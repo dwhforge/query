@@ -583,7 +583,7 @@ dependencies = [
 [[package]]
 name = "dwhforge-matching"
 version = "0.10.0-alpha.2"
-source = "git+https://github.com/dwhforge/matching?rev=456da8e061ce35c1e12fbfa702019e16fd60a3c3#456da8e061ce35c1e12fbfa702019e16fd60a3c3"
+source = "git+https://github.com/dwhforge/matching?rev=14c099af6c1bc79e528211e8e7d5f23192474a46#14c099af6c1bc79e528211e8e7d5f23192474a46"
 dependencies = [
  "anyhow",
  "serde",

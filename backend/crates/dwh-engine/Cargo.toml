@@ -15,7 +15,7 @@ path = "src/bin/dwh_duckdb_info.rs"
 
 [dependencies]
 dwh-pipeline = { path = "../dwh-pipeline" }
-dwhforge-matching = { git = "https://github.com/dwhforge/matching", rev = "456da8e061ce35c1e12fbfa702019e16fd60a3c3", default-features = false }
+dwhforge-matching = { git = "https://github.com/dwhforge/matching", rev = "14c099af6c1bc79e528211e8e7d5f23192474a46", default-features = false }
 # DuckDB v2.0.0 — crate ~1.20000.x. Default features download a *prebuilt*
 # shared lib (no C++ compile). Do NOT enable `bundled`/`parquet` Cargo features:
 # those force compiling DuckDB from source (30–60+ min). SQL `read_parquet`

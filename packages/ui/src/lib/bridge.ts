@@ -288,8 +288,8 @@ export function matchingSemanticListCheckpoints(projectRef:ProjectRefContext) {
   const projectFile=projectRef.projectFile;
   const projectUid=projectRef.projectUid;
   if (!projectFile || !projectUid) return Promise.resolve([] as import("@dwhforge/contracts").SemanticCheckpointSummary[]);
-  return invoke("matching_semantic_list_checkpoints",{projectFile,projectUid})
-    as Promise<import("@dwhforge/contracts").SemanticCheckpointSummary[]>;
+  return invoke("matching_semantic_list_checkpoints", {projectFile, projectUid}) as
+    Promise<import("@dwhforge/contracts").SemanticCheckpointSummary[]>;
 }
 export function matchingSemanticDiscardCheckpoint(projectRef:ProjectRefContext,slot:string,
   expectedCheckpointRevision:string) {

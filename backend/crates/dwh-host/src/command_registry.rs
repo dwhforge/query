@@ -372,6 +372,8 @@ crate::ts_wire_idents!(
 
 crate::ts_wire!(Vec<ConnectionDef>, "ConnectionDef[]");
 crate::ts_wire!(Vec<HelpLabCard>, "HelpLabCard[]");
+crate::ts_wire!(Vec<SemanticApprovedRow>, "SemanticApprovedRow[]");
+crate::ts_wire!(Vec<SemanticCheckpointSummary>, "SemanticCheckpointSummary[]");
 crate::ts_wire!(Vec<MatchingProgressSummary>, "MatchingProgressSummary[]");
 crate::ts_wire!(Vec<MatchingPublicationHistoryRow>, "MatchingPublicationHistoryRow[]");
 crate::ts_wire!(Vec<PgImportScanHit>, "PgImportScanHit[]");

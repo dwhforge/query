@@ -322,6 +322,7 @@ mod tests {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         let (disk, secrets) = project_for_disk(&p);
@@ -387,6 +388,7 @@ mod tests {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         let (disk, _) = project_for_disk(&p);

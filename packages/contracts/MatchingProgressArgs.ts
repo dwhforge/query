@@ -2,4 +2,4 @@
 import type { DatasetMatchingRun } from "./DatasetMatchingRun";
 import type { MatchingCheckpointPlan } from "./MatchingCheckpointPlan";
 
-export type MatchingProgressArgs = { projectFile: string, projectUid: string, slot: string, label?: string, run?: DatasetMatchingRun, plan?: MatchingCheckpointPlan, finished?: boolean, expectedRevision?: string, };
+export type MatchingProgressArgs = { runId?: string, projectFile: string, projectUid: string, slot: string, label?: string, run?: DatasetMatchingRun, plan?: MatchingCheckpointPlan, finished?: boolean, expectedRevision?: string, };

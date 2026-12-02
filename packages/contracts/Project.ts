@@ -9,6 +9,7 @@ import type { ExecutionEngine } from "./ExecutionEngine";
 import type { MappingCheck } from "./MappingCheck";
 import type { Materialization } from "./Materialization";
 import type { PgImportRegistry } from "./PgImportRegistry";
+import type { ProjectMatchingPlan } from "./ProjectMatchingPlan";
 import type { ProjectReference } from "./ProjectReference";
 import type { SourceDef } from "./SourceDef";
 import type { WarehouseDialect } from "./WarehouseDialect";
@@ -75,6 +76,10 @@ mapping_checks?: Array<MappingCheck>,
  * CheckRun results ([ADR-0027](../../../docs/adr/0027-mapping-quality-checks.md)).
  */
 mapping_check_runs?: Array<CheckRun>, 
+/**
+ * Authored Matching Plans. No row snapshots, RIGHT indexes, reviews or checkpoints.
+ */
+matching_plans?: Array<ProjectMatchingPlan>, 
 /**
  * Postgres relation import provenance ([ADR-0040](../../../docs/adr/0040-postgres-schema-import.md)).
  * No row bodies and no credentials.

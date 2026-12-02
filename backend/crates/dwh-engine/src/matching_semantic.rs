@@ -44,6 +44,12 @@ pub struct SemanticRunReceipt {
     pub retrieval_exhaustive: bool,
     pub retrieval_policy: String,
     pub checkpoint_revision: Option<String>,
+    /// Frozen, validated plan contents are returned for exact project/checkpoint
+    /// identity on Restore. This carries only definitions, never dataset rows.
+    #[ts(type = "unknown")]
+    pub compiled_plan: serde_json::Value,
+    #[ts(type = "unknown")]
+    pub physical_plan: serde_json::Value,
 }
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -380,6 +386,10 @@ fn build_run(snapshot: SemanticSnapshot, budget: usize) -> Result<SemanticPrepar
 fn receipt(run_id: String, run: &SemanticPreparedRun) -> SemanticRunReceipt {
     SemanticRunReceipt { run_id, evidence_revision:run.snapshot.revision.clone(),
         left_total:run.snapshot.left.len(),right_total:run.index.len(),
+        compiled_plan:serde_json::to_value(&run.snapshot.plan)
+            .expect("CompiledPlan is a serializable domain value"),
+        physical_plan:serde_json::to_value(&run.snapshot.physical_plan)
+            .expect("MatchingPlan is a serializable domain value"),
         retrieval_exhaustive:false,retrieval_policy:"library_rrf_bounded_top_k".into(), checkpoint_revision:None }
 }
 /// Acquire full LEFT and RIGHT directly from the authoritative workspace. No

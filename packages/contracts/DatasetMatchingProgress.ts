@@ -2,5 +2,13 @@
 import type { DatasetMatchRow } from "./DatasetMatchRow";
 import type { DatasetMatchingRun } from "./DatasetMatchingRun";
 
-/** A completed LEFT cohort relative to the full acquired RIGHT snapshot. */
-export type DatasetMatchingProgress = { runId: string, leftTotal: number, rightTotal: number, leftProcessed: number, complete: boolean, rows: Array<DatasetMatchRow>, finished?: DatasetMatchingRun, };
+/**
+ * A single completed LEFT batch; all eligible RIGHT rows have been checked
+ * for each returned candidate. The overall run is not publishable until
+ * `complete` and `finished` are both present.
+ */
+export type DatasetMatchingProgress = { runId: string, leftTotal: number, rightTotal: number, leftProcessed: number, complete: boolean, 
+/**
+ * Most recently completed page; display only, never authority for Save.
+ */
+rows: Array<DatasetMatchRow>, finished?: DatasetMatchingRun, };

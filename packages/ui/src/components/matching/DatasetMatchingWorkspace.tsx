@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SemanticMatchingReview } from "./SemanticMatchingReview";
 import type { ConnectionDef, SourceDef, Workspace } from "../../types/pipeline";
+import type { ProjectMatchingPlan } from "@dwhforge/contracts";
 import { suggestSharedDescriptiveField } from "../../app/matching/attributeSuggestions";
 import {
   describeWorkspace,
@@ -23,6 +24,9 @@ type Props = {
   connections: ConnectionDef[];
   sources: SourceDef[];
   projectRef: ProjectRefContext;
+  savedMatchingPlans?: ProjectMatchingPlan[];
+  onUpsertMatchingPlan?: (plan: ProjectMatchingPlan) => void;
+  onRemoveMatchingPlan?: (id: string) => void;
   onSaveMapping?: (args: { runId: string; targetMapId: string | null; newMapName: string | null;
     plan: DatasetMatchingRequest["plan"] }) => Promise<{ mapId: string; mapName: string; count: number; destination: string; message: string }>;
   mapOptions?: { id: string; name: string; kind?: string; fromArity: number; outputArity: number }[];
@@ -53,8 +57,10 @@ function displayTuple(raw: string | null | undefined) {
 function safeMessage(e: unknown) { return e instanceof Error ? e.message : String(e); }
 
 /** Independent Matching uses full Host-evaluated datasets. No UI page is ever an engine input. */
-export function DatasetMatchingWorkspace({ workspace, connections, sources, projectRef, mapOptions = [], onSaveMapping, onPublishSource, onOpenSavedMap, onSaveProject, initialPlan, lockedBindings, initialMapId, autoEvaluate = false, active = true, showLabGuide = false }: Props) {
+export function DatasetMatchingWorkspace({ workspace, connections, sources, projectRef, savedMatchingPlans = [], onUpsertMatchingPlan, onRemoveMatchingPlan, mapOptions = [], onSaveMapping, onPublishSource, onOpenSavedMap, onSaveProject, initialPlan, lockedBindings, initialMapId, autoEvaluate = false, active = true, showLabGuide = false }: Props) {
   const queries = workspace.queries ?? [];
+  const [loadedPhysical, setLoadedPhysical] = useState<DatasetMatchingRequest["plan"] | null>(null);
+  const semanticOpened = true;
   const [left, setLeft] = useState(initialPlan?.sourceRef ?? queries[0]?.id ?? "");
   const [right, setRight] = useState(initialPlan?.targetRef ?? queries[1]?.id ?? "");
   const [leftColumns, setLeftColumns] = useState<string[]>([]);
@@ -154,12 +160,12 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
     targetIdentityFields: textList(targetKeys),
     outputs: textList(outputs),
     comparisons,
-    normalization: initialPlan?.normalization ?? ["trim", "casefold"],
-    ambiguity: initialPlan?.ambiguity ?? "leave_for_manual",
-    scope: "full",
-    semanticRevision: initialPlan?.semanticRevision ?? 1,
-    uiRevision: initialPlan?.uiRevision ?? 0,
-  }), [left, right, mapKeys, targetKeys, outputs, comparisons]);
+    normalization: loadedPhysical?.normalization ?? initialPlan?.normalization ?? ["trim", "casefold"],
+    ambiguity: loadedPhysical?.ambiguity ?? initialPlan?.ambiguity ?? "leave_for_manual",
+    scope: loadedPhysical?.scope ?? "full",
+    semanticRevision: loadedPhysical?.semanticRevision ?? initialPlan?.semanticRevision ?? 1,
+    uiRevision: loadedPhysical?.uiRevision ?? initialPlan?.uiRevision ?? 0,
+  }), [left, right, mapKeys, targetKeys, outputs, comparisons, loadedPhysical, initialPlan]);
 
   const request = useMemo<DatasetMatchingRequest>(() => ({
     plan, samplePercent: sample, rightSamplePercent: rightSample, maxCandidatePairs: maxPairs, minimumScore: score,
@@ -688,12 +694,28 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       {nameLab && <p className="mt-1 text-sky-200">Both CRM and ERP catalogs provide <code>name</code>. Keep IDs as Mapping keys/outputs; compare product names as a soft signal before Evaluate.</p>}
       {regionLab && <p className="mt-1 text-sky-200">Region belongs to the Mapping key: same vendor name in US and DE can mean different entities. Preserve both fields, inspect ambiguities, save confirmed pairs, then verify the mapped mart and the original JOIN counts.</p>}
     </details>}
-    <div className="max-h-[40vh] shrink-0 overflow-y-auto px-4">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4">
       <SemanticMatchingReview workspace={workspace} connections={connections} sources={sources}
         projectRef={projectRef} request={request} mapId={mapId}
+        leftColumns={leftColumns} rightColumns={rightColumns}
+        onPhysicalChange={(key,value)=>{
+          if(key==="sourceRef")setLeft(value as string);
+          else if(key==="targetRef")setRight(value as string);
+          else if(key==="mapKeyFields")setMapKeys((value as string[]).join(", "));
+          else if(key==="targetIdentityFields")setTargetKeys((value as string[]).join(", "));
+          else if(key==="outputs")setOutputs((value as string[]).join(", "));
+        }}
+        savedPlans={savedMatchingPlans} onUpsertPlan={onUpsertMatchingPlan} onRemovePlan={onRemoveMatchingPlan}
+        onLoadPhysicalPlan={saved => {
+          const p = saved as DatasetMatchingRequest["plan"];
+          setLoadedPhysical(p);
+          setLeft(p.sourceRef); setRight(p.targetRef);
+          setMapKeys(p.mapKeyFields.join(", ")); setTargetKeys(p.targetIdentityFields.join(", "));
+          setOutputs(p.outputs.join(", ")); setComparisons(p.comparisons.map(x => ({ ...x })));
+        }}
         onSaveMapping={onSaveMapping} onPublishSource={onPublishSource} />
     </div>
-    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+    {!semanticOpened && <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
       <aside className="min-w-0 space-y-3 overflow-x-hidden overflow-y-auto border-b border-slate-700 p-3 text-xs lg:border-b-0 lg:border-r">
         <div className="font-semibold uppercase text-slate-400">Datasets &amp; identity</div>
         <label className="block">LEFT query<select aria-label="LEFT dataset" className={`mt-1 w-full ${cn}`} value={left} disabled={!!lockedBindings} onChange={e => setLeft(e.target.value)}>{queries.map(q => <option key={q.id} value={q.id}>{q.name || q.id}</option>)}</select></label>
@@ -776,6 +798,6 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           </div>}
         </>}
       </main>
-    </div>
+    </div>}
   </section>;
 }

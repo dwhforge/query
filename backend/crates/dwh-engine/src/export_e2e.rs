@@ -362,6 +362,7 @@ mod tests {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         let owner_path = owner_dir.join("lib.dwhproj.json");
@@ -393,6 +394,7 @@ mod tests {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         fs::write(&consumer_path, consumer.to_json_pretty().unwrap()).unwrap();

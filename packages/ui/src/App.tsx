@@ -5835,6 +5835,13 @@ function App() {
                       active={on}
                       showLabGuide={!!activeLabTask}
                       onSaveProject={() => { void handleSaveProject(); }}
+                      savedMatchingPlans={project.matching_plans ?? []}
+                      onUpsertMatchingPlan={definition => setProject(p => ({...p,
+                        matching_plans: [...(p.matching_plans ?? []).filter(x => x.id !== definition.id), definition],
+                      }))}
+                      onRemoveMatchingPlan={id => setProject(p => ({...p,
+                        matching_plans: (p.matching_plans ?? []).filter(x => x.id !== id),
+                      }))}
                       mapOptions={(project.workspace.key_maps ?? []).filter(m => (!m.storage || m.storage.kind === "seed" || m.storage.kind === "source") && m.time_mode !== "range_scd").map(m => ({ id: m.id, name: m.name || m.id, kind: m.storage?.kind ?? "seed", fromArity: fromColumnsEff(m).length, outputArity: outputColumnsEff(m).length }))}
                       onOpenSavedMap={mapId => {
                         const map = projectRef.current.workspace.key_maps?.find(m => m.id === mapId);

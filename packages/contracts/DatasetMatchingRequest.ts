@@ -5,4 +5,9 @@ export type DatasetMatchingRequest = { plan: MatchingPlan, samplePercent: number
 /**
  * RIGHT fraction used only by Estimate; Evaluate always reads 100%.
  */
-rightSamplePercent: number, maxCandidatePairs: number, minimumScore: number, };
+rightSamplePercent: number, 
+/**
+ * Estimate refusal bound. Evaluate: maximum work in one bounded step;
+ * never a global cap, never a source-row sample.
+ */
+maxCandidatePairs: number, minimumScore: number, };

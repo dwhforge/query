@@ -48,6 +48,10 @@ const tools = [
   {command: "query group-by", about: "Append a GroupBy; JSON string arrays --dimensions and --aggregates; SQL opt-in required", required: ["project", "query", "dimensions", "aggregates"]},
   {command: "query join", about: "Add a JOIN through validated Query Editing service", required: ["project", "query", "right", "on"]},
   {command: "query focus", about: "Select focus Query for previews and default output", required: ["project", "query"]},
+  {command: "matching-plan list", about: "List saved project Matching Plans", required: ["project"]},
+  {command: "matching-plan get", about: "Read a saved project Matching Plan", required: ["project", "id"]},
+  {command: "matching-plan put", about: "Create/replace the project-owned plan from --definition JSON", required: ["project", "definition"]},
+  {command: "matching-plan delete", about: "Delete a project-owned plan", required: ["project", "id"]},
   {command: "query describe", about: "Describe query result schema with the Rust compiler", required: ["project", "query"]},
   {command: "query preview", about: "Execute bounded preview; rows suppressed unless explicitly allowed", required: ["project", "query"]},
   {command: "join diagnose", about: "Run live JOIN diagnostics; sample rows suppressed by default", required: ["project", "query", "index"]},
@@ -287,6 +291,27 @@ async function run(command: string, o: Dict): Promise<Result> {
       pairs: pairs as {left: string; right: string}[], joinType: joinType as JoinType}));
   });
   if (command === "query focus") return mutate(path, async (_host, p) => ({...p, workspace: scope(p, required(o, "query"))}));
+  if (command === "matching-plan list" || command === "matching-plan get") return withHost(async host => {
+    const p = await load(host, path);
+    const plans = p.matching_plans ?? [];
+    if (command === "matching-plan list") return {plans: plans.map(x => ({id: x.id, name: x.name}))};
+    const plan = plans.find(x => x.id === required(o, "id"));
+    if (!plan) throw new Error("Matching Plan not found");
+    return {plan};
+  });
+  if (command === "matching-plan put") {
+    const value = asJson(o, "definition");
+    if (!object(value) || typeof value.id !== "string" || !value.id.trim() ||
+      typeof value.name !== "string" || !value.name.trim() || !object(value.physical_plan) || !object(value.compiled_plan))
+      throw new Error("--definition must be a project Matching Plan: id, name, physical_plan, compiled_plan");
+    return mutate(path, async (_host, p) => ({...p, matching_plans: [
+      ...(p.matching_plans ?? []).filter(x => x.id !== value.id),
+      value as NonNullable<Project["matching_plans"]>[number],
+    ]}));
+  }
+  if (command === "matching-plan delete") return mutate(path, async (_host, p) => ({
+    ...p, matching_plans: (p.matching_plans ?? []).filter(x => x.id !== required(o, "id")),
+  }));
   if (command === "project validate" || command === "query describe" || command === "query preview" || command === "join diagnose" || command === "project export") {
     return withApp(async (app, host) => {
       const p = await load(host, path);

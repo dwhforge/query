@@ -108,6 +108,71 @@ pub struct ConnectionBinding {
     pub local_connection_id: String,
 }
 
+/// A durable matching definition owned by the project; neither runs nor KeyMap rows live here.
+/// The physical plan carries query identities and output bindings only. The semantic
+/// plan is dwhforge-matching::CompiledPlan. Both are validated at the execution boundary;
+/// this crate deliberately does not mirror either engine's domain vocabulary.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
+pub struct ProjectMatchingPlan {
+    pub id: String,
+    pub name: String,
+    #[ts(type = "unknown")]
+    pub physical_plan: Value,
+    #[ts(type = "unknown")]
+    pub compiled_plan: Value,
+}
+
+impl ProjectMatchingPlan {
+    fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() || self.name.trim().is_empty() {
+            return Err("Matching Plan requires id and name".into());
+        }
+        if !self.physical_plan.is_object() || !self.compiled_plan.is_object() {
+            return Err("Matching Plan requires physical_plan and compiled_plan objects".into());
+        }
+        let semantic: dwhforge_matching::CompiledPlan = serde_json::from_value(self.compiled_plan.clone())
+            .map_err(|e| format!("invalid Matching Core CompiledPlan: {e}"))?;
+        semantic.validate().map_err(|e| format!("invalid Matching Core plan: {e}"))?;
+        let fields = |name: &str| -> Result<(), String> {
+            let entries = self.physical_plan.get(name).and_then(Value::as_array)
+                .ok_or_else(|| format!("Missing {name} in physical bindings"))?;
+            if entries.is_empty() { return Err(format!("{name} must not be empty")); }
+            let mut values = std::collections::HashSet::new();
+            for entry in entries {
+                let value = entry.as_str().filter(|x| !x.trim().is_empty())
+                    .ok_or_else(|| format!("Invalid {name} field"))?;
+                if !values.insert(value) { return Err(format!("Duplicate {name} field: {value}")); }
+            }
+            Ok(())
+        };
+        let left = self.physical_plan.get("sourceRef").and_then(Value::as_str)
+            .filter(|x| !x.trim().is_empty()).ok_or("Missing LEFT query")?;
+        let right = self.physical_plan.get("targetRef").and_then(Value::as_str)
+            .filter(|x| !x.trim().is_empty()).ok_or("Missing RIGHT query")?;
+        if left == right { return Err("LEFT and RIGHT queries must be distinct".into()); }
+        fields("mapKeyFields")?;
+        fields("targetIdentityFields")?;
+        fields("outputs")?;
+        // The physical document is a DWHQuery execution binding, NOT a second
+        // comparison language. CompiledPlan.context alone owns semantic rules.
+        if self.physical_plan.get("comparisons").and_then(Value::as_array)
+            .is_none_or(|x| !x.is_empty()) {
+            return Err("physical comparisons must be empty; author rules in CompiledPlan.context".into());
+        }
+        if self.physical_plan.get("normalization").and_then(Value::as_array)
+            .is_some_and(|x| !x.is_empty()) {
+            return Err("physical normalization is not a semantic matching rule".into());
+        }
+        if self.physical_plan.get("scope").and_then(Value::as_str) != Some("full") {
+            return Err("semantic Matching requires full scope".into());
+        }
+        if self.physical_plan.get("ambiguity").and_then(Value::as_str) != Some("leave_for_manual") {
+            return Err("semantic Matching decisions require explicit review".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, TS)]
 pub struct Project {
     /// Document schema version ([ADR-0030](../../../docs/adr/0030-project-format-version.md)).
@@ -175,6 +240,10 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<CheckRun>>", optional)]
     pub mapping_check_runs: Vec<CheckRun>,
+    /// Authored Matching Plans. No row snapshots, RIGHT indexes, reviews or checkpoints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ProjectMatchingPlan>>", optional)]
+    pub matching_plans: Vec<ProjectMatchingPlan>,
     /// Postgres relation import provenance ([ADR-0040](../../../docs/adr/0040-postgres-schema-import.md)).
     /// No row bodies and no credentials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,8 +253,23 @@ pub struct Project {
 
 impl Project {
     pub fn to_json_pretty(&self) -> Result<String, String> {
-        // Runtime KeyMap model is canonical-only; no dual-field rewrite on save.
+        self.validate_matching_plans()?;
         serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    fn validate_matching_plans(&self) -> Result<(), String> {
+        let mut ids = std::collections::HashSet::new();
+        for plan in &self.matching_plans {
+            plan.validate()?;
+            if !ids.insert(&plan.id) { return Err(format!("duplicate Matching Plan id: {}", plan.id)); }
+            for side in ["sourceRef", "targetRef"] {
+                let query = plan.physical_plan.get(side).and_then(Value::as_str).unwrap_or_default();
+                if !self.workspace.queries.iter().any(|q| q.id == query) {
+                    return Err(format!("Matching Plan {} refers to missing {side}: {query}", plan.id));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn from_json(s: &str) -> Result<Self, crate::DomainError> {
@@ -194,6 +278,7 @@ impl Project {
         prepare_project_document(&mut v)?;
         let mut p: Self = serde_json::from_value(v)
             .map_err(|e| crate::DomainError::validation(e.to_string()))?;
+        p.validate_matching_plans().map_err(crate::DomainError::validation)?;
         // ADR-0035: singular left_attr ↔ left_attrs[] soft-migrate.
         for check in &mut p.mapping_checks {
             check.projection = check.projection.clone().normalize_attrs();
@@ -396,6 +481,7 @@ mod tests {
             }),
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         let json = p.to_json_pretty().unwrap();
@@ -458,6 +544,7 @@ mod tests {
                 covered_positions: None,
                 unmapped_positions: None,
             }],
+            matching_plans: vec![],
             pg_import: None,
         };
         let json = p.to_json_pretty().unwrap();

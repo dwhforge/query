@@ -85,6 +85,7 @@ import type {
   MatchingJoinTuplesVerified,
   MatchingJoinVerified,
   MatchingLlmIntakeArgs,
+  MatchingPausedRestore,
   MatchingPlanCommitArgs,
   MatchingPlanCommitResult,
   MatchingProgressArgs,
@@ -126,6 +127,19 @@ import type {
   RelinkReferenceArgs,
   RemoveKeyMapSeedArgs,
   SaveProjectArgs,
+  SemanticApprovedRow,
+  SemanticCandidatePage,
+  SemanticCandidatesRequest,
+  SemanticCheckpointSummary,
+  SemanticDecisionRequest,
+  SemanticHostPrepareArgs,
+  SemanticHostProgressArgs,
+  SemanticLeftPage,
+  SemanticLeftPageRequest,
+  SemanticRunArgs,
+  SemanticRunReceipt,
+  SemanticVerification,
+  SemanticVerifyRequest,
   SetAppSettingsArgs,
   SetLlmArgs,
   SyncKeyMapsArgs,
@@ -176,6 +190,18 @@ export type HostCommandMap = {
   matching_lookup_join_candidates: { request: MatchingAcquireJoinArgs; response: MatchingJoinLookupResult };
   matching_acquire_join: { request: MatchingAcquireJoinArgs; response: MatchingJoinSnapshot };
   matching_verify_join_candidates: { request: MatchingAcquireJoinArgs; response: MatchingJoinVerified };
+  matching_semantic_prepare: { request: SemanticHostPrepareArgs; response: SemanticRunReceipt };
+  matching_semantic_candidates: { request: SemanticCandidatesRequest; response: SemanticCandidatePage };
+  matching_semantic_verify: { request: SemanticVerifyRequest; response: SemanticVerification };
+  matching_semantic_decide: { request: SemanticDecisionRequest; response: boolean };
+  matching_semantic_left_page: { request: SemanticLeftPageRequest; response: SemanticLeftPage };
+  matching_semantic_approved: { request: SemanticRunArgs; response: SemanticApprovedRow[] };
+  matching_semantic_finalize: { request: SemanticRunArgs; response: DatasetMatchingRun };
+  matching_semantic_drop: { request: SemanticRunArgs; response: boolean };
+  matching_semantic_checkpoint: { request: SemanticHostProgressArgs; response: string };
+  matching_semantic_restore: { request: SemanticHostProgressArgs; response: SemanticRunReceipt };
+  matching_semantic_discard_checkpoint: { request: SemanticHostProgressArgs; response: boolean };
+  matching_semantic_list_checkpoints: { request: MatchingProgressListArgs; response: SemanticCheckpointSummary[] };
   matching_dataset_estimate: { request: MatchingDatasetArgs; response: DatasetMatchingEstimate };
   matching_dataset_evaluate: { request: MatchingDatasetArgs; response: DatasetMatchingRun };
   matching_dataset_start: { request: MatchingDatasetArgs; response: DatasetMatchingProgress };
@@ -189,6 +215,9 @@ export type HostCommandMap = {
   matching_dataset_approved_page: { request: MatchingDatasetPageArgs; response: DatasetApprovedMappingPage };
   matching_dataset_compare: { request: MatchingDatasetPageArgs; response: DatasetMatchingComparison };
   matching_progress_save: { request: MatchingProgressArgs; response: MatchingCheckpoint };
+  matching_progress_pause: { request: MatchingProgressArgs; response: string };
+  matching_progress_discard: { request: MatchingProgressArgs; response: boolean };
+  matching_progress_resume_paused: { request: MatchingProgressArgs; response: MatchingPausedRestore };
   matching_progress_restore: { request: MatchingProgressArgs; response: MatchingCheckpoint };
   matching_progress_list: { request: MatchingProgressListArgs; response: MatchingProgressSummary[] };
   matching_dataset_publish_source: { request: MatchingPublishSourceArgs; response: MatchingPublicationReceipt };
@@ -250,4 +279,4 @@ export type HostCommandResponse<C extends HostCommandName> = HostCommandMap[C]["
 export const HOST_RPC_PROTOCOL_VERSION = 1 as const;
 
 /** Fingerprint of the Rust command catalog — clients detect incompatible Hosts. */
-export const HOST_API_FINGERPRINT = "hcf_e711c57470882bb0" as const;
+export const HOST_API_FINGERPRINT = "hcf_74bb4563e29ffb8b" as const;

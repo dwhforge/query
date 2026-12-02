@@ -573,6 +573,7 @@ name = "dwh-pipeline"
 version = "0.1.0"
 dependencies = [
  "csv",
+ "dwhforge-matching",
  "hex",
  "serde",
  "serde_json",
@@ -583,7 +584,7 @@ dependencies = [
 [[package]]
 name = "dwhforge-matching"
 version = "0.10.0-alpha.2"
-source = "git+https://github.com/dwhforge/matching?rev=14c099af6c1bc79e528211e8e7d5f23192474a46#14c099af6c1bc79e528211e8e7d5f23192474a46"
+source = "git+https://github.com/dwhforge/matching?rev=494a5381e83dda06dcc5e4b4be054d6c3129e996#494a5381e83dda06dcc5e4b4be054d6c3129e996"
 dependencies = [
  "anyhow",
  "serde",

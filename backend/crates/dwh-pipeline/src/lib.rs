@@ -149,7 +149,7 @@ pub use file_path::{
 };
 pub use project::{
     parquet_hive_partitioning, peek_format_version, prepare_project_document, CanvasLayout,
-    CanvasPosition, Project, SourceDef, SourceKind, PROJECT_FORMAT_VERSION,
+    CanvasPosition, Project, ProjectMatchingPlan, SourceDef, SourceKind, PROJECT_FORMAT_VERSION,
 };
 pub use secrets::{
     connections_for_disk, extract_connection_secret, merge_connection_list_secrets,

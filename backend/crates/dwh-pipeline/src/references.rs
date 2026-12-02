@@ -191,12 +191,15 @@ fn revision_value(project: &Project, project_file: &Path) -> Result<Value, Strin
         })
         .collect();
 
+    let mut matching_plans = project.matching_plans.clone();
+    matching_plans.sort_by(|a,b| a.id.cmp(&b.id));
     Ok(json!({
         "project_uid": project.project_uid,
         "execution_engine": project.execution_engine,
         "sources": sources,
         "queries": query_values,
         "key_maps": map_values,
+        "matching_plans": matching_plans,
         "references": references,
     }))
 }
@@ -628,6 +631,7 @@ impl<'a> Resolver<'a> {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         };
         // Keep the caller's published list off the owner-facing fingerprint.
@@ -1872,6 +1876,7 @@ mod tests {
             canvas: None,
             mapping_checks: vec![],
             mapping_check_runs: vec![],
+            matching_plans: vec![],
             pg_import: None,
         }
     }

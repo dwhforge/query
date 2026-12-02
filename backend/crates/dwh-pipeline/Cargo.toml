@@ -14,6 +14,7 @@ name = "export-ts"
 path = "src/bin/export_ts.rs"
 
 [dependencies]
+dwhforge-matching = { git = "https://github.com/dwhforge/matching", rev = "494a5381e83dda06dcc5e4b4be054d6c3129e996", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

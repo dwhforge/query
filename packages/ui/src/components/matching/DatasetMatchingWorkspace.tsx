@@ -7,7 +7,7 @@ import {
   matchingDatasetCandidates, matchingDatasetDrop, matchingDatasetDecide,
   matchingDatasetConfirmClear, matchingDatasetReviewStats, matchingDatasetCompare,
   matchingProgressSave, matchingProgressList, matchingProgressRestore,
-  matchingProgressPause, matchingProgressResumePaused,
+  matchingProgressPause, matchingProgressResumePaused, matchingProgressDiscard,
   matchingDatasetPublicationHistory, type MatchingPublicationHistoryRow,
   type DatasetMatchingRequest, type DatasetMatchingRun, type DatasetMatchingProgress, type DatasetMatchingEstimate,
   type DatasetMatchingPage, type DatasetMatchRow, type DatasetReviewStats,
@@ -77,6 +77,9 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
   const candidateRunIdRef = useRef<string | null>(null);
   const [paused, setPaused] = useState(false);
   const pausedRevisionRef = useRef<string | null>(null);
+  // The only checkpoint authorized for deletion by Discard; never infer from
+  // an editable task label or the currently displayed LEFT/RIGHT identities.
+  const savedPauseRef = useRef<{ slot: string; revision: string } | null>(null);
   // Immutable evidence identity, not whatever editor plan is currently visible.
   const streamPlanRef = useRef<DatasetMatchingRequest["plan"] | null>(null);
   const streamFingerprintRef = useRef<string | null>(null);
@@ -220,6 +223,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         }
         pauseRequested.current = false;
         pausedRevisionRef.current = null;
+        savedPauseRef.current = null;
         streamPlanRef.current = JSON.parse(JSON.stringify(plan)) as DatasetMatchingRequest["plan"];
         streamFingerprintRef.current = evaluationFingerprint;
         let progress = await matchingDatasetStart(workspace, connections, sources, projectRef, request);
@@ -243,21 +247,8 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
         if (pauseRequested.current) {
-          // Pause is NOT Discard: retain Host tables, evidence and decisions.
           setPaused(true);
-          if (progressLocation) {
-            const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${progress.runId}`;
-            pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
-              slot, runId: progress.runId,
-              plan: { matchingPlan: streamPlanRef.current ?? plan,
-                      inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
-              expectedRevision: pausedRevisionRef.current });
-            setTaskSlot(slot);
-            await reloadTasks();
-            setMessage("Evaluation paused and checkpointed; Review decisions and full LEFT/RIGHT snapshots are durable.");
-          } else {
-            setMessage("Evaluation paused in memory. Save the project before closing to enable durable checkpoints.");
-          }
+          setMessage("Paused in memory. Review decisions are retained; use Save paused run for a durable snapshot before closing the workspace.");
           return;
         }
         const next = progress.finished;
@@ -286,26 +277,9 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         }
       }
     } catch (e) {
-      // Do not destroy a partially reviewed run when a batch or fetch fails.
-      // Its Host-side LEFT/RIGHT snapshots and decisions remain retryable.
-      if (inFlightRun) {
-        setPaused(true);
-        if (progressLocation) {
-          try {
-            const slot = `pause_${inFlightRun}`;
-            pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
-              slot, runId: inFlightRun,
-              plan: { matchingPlan: streamPlanRef.current ?? plan,
-                      inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
-              expectedRevision: pausedRevisionRef.current });
-            setTaskSlot(slot);
-            await reloadTasks();
-          } catch (saveError) {
-            setError(`Evaluation stopped: ${safeMessage(e)}. Failed to save paused state: ${safeMessage(saveError)}`);
-            return;
-          }
-        }
-      }
+      // A failed cohort rolls back atomically; keep completed LEFT and Review
+      // in the live DuckDB snapshot. Persistence remains an explicit action.
+      if (inFlightRun) setPaused(true);
       setError(safeMessage(e));
     }
     finally { setWorking(false); }
@@ -332,16 +306,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       }
       if (pauseRequested.current) {
         setPaused(true);
-        if (progressLocation) {
-          const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${runId}`;
-          pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
-            slot, runId,
-            plan: { matchingPlan: streamPlanRef.current ?? plan,
-                    inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
-            expectedRevision: pausedRevisionRef.current });
-          setTaskSlot(slot);
-          await reloadTasks();
-        }
+        setMessage("Paused in memory. Use Save paused run for a durable snapshot.");
         return;
       }
       const next = progress.finished;
@@ -358,29 +323,47 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       await reload(next, 0);
     } catch (e) {
       setPaused(true);
-      if (progressLocation) {
-        try {
-          const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${runId}`;
-          pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
-            slot, runId,
-            plan: { matchingPlan: streamPlanRef.current ?? plan,
-                    inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
-            expectedRevision: pausedRevisionRef.current });
-          setTaskSlot(slot);
-          await reloadTasks();
-        } catch (saveError) {
-          setError(`Evaluation failed: ${safeMessage(e)}. Pause checkpoint failed: ${safeMessage(saveError)}`);
-          return;
-        }
-      }
-      setError(safeMessage(e));
+      setError(`Evaluation failed: ${safeMessage(e)}. Completed LEFT rows and decisions are retained in memory; Save paused run if needed.`);
     } finally { setWorking(false); }
+  }
+
+  async function savePausedStream() {
+    if (!stream || !paused || working || !progressLocation) return;
+    setWorking(true); setError(null);
+    try {
+      const slot = savedPauseRef.current?.slot ?? `pause_${stream.runId}`;
+      const revision = await matchingProgressPause({ ...progressLocation,
+        slot, runId: stream.runId,
+        plan: { matchingPlan: streamPlanRef.current ?? plan,
+                inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint,
+                targetMapId: mapId },
+        expectedRevision: savedPauseRef.current?.revision ?? null });
+      pausedRevisionRef.current = revision;
+      savedPauseRef.current = { slot, revision };
+      setTaskSlot(slot);
+      await reloadTasks();
+      setMessage("Paused Matching state saved with full LEFT/RIGHT evidence and review decisions.");
+    } catch (e) { setError(safeMessage(e)); }
+    finally { setWorking(false); }
   }
 
   async function discardStream() {
     if (!stream || working || publishing) return;
     if (!window.confirm("Discard this incomplete evaluation AND all its review decisions? This cannot be undone.")) return;
     const id = stream.runId;
+    // Fail closed: never destroy in-memory evidence while a durable paused
+    // checkpoint can still be reopened without the user's knowledge.
+    if (savedPauseRef.current) {
+      if (!progressLocation) { setError("Cannot discard persisted task without project location"); return; }
+      const saved = savedPauseRef.current;
+      try {
+        await matchingProgressDiscard({ ...progressLocation, slot: saved.slot,
+          expectedRevision: saved.revision });
+        savedPauseRef.current = null;
+        pausedRevisionRef.current = null;
+        await reloadTasks();
+      } catch (e) { setError(`Discard refused: ${safeMessage(e)}`); return; }
+    }
     activeRunIdRef.current = run?.runId ?? null;
     candidateFetchEpoch.current++; candidateRunIdRef.current = null;
     await matchingDatasetDrop(id);
@@ -595,6 +578,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         candidateFetchEpoch.current++; candidateRunIdRef.current = null;
         liveRuns.current.push(restored.progress.runId);
         pausedRevisionRef.current = restored.revision;
+        savedPauseRef.current = { slot: resumeSlot, revision: restored.revision };
         setTaskSlot(resumeSlot); setProgressRevision(null);
         setStream(restored.progress); setPaused(true);
         setSelected(null); setCandidatePage(null);
@@ -731,7 +715,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           <label>Minimum score<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={0} max={1} step={0.05} value={score} onChange={e => setScore(Number(e.target.value))} /></label>
         </div>
         <label className="block">Comparison budget per processing step<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={1} max={100000000} value={maxPairs} onChange={e => setMaxPairs(Number(e.target.value))} /></label>
-        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working || !!stream} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working || !!stream} onClick={() => void execute("evaluate")}>Evaluate full scope</button>{stream && !paused && <button className={btn} type="button" onClick={() => { pauseRequested.current = true; }}>Pause after batch</button>}{stream && paused && <><button className={btn} type="button" disabled={working} onClick={() => void resumeStream()}>Resume evaluation</button><button className={`${btn} border-red-700 text-red-200`} type="button" disabled={working} onClick={() => void discardStream()}>Discard evaluation</button></>}</div>
+        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working || !!stream} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working || !!stream} onClick={() => void execute("evaluate")}>Evaluate full scope</button>{stream && !paused && <button className={btn} type="button" onClick={() => { pauseRequested.current = true; }}>Pause after batch</button>}{stream && paused && <><button className={btn} type="button" disabled={!progressLocation || working} onClick={() => void savePausedStream()}>Save paused run</button><button className={btn} type="button" disabled={working} onClick={() => void resumeStream()}>Resume evaluation</button><button className={`${btn} border-red-700 text-red-200`} type="button" disabled={working} onClick={() => void discardStream()}>Discard evaluation</button></>}</div>
         {estimate && <div className="rounded border border-amber-800 p-2 text-amber-200">Estimate cost only: {estimate.sampledLeft} / {estimate.leftTotal} LEFT Mapping keys and {estimate.sampledRight} / {estimate.rightTotal} RIGHT rows sampled. {estimate.sampledCandidatePairs.toLocaleString()} candidate pairs observed; ~{estimate.estimatedCandidatePairs.toLocaleString()} extrapolated. RIGHT sampling can miss true matches. No coverage claim.</div>}
       </aside>
       <main className="flex min-h-0 min-w-0 flex-col overflow-hidden">

@@ -24,7 +24,7 @@ use crate::settings_io::{self, AppSettings};
 use crate::wire_dto::*;
 use dwh_engine::{
     blame_unmatched_key as run_blame_unmatched_key, checkpoint_dataset_matching,
-    checkpoint_paused_dataset_matching, restore_paused_dataset_matching,
+    checkpoint_paused_dataset_matching, restore_paused_dataset_matching, discard_paused_dataset_matching,
     clear_join_prepare as run_clear_join_prepare, compare_dataset_matching,
     dataset_matching_approved_page, dataset_matching_candidates, dataset_matching_confirm_unambiguous,
     dataset_matching_decide, dataset_matching_page, dataset_matching_review_stats,
@@ -1037,6 +1037,13 @@ pub fn matching_progress_pause(state: &HostState, a: MatchingProgressArgs) -> R<
     let plan = a.plan.ok_or_else(|| RpcError::validation("pause requires matching plan"))?;
     Ok(checkpoint_paused_dataset_matching(&db, &root, &a.slot, &run_id, plan,
         a.expected_revision.as_deref())?)
+}
+
+pub fn matching_progress_discard(state: &HostState, a: MatchingProgressArgs) -> R<bool> {
+    let root = api::matching_progress_root(&a.project_file, &a.project_uid)?;
+    let _res = state.resources.lock_path(ResourceKind::MatchingProgress, &root, true)?;
+    let revision = a.expected_revision.ok_or_else(|| RpcError::validation("Discard requires expectedRevision"))?;
+    Ok(discard_paused_dataset_matching(&root, &a.slot, &revision)?)
 }
 
 pub fn matching_progress_resume_paused(state: &HostState, a: MatchingProgressArgs) -> R<MatchingPausedRestore> {

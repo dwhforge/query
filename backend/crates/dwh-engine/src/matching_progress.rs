@@ -67,6 +67,46 @@ fn sql_path(path: &Path) -> String {
 fn time_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis().min(u64::MAX as u128) as u64
 }
+// The canonical on-disk data set, shared by Paused and Completed state.
+const SNAPSHOT_FILES: [(&str, &str); 7] = [
+    ("p", "pairs.parquet"), ("s", "results.parquet"),
+    ("d", "decisions.parquet"), ("pub", "publication.parquet"),
+    ("l", "left.parquet"), ("r", "right.parquet"), ("m", "engine.parquet"),
+];
+
+fn snapshot_tables(run_id: &str) -> [(String, &'static str); 7] {
+    SNAPSHOT_FILES.map(|(prefix, file)| (format!("__dwh_match_{prefix}_{run_id}"), file))
+}
+
+fn export_snapshot_tables(conn: &duckdb::Connection, run_id: &str, dest: &Path) -> Result<(),String> {
+    for (table, file) in snapshot_tables(run_id) {
+        conn.execute_batch(&format!("COPY (SELECT * FROM {table}) TO {} (FORMAT PARQUET)",
+            sql_path(&dest.join(file)))).map_err(|e| format!("export {file}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// All restored tables are created within the caller's single transaction.
+fn restore_snapshot_tables(conn: &duckdb::Connection, run_id: &str, folder: &Path) -> Result<(),String> {
+    for (table, file) in snapshot_tables(run_id) {
+        let file_ref = sql_path(&folder.join(file));
+        match file {
+            "decisions.parquet" => conn.execute_batch(&format!(
+                "CREATE TEMP TABLE {table} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL); \
+                 INSERT INTO {table} SELECT left_id,right_id,action FROM read_parquet({file_ref})"
+            )),
+            "publication.parquet" => conn.execute_batch(&format!(
+                "CREATE TEMP TABLE {table} (map_id VARCHAR NOT NULL, left_id BIGINT NOT NULL, published_at_ms BIGINT NOT NULL, PRIMARY KEY(map_id,left_id)); \
+                 INSERT INTO {table} SELECT map_id,left_id,published_at_ms FROM read_parquet({file_ref})"
+            )),
+            _ => conn.execute_batch(&format!(
+                "CREATE TEMP TABLE {table} AS SELECT * FROM read_parquet({file_ref})"
+            )),
+        }.map_err(|e| format!("restore {file}: {e}"))?;
+    }
+    Ok(())
+}
+
 fn slot_dir(root: &Path, slot: &str) -> Result<PathBuf,String> {
     safe_component(slot)?;
     Ok(root.join(slot))
@@ -83,7 +123,7 @@ fn checkpoint_from_slot(dir: &Path) -> Result<(MatchingCheckpoint, PathBuf),Stri
     if metadata.plan.matching_plan.source_ref.is_empty() || metadata.plan.input_fingerprint.is_empty() {
         return Err("Matching checkpoint has no valid evaluated plan or source fingerprint".into());
     }
-    for name in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet", "left.parquet", "right.parquet", "engine.parquet"] {
+    for (_, name) in SNAPSHOT_FILES {
         if !folder.join(name).is_file() { return Err(format!("Matching checkpoint incomplete: missing {name}")); }
     }
     Ok((metadata, folder))
@@ -129,10 +169,8 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
     fs::create_dir(&staging).map_err(|e| format!("create Matching staging directory: {e}"))?;
     let written = (|| {
         ensure_matching_publication_journal(db, &run.run_id)?;
-        let p = format!("__dwh_match_p_{}", run.run_id);
         let s = format!("__dwh_match_s_{}", run.run_id);
         let d = format!("__dwh_match_d_{}", run.run_id);
-        let publication = format!("__dwh_match_pub_{}", run.run_id);
         let left = format!("__dwh_match_l_{}", run.run_id);
         let right = format!("__dwh_match_r_{}", run.run_id);
         let engine = format!("__dwh_match_m_{}", run.run_id);
@@ -163,14 +201,7 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
                 let deferred: i64 = conn.query_row(&format!("SELECT count(*) FROM {d} WHERE action='defer'"), [], |r| r.get(0)).map_err(|e|e.to_string())?;
                 if deferred != 0 { return Err("Finish Review requires all deferred decisions to be resolved".into()); }
             }
-            for (table, file) in [
-                (p, "pairs.parquet"), (s, "results.parquet"),
-                (d, "decisions.parquet"), (publication, "publication.parquet"),
-                (left, "left.parquet"), (right, "right.parquet"), (engine, "engine.parquet")
-            ] {
-                conn.execute_batch(&format!("COPY (SELECT * FROM {table}) TO {} (FORMAT PARQUET)", sql_path(&staging.join(file))))
-                    .map_err(|e| format!("checkpoint {file}: {e}"))?;
-            }
+            export_snapshot_tables(conn, &run.run_id, &staging)?;
             Ok(count as u64)
         })?;
         let snapshot = MatchingCheckpoint { schema_version: 2, revision: generation.clone(), run: run.clone(), plan,
@@ -195,32 +226,12 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
 pub fn restore_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Result<MatchingCheckpoint,String> {
     let (mut checkpoint, folder) = checkpoint_from_slot(&slot_dir(root, slot)?)?;
     let fresh = format!("r{}", GENERATION.fetch_add(1, Ordering::Relaxed) + 1_000_000_000);
-    let tables = [
-        (format!("__dwh_match_p_{fresh}"), "pairs.parquet"),
-        (format!("__dwh_match_s_{fresh}"), "results.parquet"),
-        (format!("__dwh_match_d_{fresh}"), "decisions.parquet"),
-        (format!("__dwh_match_pub_{fresh}"), "publication.parquet"),
-        (format!("__dwh_match_l_{fresh}"), "left.parquet"),
-        (format!("__dwh_match_r_{fresh}"), "right.parquet"),
-        (format!("__dwh_match_m_{fresh}"), "engine.parquet"),
-    ];
+    let tables = snapshot_tables(&fresh);
     db.with_conn(|conn| {
         // All restored tables are committed together or rolled back together.
         conn.execute_batch("BEGIN TRANSACTION").map_err(|e| e.to_string())?;
         let res = (|| {
-            for (table, file) in &tables {
-                let file_ref = sql_path(&folder.join(file));
-                if *file == "decisions.parquet" {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL); INSERT INTO {table} SELECT left_id, right_id, action FROM read_parquet({file_ref})"))
-                        .map_err(|e| format!("restore {file}: {e}"))?;
-                } else if *file == "publication.parquet" {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (map_id VARCHAR NOT NULL, left_id BIGINT NOT NULL, published_at_ms BIGINT NOT NULL, PRIMARY KEY(map_id,left_id)); INSERT INTO {table} SELECT map_id, left_id, published_at_ms FROM read_parquet({file_ref})"))
-                        .map_err(|e| format!("restore {file}: {e}"))?;
-                } else {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} AS SELECT * FROM read_parquet({file_ref})"))
-                        .map_err(|e| format!("restore {file}: {e}"))?;
-                }
-            }
+            restore_snapshot_tables(conn, &fresh, &folder)?;
             let count: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[1].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
             let decisions: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[2].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
             let (processed, engine_right): (i64, i64) = conn.query_row(
@@ -274,8 +285,7 @@ fn paused_from_slot(dir: &Path) -> Result<(PausedMatchingManifest, PathBuf), Str
     let manifest: PausedMatchingManifest = serde_json::from_slice(&fs::read(folder.join("manifest.json")).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     if manifest.schema_version != 1 { return Err("unsupported paused Matching checkpoint".into()); }
-    for file in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet",
-                 "left.parquet", "right.parquet", "engine.parquet"] {
+    for (_, file) in SNAPSHOT_FILES {
         if !folder.join(file).is_file() { return Err(format!("paused Matching checkpoint missing {file}")); }
     }
     Ok((manifest, folder))
@@ -314,11 +324,7 @@ pub fn checkpoint_paused_dataset_matching(
     let staging = dir.join(format!(".{generation}"));
     fs::create_dir(&staging).map_err(|e| e.to_string())?;
     let result = (|| {
-        let table = |prefix: &str| format!("__dwh_match_{prefix}_{run_id}");
-        let names = [(table("p"), "pairs.parquet"), (table("s"), "results.parquet"),
-                     (table("d"), "decisions.parquet"), (table("pub"), "publication.parquet"),
-                     (table("l"), "left.parquet"), (table("r"), "right.parquet"),
-                     (table("m"), "engine.parquet")];
+        let names = snapshot_tables(run_id);
         ensure_matching_publication_journal(db, run_id)?;
         let (total, right, processed, reviewed) = db.with_conn(|conn| {
             let (stored_plan, processed, total_right): (String, i64, i64) = conn.query_row(
@@ -341,10 +347,7 @@ pub fn checkpoint_paused_dataset_matching(
                processed > total || results != processed || total_right != right || reviewed > processed {
                 return Err("inconsistent partial Matching snapshot; pause refused".into());
             }
-            for (table, file) in &names {
-                conn.execute_batch(&format!("COPY (SELECT * FROM {table}) TO {} (FORMAT PARQUET)", sql_path(&staging.join(file))))
-                    .map_err(|e| format!("pause export {file}: {e}"))?;
-            }
+            export_snapshot_tables(conn, run_id, &staging)?;
             Ok((total as u64, right as u64, processed as u64, reviewed as u64))
         })?;
         let meta = PausedMatchingManifest { schema_version: 1, revision: generation.clone(),
@@ -368,29 +371,11 @@ pub fn checkpoint_paused_dataset_matching(
 pub fn restore_paused_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Result<MatchingPausedRestore, String> {
     let (saved, folder) = paused_from_slot(&slot_dir(root, slot)?)?;
     let fresh = format!("r{}", GENERATION.fetch_add(1, Ordering::Relaxed) + 2_000_000_000);
-    let tables = [(format!("__dwh_match_p_{fresh}"), "pairs.parquet"),
-                  (format!("__dwh_match_s_{fresh}"), "results.parquet"),
-                  (format!("__dwh_match_d_{fresh}"), "decisions.parquet"),
-                  (format!("__dwh_match_pub_{fresh}"), "publication.parquet"),
-                  (format!("__dwh_match_l_{fresh}"), "left.parquet"),
-                  (format!("__dwh_match_r_{fresh}"), "right.parquet"),
-                  (format!("__dwh_match_m_{fresh}"), "engine.parquet")];
+    let tables = snapshot_tables(&fresh);
     db.with_conn(|conn| {
         conn.execute_batch("BEGIN TRANSACTION").map_err(|e| e.to_string())?;
         let result = (|| {
-            for (table, file) in &tables {
-                let source = sql_path(&folder.join(file));
-                if *file == "decisions.parquet" {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL); INSERT INTO {table} SELECT left_id,right_id,action FROM read_parquet({source})"))
-                        .map_err(|e| e.to_string())?;
-                } else if *file == "publication.parquet" {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (map_id VARCHAR NOT NULL, left_id BIGINT NOT NULL, published_at_ms BIGINT NOT NULL, PRIMARY KEY(map_id,left_id)); INSERT INTO {table} SELECT map_id,left_id,published_at_ms FROM read_parquet({source})"))
-                        .map_err(|e| e.to_string())?;
-                } else {
-                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} AS SELECT * FROM read_parquet({source})"))
-                        .map_err(|e| e.to_string())?;
-                }
-            }
+            restore_snapshot_tables(conn, &fresh, &folder)?;
             let count = |idx: usize| -> Result<u64, String> {
                 let v: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[idx].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
                 u64::try_from(v).map_err(|e| e.to_string())
@@ -416,6 +401,27 @@ pub fn restore_paused_dataset_matching(db: &DbSession, root: &Path, slot: &str) 
     })?;
     let progress = crate::matching_dataset::progress_snapshot(db, &fresh)?;
     Ok(MatchingPausedRestore { progress, plan: saved.plan, revision: saved.revision })
+}
+
+/// Explicit Discard removes the on-disk paused generation as well as the live run.
+/// The caller must supply the last observed revision (optimistic concurrency);
+/// a completed Review is never deleted through this operation.
+pub fn discard_paused_dataset_matching(root: &Path, slot: &str, expected_revision: &str) -> Result<bool,String> {
+    let dir=slot_dir(root,slot)?;
+    if fs::symlink_metadata(&dir).map_err(|e|e.to_string())?.file_type().is_symlink() {
+        return Err("refusing to discard symlinked Matching task directory".into());
+    }
+    let lock_path=dir.join(".write.lock");
+    let guard_file=fs::OpenOptions::new().write(true).create_new(true).open(&lock_path)
+        .map_err(|e|format!("Matching task is locked by another writer: {e}"))?;
+    struct Guard(PathBuf);
+    impl Drop for Guard { fn drop(&mut self) { let _=fs::remove_file(&self.0); } }
+    let _guard=Guard(lock_path);
+    drop(guard_file);
+    let (meta,_) = paused_from_slot(&dir)?;
+    if meta.revision != expected_revision { return Err("Matching paused task revision changed; refusing Discard".into()); }
+    fs::remove_dir_all(&dir).map_err(|e|format!("discard Matching paused task: {e}"))?;
+    Ok(true)
 }
 
 pub fn list_matching_progress(root: &Path) -> Result<Vec<MatchingProgressSummary>,String> {

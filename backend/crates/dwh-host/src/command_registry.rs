@@ -419,6 +419,7 @@ pub static REGISTRY: &[CommandRegistration] = &[
     register_cmd!(inv_matching_dataset_compare, "matching_dataset_compare", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetMatchingComparison, handlers::matching_dataset_compare),
     register_cmd!(inv_matching_progress_save, "matching_progress_save", Heavy, Some(Mutation), true, DuckDb, false, MatchingProgressArgs, MatchingCheckpoint, handlers::matching_progress_save),
     register_cmd!(inv_matching_progress_pause, "matching_progress_pause", Heavy, Some(Mutation), true, DuckDb, false, MatchingProgressArgs, String, handlers::matching_progress_pause),
+    register_cmd!(inv_matching_progress_discard, "matching_progress_discard", Heavy, Some(Mutation), true, DuckDb, false, MatchingProgressArgs, bool, handlers::matching_progress_discard),
     register_cmd!(inv_matching_progress_resume_paused, "matching_progress_resume_paused", Heavy, Some(Mutation), false, DuckDb, false, MatchingProgressArgs, MatchingPausedRestore, handlers::matching_progress_resume_paused),
     register_cmd!(inv_matching_progress_restore, "matching_progress_restore", Heavy, Some(Mutation), false, DuckDb, false, MatchingProgressArgs, MatchingCheckpoint, handlers::matching_progress_restore),
     register_cmd!(inv_matching_progress_list, "matching_progress_list", Heavy, Some(Analysis), false, DuckDb, false, MatchingProgressListArgs, Vec<MatchingProgressSummary>, handlers::matching_progress_list),

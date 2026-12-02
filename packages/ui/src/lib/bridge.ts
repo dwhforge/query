@@ -248,6 +248,12 @@ export function matchingProgressPause(args: {
 }): Promise<string> {
   return invoke("matching_progress_pause", omitNulls(args));
 }
+/** Discard the persisted paused checkpoint by its exact observed revision. */
+export function matchingProgressDiscard(args: { projectFile: string; projectUid: string;
+  slot: string; expectedRevision: string }): Promise<boolean> {
+  return invoke("matching_progress_discard", { ...args, finished: false });
+}
+
 export function matchingProgressResumePaused(args: {
   projectFile: string; projectUid: string; slot: string;
 }): Promise<import("@dwhforge/contracts").MatchingPausedRestore> {

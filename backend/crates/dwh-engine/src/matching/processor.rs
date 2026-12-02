@@ -5,61 +5,167 @@
 use crate::DbSession;
 use super::types::MatchingPlan;
 use super::scoring_sql::{hard_predicate, score_expression, norm};
+use crate::matching_dataset::{DatasetMatchingRequest, DatasetMatchingPage, DatasetMatchRow};
 use dwh_pipeline::quote_ident;
 
 const TOP_K: u64 = 30;
 
-/// Algorithm boundary. Acquisition, scheduling, decisions and persistence stay
-/// outside the executor. A future crate adapter must implement this entire
-/// computational surface, including on-demand candidate verification.
-pub(crate) trait MatchingExecutor {
-    fn evaluate_batch(
-        &self, db: &DbSession, run_id: &str, plan: &MatchingPlan,
-        threshold: f64, first: u64, last: u64,
-    ) -> Result<(), String>;
-    fn candidates_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String;
-    fn verify_candidate_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
-        self.candidates_query(run_id, plan, left_id)
-    }
-    fn hard_predicate(&self, plan: &MatchingPlan) -> String;
-    fn score_expression(&self, plan: &MatchingPlan) -> String;
-    fn normalize_expression(&self, alias: &str, field: &str, plan: &MatchingPlan) -> String;
+/// Algorithm boundary. Only typed results cross this interface; SQL belongs
+/// exclusively to the current SqlMatchingExecutor implementation. In particular
+/// non-SQL matchers may prepare indexes and run models without expressing them
+/// as DuckDB predicates. The Host owns data acquisition and Review decisions.
+#[derive(Clone, Debug)]
+pub(crate) struct VerifiedCandidate {
+    pub target_identity: String,
+    pub outputs: String,
+    pub score: f64,
+}
+
+/// Run-bound prepared compute handle. A future implementation can retain
+/// RIGHT indexes, projections and model state behind this object; nothing in
+/// this contract requires SQL generation or a global stateless singleton.
+pub(crate) trait PreparedMatchingRun: Send + Sync {
+    fn evaluate_batch(&self, db: &DbSession, threshold: f64,
+                      first: u64, last: u64) -> Result<(),String>;
+    fn candidates(&self, db: &DbSession, left_id: i64,
+                  page: u64, page_size: u64) -> Result<DatasetMatchingPage,String>;
+    fn verify_candidate(&self, db: &DbSession, left_id: i64,
+                        right_id: i64) -> Result<Option<VerifiedCandidate>,String>;
+}
+
+pub(crate) trait MatchingExecutor: Send + Sync {
+    /// Prepare one run over full, already-acquired LEFT/RIGHT datasets.
+    fn prepare(&self, db: &DbSession, run_id: &str, req: &DatasetMatchingRequest,
+               lt: &str, rt: &str) -> Result<(), String>;
+    /// Materialize one authoritative grouped LEFT input from acquired raw rows.
+    fn prepare_left(&self, db: &DbSession, raw: &str, lt: &str,
+                    plan: &MatchingPlan, left_fields: &[String]) -> Result<(), String>;
+    fn estimate(&self, db: &DbSession, lt: &str, rt: &str,
+                req: &DatasetMatchingRequest, sample_sizes: (u64,u64)) -> Result<u64,String>;
+    fn open_run(&self, run_id: &str, plan: &MatchingPlan)
+        -> Result<Box<dyn PreparedMatchingRun>,String>;
 }
 
 pub(crate) struct SqlMatchingExecutor;
-
-/// Single engine-selection point. Future dwhforge-matching adapter replaces
-/// this factory implementation without changing Dataset acquisition or Review.
 static SQL_EXECUTOR: SqlMatchingExecutor = SqlMatchingExecutor;
-pub(crate) fn matching_executor() -> &'static dyn MatchingExecutor {
-    &SQL_EXECUTOR
-}
+pub(crate) fn matching_executor() -> &'static dyn MatchingExecutor { &SQL_EXECUTOR }
 
 impl MatchingExecutor for SqlMatchingExecutor {
-    fn evaluate_batch(&self, db: &DbSession, run_id: &str, plan: &MatchingPlan,
-                      threshold: f64, first: u64, last: u64) -> Result<(), String> {
-        score_left_batch(db, run_id, plan, threshold, first, last)
+    fn prepare_left(&self, db: &DbSession, raw: &str, lt: &str,
+                    plan: &MatchingPlan, left_fields: &[String]) -> Result<(), String> {
+        let key_json = json_values("l", &plan.map_key_fields);
+        let evidence_fields = plan.comparisons.iter()
+            .filter(|c| c.role != super::types::MatchingFieldRole::ReferenceContext)
+            .map(|c| norm("l", &c.source_field, plan)).collect::<Vec<_>>().join(", ");
+        let evidence_json = format!("CAST(to_json(list_value({evidence_fields})) AS VARCHAR)");
+        let select = left_fields.iter().map(|s| quote_ident(s)).collect::<Vec<_>>().join(", ");
+        db.with_conn(|conn| conn.execute_batch(&format!(
+            "CREATE TEMP TABLE {lt} AS WITH keyed AS (
+                SELECT l.*, row_number() OVER (PARTITION BY {key_json} ORDER BY {key_json}) AS __key_rank,
+                  count(*) OVER (PARTITION BY {key_json}) AS __source_rows,
+                  min({evidence_json}) OVER (PARTITION BY {key_json}) AS __evidence_min,
+                  max({evidence_json}) OVER (PARTITION BY {key_json}) AS __evidence_max
+                FROM {raw} l
+             ) SELECT row_number() OVER () AS __matching_row_id, {select}, __source_rows,
+                 (__evidence_min IS DISTINCT FROM __evidence_max) AS __source_conflict
+                 FROM keyed WHERE __key_rank=1"
+        )).map_err(|e| e.to_string()))
     }
-    fn candidates_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
-        candidate_scan_sql(run_id, plan, left_id)
+    fn prepare(&self, db: &DbSession, run_id: &str, req: &DatasetMatchingRequest,
+               lt: &str, rt: &str) -> Result<(), String> {
+        let right_total: i64 = db.with_conn(|c| c.query_row(
+            &format!("SELECT count(*) FROM {rt}"), [], |r| r.get(0)).map_err(|e| e.to_string()))?;
+        let score = score_expression(&req.plan);
+        let hard = hard_predicate(&req.plan);
+        let target = json_values("r", &req.plan.target_identity_fields);
+        let output = json_values("r", &req.plan.outputs);
+        let source_key = json_values("l", &req.plan.map_key_fields);
+        let plan_json = serde_json::to_string(&req.plan).map_err(|e| e.to_string())?.replace("'", "''");
+        let pairs = format!("__dwh_match_p_{run_id}");
+        let results = format!("__dwh_match_s_{run_id}");
+        let meta = format!("__dwh_match_m_{run_id}");
+        db.with_conn(|conn| conn.execute_batch(&format!(
+            "CREATE TEMP TABLE {pairs} AS SELECT l.__matching_row_id AS left_id, r.__matching_row_id AS right_id, {target} AS target_identity, {output} AS outputs, CAST({score} AS DOUBLE) AS score, 0::BIGINT AS candidate_count, 0::BIGINT AS above_count FROM {lt} l JOIN {rt} r ON {hard} WHERE FALSE; \
+             CREATE TEMP TABLE {results} AS SELECT l.__matching_row_id AS left_id, {source_key} AS map_key, l.__source_rows AS source_rows, NULL::BIGINT AS right_id, NULL::VARCHAR AS target_identity, NULL::VARCHAR AS outputs, NULL::DOUBLE AS score, 0::BIGINT AS alternatives, 'unmatched'::VARCHAR AS state FROM {lt} l WHERE FALSE; \
+             CREATE TEMP TABLE {meta} (plan_json VARCHAR, minimum_score DOUBLE, batch_budget BIGINT, left_processed BIGINT, right_total BIGINT); \
+             INSERT INTO {meta} VALUES ('{plan_json}', {}, {}, 0, {right_total}); \
+             CREATE TEMP TABLE __dwh_match_d_{run_id} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL);",
+            req.minimum_score, req.max_candidate_pairs
+        )).map_err(|e| e.to_string()))
     }
-    fn hard_predicate(&self, plan: &MatchingPlan) -> String {
-        hard_predicate(plan)
+    fn estimate(&self, db: &DbSession, lt: &str, rt: &str,
+                req: &DatasetMatchingRequest, sample_sizes: (u64,u64)) -> Result<u64,String> {
+        let (left_n,right_n) = sample_sizes;
+        let left = if req.sample_percent == 100 { format!("{lt} l") } else {
+            let key = json_values("l", &req.plan.map_key_fields);
+            format!("(SELECT * FROM {lt} l ORDER BY hash({key}), l.__matching_row_id LIMIT {left_n}) l")
+        };
+        let right = if req.right_sample_percent == 100 { format!("{rt} r") } else {
+            let key = json_values("r", &req.plan.target_identity_fields);
+            format!("(SELECT * FROM {rt} r ORDER BY hash({key}), r.__matching_row_id LIMIT {right_n}) r")
+        };
+        let hard = hard_predicate(&req.plan);
+        let sql = format!("SELECT count(*) FROM (SELECT 1 FROM {left} JOIN {right} ON ({hard}) AND NOT l.__source_conflict LIMIT {}) counted", req.max_candidate_pairs + 1);
+        let count: i64 = db.with_conn(|conn| conn.query_row(&sql, [], |row| row.get(0)).map_err(|e| e.to_string()))?;
+        u64::try_from(count).map_err(|e| e.to_string())
     }
-    fn score_expression(&self, plan: &MatchingPlan) -> String {
-        score_expression(plan)
-    }
-    fn normalize_expression(&self, alias: &str, field: &str, plan: &MatchingPlan) -> String {
-        norm(alias, field, plan)
+    fn open_run(&self, run_id: &str, plan: &MatchingPlan)
+        -> Result<Box<dyn PreparedMatchingRun>,String> {
+        Ok(Box::new(SqlPreparedRun { run_id: run_id.to_owned(), plan: plan.clone() }))
     }
 }
 
+struct SqlPreparedRun { run_id: String, plan: MatchingPlan }
+impl PreparedMatchingRun for SqlPreparedRun {
+    fn evaluate_batch(&self, db: &DbSession, threshold: f64,
+                      first: u64, last: u64) -> Result<(),String> {
+        score_left_batch(db, &self.run_id, &self.plan, threshold, first, last)
+    }
+    fn candidates(&self, db: &DbSession, left_id: i64,
+                  page: u64, page_size: u64) -> Result<DatasetMatchingPage,String> {
+        let run_id = &self.run_id;
+        let plan = &self.plan;
+        let offset = page.checked_mul(page_size).ok_or("page overflow")?;
+        let pairs = format!("__dwh_match_p_{run_id}");
+        let total: i64 = db.with_conn(|conn| conn.query_row(
+            &format!("SELECT coalesce(max(candidate_count),0) FROM {pairs} WHERE left_id={left_id}"),
+            [], |r| r.get(0)).map_err(|e| e.to_string()))?;
+        let sql = format!("{} ORDER BY score DESC, right_id LIMIT {page_size} OFFSET {offset}",
+                          candidate_scan_sql(run_id, plan, left_id));
+        let rows = db.with_conn(|conn| {
+            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([], |r| Ok(DatasetMatchRow {
+                left_id:r.get(0)?, map_key:r.get(1)?, source_rows:r.get::<_,i64>(2)? as u64,
+                right_id:r.get(3)?, target_identity:r.get(4)?, outputs:r.get(5)?,
+                score:r.get(6)?, alternatives:r.get::<_,i64>(7)? as u64, state:r.get(8)?
+            })).map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())
+        })?;
+        Ok(DatasetMatchingPage { rows, page, page_size, total: u64::try_from(total).map_err(|e| e.to_string())? })
+    }
+    fn verify_candidate(&self, db: &DbSession, left_id: i64,
+                        right_id: i64) -> Result<Option<VerifiedCandidate>,String> {
+        let run_id = &self.run_id;
+        let plan = &self.plan;
+        let sql = format!("SELECT target_identity,outputs,score FROM ({}) evidence WHERE right_id={right_id}",
+                          candidate_scan_sql(run_id, plan, left_id));
+        db.with_conn(|conn| {
+            let mut stmt=conn.prepare(&sql).map_err(|e|e.to_string())?;
+            let rows=stmt.query_map([],|r| Ok(VerifiedCandidate {
+                target_identity:r.get(0)?, outputs:r.get(1)?, score:r.get(2)?
+            })).map_err(|e|e.to_string())?;
+            let all=rows.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+            if all.len()>1 { return Err("duplicate RIGHT identity in verified candidate evidence".into()); }
+            Ok(all.into_iter().next())
+        })
+    }
+}
 
 /// Shared SQL implementation of candidate enumeration. This is the only
 /// executable scoring contract for the current Dataset Matching strategy.
 /// Exact RIGHT coverage is defined by the persisted snapshot, not UI pages.
 /// The query is also used to authorize tail candidates outside retained Top-K.
-pub(crate) fn candidate_scan_sql(run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
+fn candidate_scan_sql(run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
     let hard = hard_predicate(plan);
     let score = score_expression(plan);
     let targets = json_values("r", &plan.target_identity_fields);
@@ -83,7 +189,7 @@ fn json_values(alias: &str, cols: &[String]) -> String {
 /// Each call ranks against the ENTIRE acquired RIGHT universe, not a sampled
 /// prefix. Store only the first K per completed LEFT, plus exact population
 /// counts. The full candidate page can be computed lazily for one LEFT key.
-pub(crate) fn score_left_batch(db: &DbSession, run_id: &str, plan: &MatchingPlan, threshold: f64, first: u64, last: u64) -> Result<(), String> {
+fn score_left_batch(db: &DbSession, run_id: &str, plan: &MatchingPlan, threshold: f64, first: u64, last: u64) -> Result<(), String> {
     let lt = format!("__dwh_match_l_{run_id}");
     let rt = format!("__dwh_match_r_{run_id}");
     let pairs = format!("__dwh_match_p_{run_id}");

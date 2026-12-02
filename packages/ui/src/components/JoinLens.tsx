@@ -47,6 +47,7 @@ import { FindRightDialog } from "./FindRightDialog";
 import { JoinLensCandidates } from "./JoinLensCandidates";
 import type { LensTupleMapping } from "../lib/joinLensConfirm";
 import { tupleCell, type TupleParts } from "../lib/joinLensTuple";
+import { pairPreview, sourcePreview } from "../lib/joinLensSelectionPreview";
 import { PreviewTable } from "./PreviewTable";
 import { ErrorBanner } from "./ErrorBanner";
 import type { JoinPrepareStatus } from "../lib/bridge";
@@ -1526,12 +1527,11 @@ function JoinLensImpl({
     }
   }, [sideMode, rightSel, leftSel, visibleRight]);
 
-  /** Prefer full-input explain sample when showing matches for a key. */
+  /** A missing JOIN result is not a useful source-record preview. */
   const showingExplainSample =
     !!keyExplain &&
     !pairHypothetical &&
-    sideProbe &&
-    (matchesOnly || keyExplain.result_match_count === 0);
+    sideProbe && keyExplain.result_match_count > 0 && matchesOnly;
 
   /** Pair map preview: same left explain sample, right cols overlaid. */
   const pairExplainPreview =
@@ -1696,6 +1696,28 @@ function JoinLensImpl({
     activeIndex,
     displayResultIndices,
   ]);
+
+  // A selected LEFT/RIGHT pair must be inspectable even if the actual JOIN
+  // produces zero rows. This is a *pair inspection*, not fabricated SQL output.
+  // Only the real Mapping + query recompute can establish a successful JOIN.
+  const selectionPreview = useMemo(() => {
+    if (sideMode !== "probe") return null;
+    if (pairMode && leftSel != null && rightSel != null) {
+      const leftRow = leftRows[leftSel];
+      const rightRow = rightRows[rightSel];
+      return leftRow && rightRow
+        ? pairPreview(leftCols, leftRow, leftOn, rightCols, rightRow, rightOn)
+        : null;
+    }
+    if (pairMode || keyExplainLoading || keyExplain?.result_match_count !== 0) return null;
+    if (leftSel != null && leftRows[leftSel])
+      return sourcePreview("left", leftCols, leftRows[leftSel]!, leftOn);
+    if (rightSel != null && rightRows[rightSel])
+      return sourcePreview("right", rightCols, rightRows[rightSel]!, rightOn);
+    return null;
+  }, [sideMode, pairHypothetical, pairMode, leftSel, rightSel, leftCols,
+    rightCols, leftRows, rightRows, leftOn, rightOn, keyExplain,
+    keyExplainLoading]);
 
   const scrollToken = `${sideMode}|${activeIndex}|${linkedLeft.join(",")}|${linkedRight.join(",")}`;
 
@@ -2101,9 +2123,7 @@ function JoinLensImpl({
     }
     if (pairMode && pairFromLabel && pairToLabel) {
       if (pairHypothetical) {
-        const n =
-          keyExplain?.result_rows.length ?? matchedIndices.length;
-        return `Preview “${pairFromLabel}” → “${pairToLabel}” · ${n} left row(s) as if mapped · Save mapping to apply`;
+        return `Selected pair “${pairFromLabel}” → “${pairToLabel}” · not joined yet · save and apply Mapping, then recompute`;
       }
       const inResult =
         matchedIndices.length > 0
@@ -2160,6 +2180,11 @@ function JoinLensImpl({
           leftSel != null ? keyLabelFor("left", leftSel) : null
         }
         onSelect={(index) => {
+          // Keep the central result-key context aligned with the LEFT row
+          // the user picked. RIGHT selection then completes this pairing.
+          if (sideMode === "probe") {
+            pinCenterToFromKey(keyLabelFor("left", index));
+          }
           setLeftSel((prev) => (prev === index ? null : index));
         }}
         mapButtonLabel={pairMode ? "Save mapping…" : "Save mapping…"}
@@ -2686,28 +2711,40 @@ function JoinLensImpl({
           </div>
         )}
 
-        <div className="min-h-0 flex-1">
-          <PreviewTable
-            columns={displayColumns}
-            rows={displayRows}
-            highlightKeys={leftOn}
-            columnOrigins={displayOrigins}
-            activeRowIndex={displayActive}
-            // No match: click sticks the row so Suggest/Save stay aimed while
-            // the pointer moves to the action strip (hover would steal focus).
-            selectOnHover={sideMode !== "probe"}
-            onActiveRowChange={(i) => {
-              if (showingExplainSample || pairExplainPreview) return;
-              const next = displayResultIndices[i];
-              if (next != null) setActiveIndex(next);
-            }}
-            matchedRowIndices={displayMatched}
-            gapRowIndices={
-              sideMode === "probe" && !showingExplainSample && !pairExplainPreview
-                ? displayRows.map((_, i) => i)
-                : undefined
-            }
-          />
+        <div className="min-h-0 flex flex-1 flex-col">
+          {selectionPreview && (
+            <div role="status" data-testid="join-lens-selection-preview"
+              className="shrink-0 border-b border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+              {selectionPreview.kind === "pair"
+                ? pairHypothetical
+                  ? "Selected LEFT → RIGHT pair · not saved. Source values only, NOT an executed JOIN. Save Mapping, apply before JOIN, then recompute to verify."
+                  : "Selected LEFT → RIGHT pair · source values only. Keys match; this view does not prove the JOIN result."
+                : `Selected ${selectionPreview.side.toUpperCase()} record · no matching JOIN result. Select the opposite side to preview a Mapping pair.`}
+            </div>
+          )}
+          <div className="min-h-0 flex-1">
+            <PreviewTable
+              columns={selectionPreview?.columns ?? displayColumns}
+              rows={selectionPreview?.rows ?? displayRows}
+              highlightKeys={selectionPreview?.highlightKeys ?? leftOn}
+              columnOrigins={selectionPreview?.origins ?? displayOrigins}
+              activeRowIndex={selectionPreview ? 0 : displayActive}
+              // No match: click sticks the row while the pointer moves to actions.
+              selectOnHover={sideMode !== "probe"}
+              onActiveRowChange={(i) => {
+                if (selectionPreview || showingExplainSample || pairExplainPreview) return;
+                const next = displayResultIndices[i];
+                if (next != null) setActiveIndex(next);
+              }}
+              matchedRowIndices={selectionPreview ? undefined : displayMatched}
+              gapRowIndices={
+                selectionPreview ? undefined :
+                sideMode === "probe" && !showingExplainSample && !pairExplainPreview
+                  ? displayRows.map((_, i) => i)
+                  : undefined
+              }
+            />
+          </div>
         </div>
           </>
       </div>
@@ -2747,6 +2784,13 @@ function JoinLensImpl({
           rightSel != null ? keyLabelFor("right", rightSel) : null
         }
         onSelect={(index) => {
+          // A blue "Active result key" in LEFT is a valid pairing context,
+          // but is not represented by leftSel. Without promoting it, selecting
+          // RIGHT silently produces a RIGHT-only preview rather than a pair.
+          if (sideMode === "probe" && leftSel == null) {
+            const activeLeft = leftContextIndices.find((i) => visibleLeft.includes(i));
+            if (activeLeft != null) setLeftSel(activeLeft);
+          }
           setRightSel((prev) => (prev === index ? null : index));
         }}
         mapButtonLabel="Save mapping…"

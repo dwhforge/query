@@ -400,7 +400,7 @@ pub fn advance_progressive_dataset_matching(db: &DbSession, run_id: &str) -> Res
     let cohort = if processed == 0 { 1 } else { (budget / right_total.max(1)).max(1).min(64) };
     let first = processed + 1;
     let last = processed.saturating_add(cohort).min(left_total);
-    matching_executor().open_run(run_id, &plan)?.evaluate_batch(db, minimum, first, last)?;
+    crate::matching::processor::prepared_run(db,run_id,&plan)?.evaluate_batch(db,minimum,first,last)?;
     // Cursor and rows were committed atomically in score_left_batch.
     progress_snapshot(db, run_id)
 }
@@ -453,12 +453,14 @@ pub fn dataset_matching_candidates(db: &DbSession, run_id: &str, left_id: i64,
     page.checked_mul(page_size).ok_or("page overflow")?;
     ensure_left_complete(db, run_id, left_id)?;
     let (plan, _, _, _, _) = meta_info(db, run_id)?;
-    matching_executor().open_run(run_id, &plan)?.candidates(db, left_id, page, page_size)
+    crate::matching::processor::prepared_run(db,run_id,&plan)?.candidates(db,left_id,page,page_size)
 }
 
 pub fn drop_dataset_matching_run(db: &DbSession, run_id: &str) -> Result<(), String> {
     safe_run_id(run_id)?;
-    db.with_conn(|conn| conn.execute_batch(&format!("DROP TABLE IF EXISTS __dwh_match_p_{run_id}; DROP TABLE IF EXISTS __dwh_match_s_{run_id}; DROP TABLE IF EXISTS __dwh_match_d_{run_id}; DROP TABLE IF EXISTS __dwh_match_pub_{run_id}; DROP TABLE IF EXISTS __dwh_match_l_{run_id}; DROP TABLE IF EXISTS __dwh_match_r_{run_id}; DROP TABLE IF EXISTS __dwh_match_m_{run_id}")).map_err(|e| e.to_string()))
+    let result=db.with_conn(|conn| conn.execute_batch(&format!("DROP TABLE IF EXISTS __dwh_match_p_{run_id}; DROP TABLE IF EXISTS __dwh_match_s_{run_id}; DROP TABLE IF EXISTS __dwh_match_d_{run_id}; DROP TABLE IF EXISTS __dwh_match_pub_{run_id}; DROP TABLE IF EXISTS __dwh_match_l_{run_id}; DROP TABLE IF EXISTS __dwh_match_r_{run_id}; DROP TABLE IF EXISTS __dwh_match_m_{run_id}")).map_err(|e| e.to_string()));
+    if result.is_ok() { crate::matching::processor::release_prepared_run(db,run_id); }
+    result
 }
 
 /// Review decisions are stored with the materialized run, never in the preview page.
@@ -518,7 +520,7 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
             if request.left_id <= 0 || request.left_id as u64 > processed { return Err("LEFT key is not fully evaluated".into()); }
             // Authoritative evidence comes from the active prepared executor.
             // The UI cannot supply target output or a score; all values are bound.
-            let evidence = matching_executor().open_run(&request.run_id, &plan)?
+            let evidence = crate::matching::processor::prepared_run(db,&request.run_id,&plan)?
                 .verify_candidate(&db, request.left_id, target)?
                 .ok_or("candidate is not present in full RIGHT snapshot")?;
             db.with_conn(|conn| conn.execute(&format!(
@@ -957,7 +959,10 @@ R3,X2,Gamma
         assert_eq!(start.right_total, 60);
         assert_eq!(start.left_processed, 0);
         assert!(!start.complete);
+        let before=crate::matching::processor::prepared_run(&db,&start.run_id,&req.plan).unwrap();
         let first = advance_progressive_dataset_matching(&db, &start.run_id).unwrap();
+        let after=crate::matching::processor::prepared_run(&db,&start.run_id,&req.plan).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&before,&after),"RIGHT prepared handle must be reused");
         assert_eq!(first.left_processed, 1);
         assert!(!first.complete);
         assert_eq!(first.rows.len(), 1);

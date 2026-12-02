@@ -41,6 +41,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "anyhow"
+version = "1.0.105"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+
+[[package]]
 name = "arrow"
 version = "60.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -537,6 +543,7 @@ dependencies = [
  "chrono",
  "duckdb",
  "dwh-pipeline",
+ "dwhforge-matching",
  "hex",
  "native-tls",
  "postgres",
@@ -571,6 +578,16 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "ts-rs",
+]
+
+[[package]]
+name = "dwhforge-matching"
+version = "0.10.0-alpha.2"
+source = "git+https://github.com/dwhforge/matching?rev=456da8e061ce35c1e12fbfa702019e16fd60a3c3#456da8e061ce35c1e12fbfa702019e16fd60a3c3"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

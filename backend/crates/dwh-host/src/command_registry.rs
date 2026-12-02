@@ -113,6 +113,11 @@ use dwh_engine::DatasetMatchingEstimate;
 use dwh_engine::DatasetMatchingPage;
 use dwh_engine::DatasetMatchingProgress;
 use dwh_engine::MatchingPausedRestore;
+use dwh_engine::{SemanticPrepareRequest,SemanticRunReceipt,SemanticCandidatesRequest,
+    SemanticCandidate,SemanticCandidatePage,SemanticVerifyRequest,SemanticVerification,
+    SemanticDecisionRequest,SemanticApprovedRow,SemanticRunArgs,SemanticLeftPageRequest,
+    SemanticLeftPage,SemanticCheckpointRequest,SemanticCheckpointSummary};
+use crate::commands::matching::{SemanticHostPrepareArgs,SemanticHostProgressArgs};
 use dwh_engine::DatasetMatchingRun;
 use dwh_engine::DatasetReviewRequest;
 use dwh_engine::DatasetReviewStats;
@@ -245,6 +250,10 @@ crate::ts_wire_idents!(
     DatasetMatchingRun,
     DatasetMatchingProgress,
     MatchingPausedRestore,
+    SemanticHostPrepareArgs,SemanticHostProgressArgs,SemanticPrepareRequest,SemanticRunReceipt,
+    SemanticCandidatesRequest,SemanticCandidate,SemanticCandidatePage,SemanticVerifyRequest,
+    SemanticVerification,SemanticDecisionRequest,SemanticApprovedRow,SemanticRunArgs,
+    SemanticLeftPageRequest,SemanticLeftPage,SemanticCheckpointRequest,SemanticCheckpointSummary,
     DatasetReviewRequest,
     DatasetReviewStats,
     DbtCommandOutcome,
@@ -405,6 +414,18 @@ pub static REGISTRY: &[CommandRegistration] = &[
     register_cmd!(inv_matching_lookup_join_candidates, "matching_lookup_join_candidates", Heavy, Some(Analysis), false, DuckDb, false, MatchingAcquireJoinArgs, MatchingJoinLookupResult, handlers::matching_lookup_join_candidates),
     register_cmd!(inv_matching_acquire_join, "matching_acquire_join", Heavy, Some(Analysis), false, DuckDb, false, MatchingAcquireJoinArgs, MatchingJoinSnapshot, handlers::matching_acquire_join),
     register_cmd!(inv_matching_verify_join_candidates, "matching_verify_join_candidates", Heavy, Some(Analysis), false, DuckDb, false, MatchingAcquireJoinArgs, MatchingJoinVerified, handlers::matching_verify_join_candidates),
+    register_cmd!(inv_matching_semantic_prepare, "matching_semantic_prepare", Heavy, Some(Analysis), false, DuckDb, false, SemanticHostPrepareArgs, SemanticRunReceipt, handlers::matching_semantic_prepare),
+    register_cmd!(inv_matching_semantic_candidates, "matching_semantic_candidates", Heavy, Some(Analysis), false, DuckDb, false, SemanticCandidatesRequest, SemanticCandidatePage, handlers::matching_semantic_candidates),
+    register_cmd!(inv_matching_semantic_verify, "matching_semantic_verify", Heavy, Some(Analysis), false, DuckDb, false, SemanticVerifyRequest, SemanticVerification, handlers::matching_semantic_verify),
+    register_cmd!(inv_matching_semantic_decide, "matching_semantic_decide", Heavy, Some(Mutation), true, DuckDb, false, SemanticDecisionRequest, bool, handlers::matching_semantic_decide),
+    register_cmd!(inv_matching_semantic_left_page, "matching_semantic_left_page", Heavy, Some(Analysis), false, DuckDb, false, SemanticLeftPageRequest, SemanticLeftPage, handlers::matching_semantic_left_page),
+    register_cmd!(inv_matching_semantic_approved, "matching_semantic_approved", Heavy, Some(Analysis), false, DuckDb, false, SemanticRunArgs, Vec<SemanticApprovedRow>, handlers::matching_semantic_approved),
+    register_cmd!(inv_matching_semantic_finalize, "matching_semantic_finalize", Heavy, Some(Mutation), true, DuckDb, false, SemanticRunArgs, DatasetMatchingRun, handlers::matching_semantic_finalize),
+    register_cmd!(inv_matching_semantic_drop, "matching_semantic_drop", Heavy, Some(Mutation), true, DuckDb, false, SemanticRunArgs, bool, handlers::matching_semantic_drop),
+    register_cmd!(inv_matching_semantic_checkpoint, "matching_semantic_checkpoint", Heavy, Some(Mutation), true, DuckDb, false, SemanticHostProgressArgs, String, handlers::matching_semantic_checkpoint),
+    register_cmd!(inv_matching_semantic_restore, "matching_semantic_restore", Heavy, Some(Mutation), true, DuckDb, false, SemanticHostProgressArgs, SemanticRunReceipt, handlers::matching_semantic_restore),
+    register_cmd!(inv_matching_semantic_discard_checkpoint, "matching_semantic_discard_checkpoint", Heavy, Some(Mutation), true, DuckDb, false, SemanticHostProgressArgs, bool, handlers::matching_semantic_discard_checkpoint),
+    register_cmd!(inv_matching_semantic_list_checkpoints, "matching_semantic_list_checkpoints", Heavy, Some(Analysis), false, DuckDb, false, MatchingProgressListArgs, Vec<SemanticCheckpointSummary>, handlers::matching_semantic_list_checkpoints),
     register_cmd!(inv_matching_dataset_estimate, "matching_dataset_estimate", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingEstimate, handlers::matching_dataset_estimate),
     register_cmd!(inv_matching_dataset_evaluate, "matching_dataset_evaluate", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingRun, handlers::matching_dataset_evaluate),
     register_cmd!(inv_matching_dataset_start, "matching_dataset_start", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingProgress, handlers::matching_dataset_start),
@@ -520,6 +541,14 @@ mod tests {
         assert!(lookup("cancel_running_query").unwrap().meta.reader_inline);
     }
 
+    #[test]
+    fn semantic_matching_host_contract_is_typed() {
+        let result=|cmd:&str| lookup(cmd).unwrap().meta.response_ts;
+        assert_eq!(result("matching_semantic_prepare"),"SemanticRunReceipt");
+        assert_eq!(result("matching_semantic_candidates"),"SemanticCandidatePage");
+        assert_eq!(result("matching_semantic_verify"),"SemanticVerification");
+        assert_eq!(result("matching_semantic_finalize"),"DatasetMatchingRun");
+    }
     #[test]
     fn llm_intake_response_bound_to_matching_candidate() {
         assert_eq!(

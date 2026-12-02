@@ -17,6 +17,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
+/// A semantic Matching run keeps the existing project-reference aware
+/// Dataset acquisition contract, but uses the independent CompiledPlan.
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct SemanticHostPrepareArgs {
+    pub dataset: crate::wire_dto::MatchingDatasetArgs,
+    pub semantic: dwh_engine::SemanticPrepareRequest,
+}
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct SemanticHostProgressArgs {
+    pub project_file: String,
+    pub project_uid: String,
+    pub slot: String,
+    /// Empty when restoring a persisted checkpoint by slot.
+    pub run_id: String,
+    pub evidence_revision: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_checkpoint_revision: Option<String>,
+}
+
 /// Narrow live JOIN RPC. All execution context is typed, like join_fuzzy.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

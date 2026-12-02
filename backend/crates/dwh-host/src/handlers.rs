@@ -887,6 +887,67 @@ fn lower_dataset(a: &MatchingDatasetArgs) -> R<(Workspace, Vec<dwh_pipeline::Sou
     Ok((lowered.workspace, lowered.sources))
 }
 
+pub fn matching_semantic_prepare(state:&HostState,a:commands::matching::SemanticHostPrepareArgs)->R<dwh_engine::SemanticRunReceipt>{
+    let (ws,sources)=lower_dataset(&a.dataset)?;
+    let db=state.db()?;
+    Ok(dwh_engine::semantic_prepare_run(&db,&ws,&a.dataset.connections,&sources,
+        &a.dataset.request.plan,a.semantic)?)
+}
+pub fn matching_semantic_candidates(state:&HostState,a:dwh_engine::SemanticCandidatesRequest)->R<dwh_engine::SemanticCandidatePage>{
+    Ok(dwh_engine::semantic_candidates(&state.db()?,a)?)
+}
+pub fn matching_semantic_verify(state:&HostState,a:dwh_engine::SemanticVerifyRequest)->R<dwh_engine::SemanticVerification>{
+    Ok(dwh_engine::semantic_verify(&state.db()?,a)?)
+}
+pub fn matching_semantic_decide(state:&HostState,a:dwh_engine::SemanticDecisionRequest)->R<bool>{
+    Ok(dwh_engine::semantic_decide(&state.db()?,a)?)
+}
+pub fn matching_semantic_left_page(state:&HostState,a:dwh_engine::SemanticLeftPageRequest)->R<dwh_engine::SemanticLeftPage>{
+    Ok(dwh_engine::semantic_left_page(&state.db()?,a)?)
+}
+pub fn matching_semantic_approved(state:&HostState,a:dwh_engine::SemanticRunArgs)->R<Vec<dwh_engine::SemanticApprovedRow>>{
+    Ok(dwh_engine::semantic_approved(&state.db()?,a)?)
+}
+pub fn matching_semantic_finalize(state:&HostState,a:dwh_engine::SemanticRunArgs)->R<DatasetMatchingRun>{
+    Ok(dwh_engine::semantic_finalize(&state.db()?,a)?)
+}
+pub fn matching_semantic_drop(state:&HostState,a:dwh_engine::SemanticRunArgs)->R<bool>{
+    let db=state.db()?;
+    let result=dwh_engine::semantic_drop(&db,dwh_engine::SemanticRunArgs{
+        run_id:a.run_id.clone(),evidence_revision:a.evidence_revision.clone()})?;
+    if result {dwh_engine::drop_dataset_matching_run(&db,&a.run_id)?;}
+    Ok(result)
+}
+fn semantic_checkpoint_root(a:&commands::matching::SemanticHostProgressArgs)->R<std::path::PathBuf>{
+    Ok(api::matching_progress_root(&a.project_file,&a.project_uid)?)
+}
+pub fn matching_semantic_checkpoint(state:&HostState,a:commands::matching::SemanticHostProgressArgs)->R<String>{
+    let root=semantic_checkpoint_root(&a)?;
+    let _res=state.resources.lock_path(ResourceKind::MatchingProgress,&root,true)?;
+    Ok(dwh_engine::semantic_checkpoint(&state.db()?,&root,dwh_engine::SemanticCheckpointRequest{
+        run_id:a.run_id,evidence_revision:a.evidence_revision,slot:a.slot,
+        expected_checkpoint_revision:a.expected_checkpoint_revision,
+    })?)
+}
+pub fn matching_semantic_restore(state:&HostState,a:commands::matching::SemanticHostProgressArgs)->R<dwh_engine::SemanticRunReceipt>{
+    let root=semantic_checkpoint_root(&a)?;
+    let _res=state.resources.lock_path(ResourceKind::MatchingProgress,&root,true)?;
+    Ok(dwh_engine::semantic_restore(&state.db()?,&root,dwh_engine::SemanticCheckpointRequest{
+        run_id:a.run_id,evidence_revision:a.evidence_revision,slot:a.slot,
+        expected_checkpoint_revision:a.expected_checkpoint_revision,
+    })?)
+}
+pub fn matching_semantic_discard_checkpoint(state:&HostState,a:commands::matching::SemanticHostProgressArgs)->R<bool>{
+    let root=semantic_checkpoint_root(&a)?;
+    let _res=state.resources.lock_path(ResourceKind::MatchingProgress,&root,true)?;
+    let expected=a.expected_checkpoint_revision.as_deref().ok_or_else(||RpcError::validation("checkpoint revision required"))?;
+    Ok(dwh_engine::semantic_discard_checkpoint(&root,&a.slot,expected)?)
+}
+pub fn matching_semantic_list_checkpoints(_state:&HostState,a:commands::matching::MatchingProgressListArgs)->R<Vec<dwh_engine::SemanticCheckpointSummary>>{
+    let root=api::matching_progress_root(&a.project_file,&a.project_uid)?;
+    Ok(dwh_engine::semantic_list_checkpoints(&root)?)
+}
+
 pub fn matching_dataset_estimate(state: &HostState, a: MatchingDatasetArgs) -> R<DatasetMatchingEstimate> {
     let db = state.db()?;
     let (ws, sources) = lower_dataset(&a)?;

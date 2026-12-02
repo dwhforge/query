@@ -8,8 +8,11 @@ use crate::secrets::apply_s3_connections;
 use crate::session_limits::{apply_resource_settings, map_engine_error};
 use duckdb::{Config, Connection, InterruptHandle};
 use dwh_pipeline::{ConnectionDef, ConnectionKind, TransformationStep, Workspace};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use crate::matching::processor::PreparedMatchingRun;
+use crate::matching_semantic::SemanticPreparedRun;
+use crate::MatchingPlan;
 
 pub struct DbSession {
     conn: Mutex<Connection>,
@@ -20,6 +23,10 @@ pub struct DbSession {
     httpfs_error: Mutex<Option<String>>,
     /// Materialized Join left/right inputs for Lens / diagnostics reuse.
     join_prep: Mutex<Option<JoinPrepareHandle>>,
+    /// Prepared physical evidence is owned by this DuckDB session.
+    pub(crate) prepared_matching: Mutex<HashMap<String,(MatchingPlan,Arc<dyn PreparedMatchingRun>)>>,
+    /// Prepared semantic RIGHT indexes and immutable evidence, also session-scoped.
+    pub(crate) semantic_runs: Mutex<HashMap<String,Arc<SemanticPreparedRun>>>,
 }
 
 impl DbSession {
@@ -41,6 +48,8 @@ impl DbSession {
             postgres_error: Mutex::new(None),
             httpfs_error: Mutex::new(None),
             join_prep: Mutex::new(None),
+            prepared_matching: Mutex::new(HashMap::new()),
+            semantic_runs: Mutex::new(HashMap::new()),
         };
         session.load_extensions();
         Ok(session)

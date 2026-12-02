@@ -3,6 +3,7 @@
 //! A future `dwhforge-matching` adapter replaces this comparison executor,
 //! not the SQL source acquisition, review/publication, or UI progress protocol.
 use crate::DbSession;
+use std::sync::Arc;
 use crate::key_match::{CandidateSearch, FuzzyPair, KeyMatchOptions, MatchPolicy, MatchRecord};
 use super::retrieve::{MatchingCandidateScore, MatchingSourceRow, MatchingTargetRow};
 use super::types::MatchingPlan;
@@ -58,6 +59,22 @@ pub(crate) trait MatchingExecutor: Send + Sync {
                 req: &DatasetMatchingRequest, sample_sizes: (u64,u64)) -> Result<u64,String>;
     fn open_run(&self, run_id: &str, plan: &MatchingPlan)
         -> Result<Box<dyn PreparedMatchingRun>,String>;
+}
+
+pub(crate) const PREPARED_LIMIT:usize=16;
+pub(crate) fn prepared_run(db:&DbSession,run_id:&str,plan:&MatchingPlan)->Result<Arc<dyn PreparedMatchingRun>,String>{
+    let mut cache=db.prepared_matching.lock().map_err(|_|"prepared Matching registry poisoned")?;
+    if let Some((saved,handle))=cache.get(run_id){
+        if saved!=plan {return Err("Matching plan changed within prepared run".into());}
+        return Ok(Arc::clone(handle));
+    }
+    if cache.len()>=PREPARED_LIMIT {return Err("prepared Matching limit exceeded: discard unused runs".into());}
+    let handle:Arc<dyn PreparedMatchingRun>=Arc::from(matching_executor().open_run(run_id,plan)?);
+    cache.insert(run_id.into(),(plan.clone(),Arc::clone(&handle)));
+    Ok(handle)
+}
+pub(crate) fn release_prepared_run(db:&DbSession,run_id:&str){
+    if let Ok(mut cache)=db.prepared_matching.lock(){cache.remove(run_id);}
 }
 
 pub(crate) struct DwhMatchingExecutor;

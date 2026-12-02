@@ -11,7 +11,7 @@ use dwh_host::commands::matching::{
     MatchingDraftAcceptResult, MatchingJoinLookupResult, MatchingJoinSnapshot,
     MatchingJoinVerified, MatchingLlmIntakeArgs, MatchingLookupPage, MatchingPlanCommitArgs,
     MatchingPersistPlanReceipt, MatchingPlanCommitResult, MatchingProgressArgs,
-    MatchingProgressListArgs, MatchingPublishSourceArgs, MatchingRegisterRunCandidatesArgs,
+    MatchingProgressListArgs, MatchingPublishSourceArgs, SemanticHostPrepareArgs, SemanticHostProgressArgs, MatchingRegisterRunCandidatesArgs,
     MatchingRegisterRunCandidatesResult,
 };
 use dwh_host::commands::pg_import::{
@@ -29,6 +29,10 @@ use dwh_engine::{
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCandidateObservation, MatchingCheckpoint,
     MatchingPausedRestore,
+    SemanticPrepareRequest,SemanticRunReceipt,SemanticCandidatesRequest,SemanticCandidate,
+    SemanticCandidatePage,SemanticVerifyRequest,SemanticVerification,SemanticDecisionRequest,
+    SemanticApprovedRow,SemanticRunArgs,SemanticCheckpointRequest,SemanticCheckpointSummary,
+    SemanticLeftPageRequest,SemanticLeftPage,
     MatchingJoinAcquisition, MatchingJoinScope, MatchingMergeItem, MatchingPlan,
     MatchingProgressSummary, MatchingPublicationHistoryRow, MatchingPublicationReceipt,
     MatchingRetrieveRequest, MatchingRetrieveResult, MatchingScoreEdge, PARALLEL_LLM_REQUESTS,
@@ -133,6 +137,22 @@ fn main() {
     DatasetMatchingComparison::export_all_to(&out).expect("export DatasetMatchingComparison");
     MatchingCheckpoint::export_all_to(&out).expect("export MatchingCheckpoint");
     MatchingPausedRestore::export_all_to(&out).expect("export MatchingPausedRestore");
+    SemanticHostPrepareArgs::export_all_to(&out).expect("semantic host prepare");
+    SemanticHostProgressArgs::export_all_to(&out).expect("semantic host progress");
+    SemanticPrepareRequest::export_all_to(&out).expect("semantic prepare");
+    SemanticRunReceipt::export_all_to(&out).expect("semantic receipt");
+    SemanticCandidatesRequest::export_all_to(&out).expect("semantic candidates request");
+    SemanticCandidate::export_all_to(&out).expect("semantic candidate");
+    SemanticCandidatePage::export_all_to(&out).expect("semantic candidate page");
+    SemanticVerifyRequest::export_all_to(&out).expect("semantic verify request");
+    SemanticVerification::export_all_to(&out).expect("semantic verification");
+    SemanticDecisionRequest::export_all_to(&out).expect("semantic decision request");
+    SemanticApprovedRow::export_all_to(&out).expect("semantic approved");
+    SemanticRunArgs::export_all_to(&out).expect("semantic run args");
+    SemanticCheckpointRequest::export_all_to(&out).expect("semantic checkpoint request");
+    SemanticCheckpointSummary::export_all_to(&out).expect("semantic checkpoint summary");
+    SemanticLeftPageRequest::export_all_to(&out).expect("semantic left page request");
+    SemanticLeftPage::export_all_to(&out).expect("semantic left page");
     MatchingProgressSummary::export_all_to(&out).expect("export MatchingProgressSummary");
     MatchingProgressArgs::export_all_to(&out).expect("export MatchingProgressArgs");
     MatchingProgressListArgs::export_all_to(&out).expect("export MatchingProgressListArgs");

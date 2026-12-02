@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SemanticMatchingReview } from "./SemanticMatchingReview";
 import type { ConnectionDef, SourceDef, Workspace } from "../../types/pipeline";
 import { suggestSharedDescriptiveField } from "../../app/matching/attributeSuggestions";
 import {
@@ -687,6 +688,11 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       {nameLab && <p className="mt-1 text-sky-200">Both CRM and ERP catalogs provide <code>name</code>. Keep IDs as Mapping keys/outputs; compare product names as a soft signal before Evaluate.</p>}
       {regionLab && <p className="mt-1 text-sky-200">Region belongs to the Mapping key: same vendor name in US and DE can mean different entities. Preserve both fields, inspect ambiguities, save confirmed pairs, then verify the mapped mart and the original JOIN counts.</p>}
     </details>}
+    <div className="max-h-[40vh] shrink-0 overflow-y-auto px-4">
+      <SemanticMatchingReview workspace={workspace} connections={connections} sources={sources}
+        projectRef={projectRef} request={request} mapId={mapId}
+        onSaveMapping={onSaveMapping} onPublishSource={onPublishSource} />
+    </div>
     <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
       <aside className="min-w-0 space-y-3 overflow-x-hidden overflow-y-auto border-b border-slate-700 p-3 text-xs lg:border-b-0 lg:border-r">
         <div className="font-semibold uppercase text-slate-400">Datasets &amp; identity</div>

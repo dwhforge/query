@@ -10,6 +10,7 @@ mod join_near_miss;
 mod join_prepare;
 mod matching_join;
 mod matching_dataset;
+mod matching_semantic;
 mod matching_progress;
 mod matching_publication;
 mod key_map_delta;
@@ -62,6 +63,15 @@ pub use join_prepare::{
 };
 pub use key_map_fuzzy::{key_map_fuzzy_suggest, KeyMapFuzzySuggest, KeyMapMatchSource};
 pub use matching_join::{acquire_matching_join, MatchingJoinAcquisition, MatchingJoinScope, MatchingJoinTarget};
+pub use matching_semantic::{
+    SemanticPrepareRequest,SemanticRunReceipt,SemanticCandidatesRequest,SemanticCandidate,
+    SemanticCandidatePage,SemanticVerifyRequest,SemanticVerification,SemanticDecisionRequest,
+    SemanticApprovedRow,SemanticRunArgs,SemanticCheckpointRequest,SemanticCheckpointSummary,
+    SemanticLeftPageRequest,SemanticLeftPage,
+    semantic_prepare_run,semantic_candidates,semantic_verify,semantic_decide,semantic_left_page,
+    semantic_approved,semantic_finalize,semantic_drop,semantic_checkpoint,semantic_restore,
+    semantic_discard_checkpoint,semantic_list_checkpoints,
+};
 pub use matching_dataset::{
     DatasetMatchingProgress, start_progressive_dataset_matching, advance_progressive_dataset_matching,
     DatasetMatchingRequest, DatasetMatchingEstimate, DatasetMatchingRun, DatasetMatchingPage,

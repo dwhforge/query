@@ -48,6 +48,7 @@ import { JoinLensCandidates } from "./JoinLensCandidates";
 import type { LensTupleMapping } from "../lib/joinLensConfirm";
 import { tupleCell, type TupleParts } from "../lib/joinLensTuple";
 import { PreviewTable } from "./PreviewTable";
+import { ErrorBanner } from "./ErrorBanner";
 import type { JoinPrepareStatus } from "../lib/bridge";
 import { isHostCancelled } from "../lib/hostRpc";
 
@@ -2111,7 +2112,8 @@ function JoinLensImpl({
       return `Pair “${pairFromLabel}” → “${pairToLabel}” · ${inResult}`;
     }
     if (keyBlame) return blameLabel(keyBlame);
-    if (keyExplainError) return keyExplainError;
+    // Errors have their own prominent alert, never masquerade as status text.
+    if (keyExplainError) return "Unable to inspect the selected value";
     if (keyExplainLoading) return "Checking this value…";
     if (keyExplain && selectedKeyDisplay) {
       return `“${selectedKeyDisplay}” · ${keyExplain.result_match_count} in result · left ${keyExplain.left_match_count} / right ${keyExplain.right_match_count}`;
@@ -2267,6 +2269,12 @@ function JoinLensImpl({
               : "Values that didn’t join"}
           </span>
         </div>
+
+        {keyExplainError && (
+          <div className="shrink-0 border-b border-rose-900/70 bg-rose-950/20 px-2 py-2" data-testid="join-lens-error">
+            <ErrorBanner message={keyExplainError} onDismiss={() => setKeyExplainError(null)} />
+          </div>
+        )}
 
         {showFirstUseHint && (
           <div className="shrink-0 border-b border-teal-950/50 bg-teal-950/25 px-2 py-2 text-[11px] leading-relaxed text-teal-100/90">

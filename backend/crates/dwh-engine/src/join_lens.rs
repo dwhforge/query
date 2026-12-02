@@ -1095,9 +1095,15 @@ pub fn blame_unmatched_key(
     let source_cte = cte_name(&query_id, 0);
     let join_input_cte = cte_name(&query_id, join_input_step);
 
-    let with_prefix = format!("WITH \n{}", ctx.compiled.definitions);
+    // An optimized/prepared JOIN exposes prep_* relations, NOT q_<query>_s<step>.
+    // Blame needs the entire original lineage to inspect source and intermediate
+    // steps. Never combine prepared definitions with unprepared CTE names.
+    let full = compile_ctes_for_execution(
+        db, &ctx.resolved, connections, sources, host_query_id,
+    )?;
+    let with_prefix = format!("WITH \n{}", full.definitions);
     let at_source_count =
-        count_in_cte(db, &with_prefix, &source_cte, &source_keys, key_values).unwrap_or(0);
+        count_in_cte(db, &with_prefix, &source_cte, &source_keys, key_values)?;
     let at_join_input_count = count_in_cte(
         db,
         &with_prefix,
@@ -1106,9 +1112,16 @@ pub fn blame_unmatched_key(
         key_values,
     )?;
 
+    // The partner must come from the same full compilation (not prep_*).
     let (partner_cte, partner_keys) = match side {
-        JoinKeySide::Left => (ctx.right_cte.clone(), ctx.right_on.clone()),
-        JoinKeySide::Right => (ctx.left_cte.clone(), ctx.left_on.clone()),
+        JoinKeySide::Left => (
+            cte_name(&ctx.right_query_id, ctx.resolved_right_steps_len - 1),
+            ctx.right_on.clone(),
+        ),
+        JoinKeySide::Right => (
+            cte_name(host_query_id, join_step_index - 1),
+            ctx.left_on.clone(),
+        ),
     };
     let partner_count =
         count_in_cte(db, &with_prefix, &partner_cte, &partner_keys, key_values)?;
@@ -1687,6 +1700,14 @@ mod tests {
             key_maps: vec![],
         };
         let db = DbSession::new().unwrap();
+        // Regression: prepared sides replace the original q_dim_s0 with
+        // prep_right. The blame path must recompile full lineage and work.
+        crate::join_prepare::ensure_join_sides_materialized(
+            &db, &ws, &[], &[], "fact", 1, None,
+        ).unwrap();
+        assert!(crate::join_prepare::prepared_join_with(
+            &db, &ws, &[], &[], "fact", 1,
+        ).is_some());
         // `partner` exists only on dim_channel — no left partner.
         let blame = blame_unmatched_key(
             &db,

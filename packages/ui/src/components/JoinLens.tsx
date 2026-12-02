@@ -630,6 +630,11 @@ function JoinLensImpl({
   const [keyPageLoading, setKeyPageLoading] = useState(false);
   const [rightKeyExplain, setRightKeyExplain] = useState<ExplainJoinKeyResult | null>(null);
   const [rightView, setRightView] = useState<"no-match" | "candidates">("candidates");
+  // Suggested candidates are full tuples which may not be present on the
+  // currently paginated All RIGHT page. Keep draft selection independent of rightSel.
+  const [candidateDraft, setCandidateDraft] = useState<{
+    context: string; mapping: LensTupleMapping;
+  } | null>(null);
   const [leftSel, setLeftSel] = useState<number | null>(null);
   const [rightSel, setRightSel] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -1944,6 +1949,16 @@ function JoinLensImpl({
     setFindRightParts([...parts]);
   }
 
+  function saveCandidateDraft() {
+    if (!onMapKey || !activeCandidateDraft || sideMode !== "probe") return;
+    // A candidate is a proposal until this explicit user action. Rust owns
+    // final tuple validation, merge conflicts and Mapping persistence.
+    onMapKey("left", [activeCandidateDraft.fromParts[0]!], {
+      tupleMapping: activeCandidateDraft,
+    });
+    setCandidateDraft(null);
+  }
+
   function acceptFindRight(mapping: LensTupleMapping) {
     if (!onMapKey || findRightOwner !== findRightContext) return;
     const parts = mapping.fromParts;
@@ -2118,6 +2133,88 @@ function JoinLensImpl({
   const candidateSourceColumns = leftSel != null ? leftCols : columns;
   const candidateFromParts = suggestFromParts && leftOn.every((name) =>
     candidateSourceColumns.some((c) => fold(c.name) === fold(name))) ? suggestFromParts : null;
+  // Fence the draft to the exact source tuple and Join revision. Changing
+  // the selected LEFT key cannot accidentally save the previous RIGHT choice.
+  const candidateDraftContext = JSON.stringify({
+    projectIdentity, prepareContextRevision, hostQueryId, joinStepIndex,
+    leftOn, rightOn, candidateFromParts, sideMode, enabled,
+  });
+  const activeCandidateDraft = candidateDraft?.context === candidateDraftContext
+    ? candidateDraft.mapping : null;
+
+  // Matching returns candidate JOIN keys, not RIGHT source records.
+  // Fetch both original inputs by complete tuple before building a draft preview;
+  // never invent descriptive RIGHT fields or reduce the center to key columns.
+  const candidateDetailContext = activeCandidateDraft
+    ? JSON.stringify({ candidateDraftContext, outputValues: activeCandidateDraft.outputValues,
+      workspace, connections, sources, projectRef })
+    : "";
+  const [candidateDetail, setCandidateDetail] = useState<{
+    context: string; loading: boolean; error: string | null;
+    left: ExplainJoinKeyResult | null; right: ExplainJoinKeyResult | null;
+  } | null>(null);
+  const currentCandidateDetail = candidateDetail?.context === candidateDetailContext
+    ? candidateDetail : null;
+  useEffect(() => {
+    if (!enabled || !activeCandidateDraft || sideMode !== "probe") return;
+    let cancelled = false;
+    const source = [...activeCandidateDraft.fromParts];
+    const target = [...activeCandidateDraft.outputValues];
+    setCandidateDetail({ context: candidateDetailContext, loading: true,
+      error: null, left: null, right: null });
+    const read = async (side: "left" | "right", parts: string[]) => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (cancelled) return null;
+        try {
+          return await explainJoinKey(workspace, hostQueryId, joinStepIndex,
+            side, parts, connections, sources, projectRef);
+        } catch (e) {
+          if (cancelled) return null;
+          if (!String(e).includes("Preview superseded.") || attempt === 3) throw e;
+          await new Promise<void>(resolve => window.setTimeout(resolve, 100 * (attempt + 1)));
+        }
+      }
+      return null;
+    };
+    // Serial calls: Rust Host has a single pending Analysis slot.
+    void (async () => {
+      try {
+        const left = await read("left", source);
+        if (cancelled || !left) return;
+        const right = await read("right", target);
+        if (cancelled || !right) return;
+        if (!left.left_rows.length || !right.right_rows.length) {
+          throw new Error("Selected tuple has no source rows; cannot construct a full preview.");
+        }
+        setCandidateDetail({ context: candidateDetailContext, loading: false,
+          error: null, left, right });
+      } catch (e) {
+        if (!cancelled) setCandidateDetail({ context: candidateDetailContext,
+          loading: false, error: String(e), left: null, right: null });
+      }
+    })();
+    return () => { cancelled = true; };
+    // Context includes all inputs, current project revision and the candidate.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidateDetailContext]);
+
+  const candidatePreview = useMemo(() => {
+    if (!activeCandidateDraft || sideMode !== "probe" || !currentCandidateDetail) return null;
+    const { left, right, loading, error } = currentCandidateDetail;
+    if (loading || error || !left || !right) return null;
+    const base = pairPreview(left.left_columns, left.left_rows[0]!, leftOn,
+      right.right_columns, right.right_rows[0]!, rightOn);
+    const inspected: unknown[][] = [];
+    for (const l of left.left_rows) {
+      for (const r of right.right_rows) {
+        inspected.push([...l, ...r]);
+        if (inspected.length >= 200) break;
+      }
+      if (inspected.length >= 200) break;
+    }
+    return { ...base, rows: inspected };
+  }, [activeCandidateDraft, sideMode, currentCandidateDetail, leftOn, rightOn]);
+
 
   const findRightContext = JSON.stringify({ enabled, workspace, hostQueryId, joinStepIndex,
     connections, sources, projectRef, leftOn, rightOn, activeIndex, leftSel, sideMode, rows, suggestFromParts });
@@ -2748,7 +2845,7 @@ function JoinLensImpl({
         )}
 
         <div className="min-h-0 flex flex-1 flex-col">
-          {selectionPreview && (
+          {selectionPreview && !activeCandidateDraft && (
             <div role="status" data-testid="join-lens-selection-preview"
               className="shrink-0 border-b border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
               {selectionPreview.kind === "pair"
@@ -2756,23 +2853,31 @@ function JoinLensImpl({
                 : `Selected ${selectionPreview.side.toUpperCase()} JOIN key · ${selectionPreview.rows.length} source rows in sample. Select the opposite side to preview a Mapping pair.`}
             </div>
           )}
+          {candidatePreview && <div role="status" data-testid="join-lens-candidate-preview"
+            className="shrink-0 border-b border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+            {currentCandidateDetail?.loading || !currentCandidateDetail
+              ? "Loading complete LEFT and RIGHT source rows…"
+              : currentCandidateDetail.error
+                ? `Unable to inspect complete source rows: ${currentCandidateDetail.error}`
+                : `Proposed LEFT → RIGHT tuple · ${candidatePreview?.rows.length ?? 0} inspected source-row pairs (bounded preview). Not saved, NOT an executed JOIN. Save mapping, Apply and Recompute to verify.`}
+          </div>}
           <div className="min-h-0 flex-1">
             <PreviewTable
-              columns={selectionPreview?.columns ?? displayColumns}
-              rows={selectionPreview?.rows ?? displayRows}
-              highlightKeys={selectionPreview?.highlightKeys ?? leftOn}
-              columnOrigins={selectionPreview?.origins ?? displayOrigins}
-              activeRowIndex={selectionPreview ? 0 : displayActive}
+              columns={candidatePreview?.columns ?? selectionPreview?.columns ?? displayColumns}
+              rows={candidatePreview?.rows ?? selectionPreview?.rows ?? displayRows}
+              highlightKeys={candidatePreview?.highlightKeys ?? selectionPreview?.highlightKeys ?? leftOn}
+              columnOrigins={candidatePreview?.origins ?? selectionPreview?.origins ?? displayOrigins}
+              activeRowIndex={candidatePreview || selectionPreview ? 0 : displayActive}
               // No match: click sticks the row while the pointer moves to actions.
               selectOnHover={sideMode !== "probe"}
               onActiveRowChange={(i) => {
-                if (selectionPreview || showingExplainSample || pairExplainPreview) return;
+                if (candidatePreview || selectionPreview || showingExplainSample || pairExplainPreview) return;
                 const next = displayResultIndices[i];
                 if (next != null) setActiveIndex(next);
               }}
-              matchedRowIndices={selectionPreview ? undefined : displayMatched}
+              matchedRowIndices={candidatePreview || selectionPreview ? undefined : displayMatched}
               gapRowIndices={
-                selectionPreview ? undefined :
+                candidatePreview || selectionPreview ? undefined :
                 sideMode === "probe" && !showingExplainSample && !pairExplainPreview
                   ? displayRows.map((_, i) => i)
                   : undefined
@@ -2787,14 +2892,21 @@ function JoinLensImpl({
         title="Right"
         mode={sideMode}
         probeAccessory={sideMode === "probe" ? <div role="group" aria-label="Right panel view" className="flex gap-1">
-          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => setRightView("no-match")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>All RIGHT</button>
+          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => { setCandidateDraft(null); setRightView("no-match"); }} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>All RIGHT</button>
           <button type="button" aria-pressed={rightView === "candidates"} onClick={() => setRightView("candidates")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "candidates" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>Suggested</button>
         </div> : null}
         showProbeContent={sideMode === "probe" && rightView === "candidates"}
         probeContent={<JoinLensCandidates active={enabled && sideMode === "probe" && rightView === "candidates"}
           sourceParts={candidateFromParts} workspace={workspace} hostQueryId={hostQueryId} joinStepIndex={joinStepIndex}
           leftOn={leftOn} rightOn={rightOn} connections={connections} sources={sources} projectRef={projectRef}
-          projectIdentity={projectIdentity} sessionContext={JSON.stringify([enabled, rightQueryId, forceProbeNonce, autoPrepareNonce])} />}
+          projectIdentity={projectIdentity} sessionContext={JSON.stringify([enabled, rightQueryId, forceProbeNonce, autoPrepareNonce])}
+          selectedMapping={activeCandidateDraft}
+          onSelectCandidate={(mapping) => {
+            // Explicit selection changes only a transient draft, not the Mapping.
+            setRightSel(null);
+            setCandidateDraft({ context: candidateDraftContext, mapping });
+          }}
+          onSaveCandidate={saveCandidateDraft} />}
         columns={rightCols}
         rows={rightRows}
         visibleIndices={visibleRight}
@@ -2829,6 +2941,7 @@ function JoinLensImpl({
             const activeLeft = leftContextIndices.find((i) => visibleLeft.includes(i));
             if (activeLeft != null) setLeftSel(activeLeft);
           }
+          setCandidateDraft(null);
           setRightSel((prev) => (prev === index ? null : index));
         }}
         mapButtonLabel="Save mapping…"

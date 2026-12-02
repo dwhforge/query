@@ -69,6 +69,17 @@ for (const width of [1, 2, 3, 4, 5]) {
       await page.getByRole("row").filter({ hasText: "row0" }).first().click();
       // Real Host candidate inspection is read-only and does not replace Suggest Right.
       const beforeCandidates = await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace));
+      // Suggested entries must be selectable without mutating a Mapping.
+      const beforeSuggestionSelection = await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace));
+      await candidates.getByTestId("join-lens-select-candidate").first().click();
+      await expect(candidates.getByTestId("join-lens-candidate-draft")).toContainText("not saved");
+      await expect(page.getByTestId("join-lens-candidate-preview")).toContainText("Proposed LEFT");
+      // The selected candidate must retain all non-JOIN source fields in the center.
+      await expect(page.getByTestId("join-lens-candidate-preview")).not.toContainText("Loading complete");
+      await expect(page.getByText("LEFT.row_id", { exact: true })).toBeVisible();
+      await expect(page.getByText("RIGHT.partner", { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace)))
+        .toBe(beforeSuggestionSelection);
       const rightPane = page.getByTestId("join-lens-right-pane");
       const leftPaneKeys = page.getByTestId("join-lens-left-pane");
       // Full-input navigation, not preview row duplication; exact count=2 for source.

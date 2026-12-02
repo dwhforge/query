@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConnectionDef, SourceDef, Workspace } from "../types/pipeline";
 import { joinKeyFuzzySuggest, type JoinKeyFuzzySuggest, type ProjectRefContext } from "../lib/bridge";
 import { findTupleSource, tupleCell, tupleCounts, type TupleParts } from "../lib/joinLensTuple";
+import { confirmTupleMapping, type LensTupleMapping } from "../lib/joinLensConfirm";
 
 const CACHE_LIMIT = 16;
 const TOP_K = 8;
@@ -9,11 +10,15 @@ const TOP_K = 8;
 /** Read-only, single-source inspection. No decisions, LLM, or Mapping authority. */
 export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId, joinStepIndex,
   leftOn, rightOn, connections, sources, projectRef, projectIdentity, sessionContext,
+  selectedMapping, onSelectCandidate, onSaveCandidate,
 }: {
   active: boolean; sourceParts: TupleParts | null; workspace: Workspace; hostQueryId: string;
   joinStepIndex: number; leftOn: string[]; rightOn: string[]; connections: ConnectionDef[];
   sources: SourceDef[]; projectRef?: ProjectRefContext; projectIdentity: string;
   sessionContext: string;
+  selectedMapping?: LensTupleMapping | null;
+  onSelectCandidate?: (mapping: LensTupleMapping) => void;
+  onSaveCandidate?: () => void;
 }) {
   // Definition fingerprints stay local (connections may contain secrets). Never persist/log.
   const context = JSON.stringify({ workspace, hostQueryId, joinStepIndex, leftOn, rightOn,
@@ -28,7 +33,9 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
   }
   const [state, setState] = useState<{ owner: string; generation?: number; loading?: boolean; error?: string }>({ owner });
   const [revision, setRevision] = useState(0);
-  const wasActive = useRef(false);
+  // Exactly one automatic acquisition per source tuple + Join revision.
+  // Manual Find candidates remains available to retry an error or refresh.
+  const autoRequestedFor = useRef("");
   const valid = !!sourceParts && leftOn.length >= 1 && leftOn.length <= 5 &&
     sourceParts.length === leftOn.length && rightOn.length === leftOn.length;
   const report = cache.current.get(selection);
@@ -44,9 +51,21 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
     const owned = () => live.current.owner === owner && live.current.generation === token;
     setState({ owner, generation: token, loading: true });
     try {
-      const r = await joinKeyFuzzySuggest(workspace, hostQueryId, joinStepIndex, connections,
-        sources, null, null, projectRef, { source_parts: sourceParts });
-      if (!owned()) return;
+      // Host's Analysis queue supersedes pending work. Retry only that
+      // scheduling condition, never an actual query or validation failure.
+      let r: Awaited<ReturnType<typeof joinKeyFuzzySuggest>> | null = null;
+      for (let attempt = 0; attempt < 4 && owned(); attempt++) {
+        try {
+          r = await joinKeyFuzzySuggest(workspace, hostQueryId, joinStepIndex, connections,
+            sources, null, null, projectRef, { source_parts: sourceParts });
+          break;
+        } catch (e) {
+          if (!owned()) return;
+          if (!String(e).includes("Preview superseded.") || attempt === 3) throw e;
+          await new Promise<void>(resolve => window.setTimeout(resolve, 100 * (attempt + 1)));
+        }
+      }
+      if (!owned() || !r) return;
       if (!r.tuple_report) throw new Error("Full-tuple candidates are unavailable from this Host.");
       if (r.host_query_id !== hostQueryId || r.join_step_index !== joinStepIndex ||
         JSON.stringify(r.tuple_report.left_on) !== JSON.stringify(leftOn) ||
@@ -68,15 +87,23 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
   }
 
   useEffect(() => {
-    // Opening is lazy. Changing source while open never starts a new query.
-    const opening = active && !wasActive.current;
-    wasActive.current = active;
     if (active && report) {
       cache.current.delete(selection);
       cache.current.set(selection, report); // LRU touch, not FIFO.
     }
-    if (opening && valid && !report) void find();
+    // Selecting LEFT immediately starts retrieval for that complete tuple.
+    // Ownership, a per-context gate, and cached reports prevent render loops.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (active && valid && !report && autoRequestedFor.current !== owner) {
+      autoRequestedFor.current = owner;
+      // A short debounce avoids sending expensive Host requests for every
+      // intermediate focused key while navigating the result table.
+      timer = window.setTimeout(() => {
+        if (live.current.owner === owner) void find();
+      }, 180);
+    }
     // Value ownership above includes all request dependencies.
+    return () => { if (timer != null) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, revision]);
   useEffect(() => () => { live.current.generation++; }, []);
@@ -87,8 +114,13 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
   const incomplete = !!tuple && (tuple.left_truncated || tuple.right_truncated ||
     tuple.right_universe.length < tuple.right_distinct_total || !source ||
     source.candidates.length < tuple.right_universe.length);
+  const chosen = selectedMapping && sourceParts &&
+    JSON.stringify(selectedMapping.fromParts) === JSON.stringify(sourceParts) &&
+    JSON.stringify(selectedMapping.leftOn) === JSON.stringify(leftOn) &&
+    JSON.stringify(selectedMapping.rightOn) === JSON.stringify(rightOn)
+      ? selectedMapping : null;
   return <section data-testid="join-lens-candidates" aria-label="Right candidates" className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-[11px] text-slate-300">
-    <p>Read-only · one full LEFT tuple → up to {TOP_K} RIGHT tuples. Includes right tuples that already join elsewhere.</p>
+    <p>Suggested RIGHT keys · select a full tuple to preview, then Save mapping. Scores are not acceptance decisions. Candidates may already join elsewhere.</p>
     {sourceParts ? <dl data-testid="candidate-source">{sourceParts.map((v, i) => <div key={i} className="break-all whitespace-pre-wrap"><dt className="text-slate-500">{leftOn[i]}</dt><dd className="font-mono">{tupleCell(v)}</dd></div>)}</dl> : <p>Select a LEFT card or an unmatched result row. Right-only and hypothetical pair selections are not candidate sources.</p>}
     {!valid && sourceParts && <p>Candidate inspection supports 1–5 ordered Join key pairs.</p>}
     <button type="button" disabled={!valid || loading} onClick={() => void find()}
@@ -103,10 +135,26 @@ export function JoinLensCandidates({ active, sourceParts, workspace, hostQueryId
       {source && !candidates.length && <p>No candidates returned for this tuple.</p>}
       <ol className="space-y-2">{candidates.map((c) => {
         const target = tuple.right_universe[c.right_index]!;
-        return <li key={c.right_index} data-testid="right-candidate" className="rounded border border-slate-700 p-2">
+      {chosen && <div className="rounded border border-amber-600/70 bg-amber-950/30 p-2" data-testid="join-lens-candidate-draft">
+        <p className="text-amber-100">Proposed RIGHT tuple · not saved</p>
+        <p className="break-all font-mono">{chosen.outputValues.map(tupleCell).join(" · ")}</p>
+        <button type="button" onClick={onSaveCandidate} disabled={!onSaveCandidate}
+          className="mt-2 rounded border border-amber-500 bg-amber-500/20 px-2 py-1 text-amber-50 disabled:opacity-40">Save mapping…</button>
+      </div>}
+        const validation = sourceParts ? confirmTupleMapping(leftOn, rightOn, sourceParts, target.parts) : { error: "No LEFT tuple" };
+        const selected = !!chosen && JSON.stringify(chosen.outputValues) === JSON.stringify(target.parts);
+        return <li key={c.right_index} data-testid="right-candidate"
+          className={`rounded border p-2 ${selected ? "border-amber-500 bg-amber-950/20" : "border-slate-700"}`}>
           <dl>{target.parts.map((v, i) => <div key={i} className="break-all whitespace-pre-wrap"><dt className="text-slate-500">{tuple.right_on[i]}</dt><dd className="font-mono">{tupleCell(v)}</dd></div>)}</dl>
           <p>Mean score: {c.score == null ? "unknown" : c.score.toFixed(3)} · Join tuple similarity ({report.metric})</p>
           <p>{tupleCounts(target)}</p>
+          <button type="button" data-testid="join-lens-select-candidate"
+            aria-pressed={selected} disabled={!onSelectCandidate || "error" in validation}
+            title={"error" in validation ? validation.error : "Select this complete RIGHT tuple as a draft"}
+            onClick={() => { if (!("error" in validation)) onSelectCandidate?.(validation); }}
+            className="my-1 rounded border border-teal-600 px-2 py-1 text-teal-100 disabled:opacity-40">
+            {selected ? "Selected RIGHT" : "Select RIGHT"}
+          </button>
           <details><summary className="cursor-pointer text-teal-200">Field differences / scores</summary>
             {sourceParts!.map((v, i) => <div key={i} className="my-1 break-all whitespace-pre-wrap border-t border-slate-800">
               <p>{leftOn[i]} → {rightOn[i]}</p><p className="font-mono">{tupleCell(v)} → {tupleCell(target.parts[i]!)}</p>

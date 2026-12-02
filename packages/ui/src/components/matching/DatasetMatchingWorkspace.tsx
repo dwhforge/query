@@ -7,6 +7,7 @@ import {
   matchingDatasetCandidates, matchingDatasetDrop, matchingDatasetDecide,
   matchingDatasetConfirmClear, matchingDatasetReviewStats, matchingDatasetCompare,
   matchingProgressSave, matchingProgressList, matchingProgressRestore,
+  matchingProgressPause, matchingProgressResumePaused,
   matchingDatasetPublicationHistory, type MatchingPublicationHistoryRow,
   type DatasetMatchingRequest, type DatasetMatchingRun, type DatasetMatchingProgress, type DatasetMatchingEstimate,
   type DatasetMatchingPage, type DatasetMatchRow, type DatasetReviewStats,
@@ -71,7 +72,14 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
   const [streamPage, setStreamPage] = useState(0);
   const streamPageRef = useRef(0);
   const [streamReviewBusy, setStreamReviewBusy] = useState(false);
-  const cancelEvaluate = useRef(false);
+  const pauseRequested = useRef(false);
+  const activeRunIdRef = useRef<string | null>(null);
+  const candidateRunIdRef = useRef<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const pausedRevisionRef = useRef<string | null>(null);
+  // Immutable evidence identity, not whatever editor plan is currently visible.
+  const streamPlanRef = useRef<DatasetMatchingRequest["plan"] | null>(null);
+  const streamFingerprintRef = useRef<string | null>(null);
   const [previousRun, setPreviousRun] = useState<DatasetMatchingRun | null>(null);
   const [comparison, setComparison] = useState<DatasetMatchingComparison | null>(null);
   const [evaluatedPlan, setEvaluatedPlan] = useState<DatasetMatchingRequest["plan"] | null>(null);
@@ -185,12 +193,13 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
 
   const reload = useCallback(async (active: DatasetMatchingRun, index: number) => {
     const loaded = await matchingDatasetPage(active.runId, index, PAGE_SIZE, filter);
-    setRows(loaded);
-    setPage(index);
-    setStats(await matchingDatasetReviewStats(active.runId));
+    if (activeRunIdRef.current !== active.runId) return;
+    const freshStats = await matchingDatasetReviewStats(active.runId);
+    if (activeRunIdRef.current !== active.runId) return;
+    setRows(loaded); setPage(index); setStats(freshStats);
   }, [filter]);
   async function execute(kind: "estimate" | "evaluate") {
-    if (!valid || working || publishing) return;
+    if (!valid || working || publishing || stream) return;
     let inFlightRun: string | null = null;
     setWorking(true); setError(null); setMessage("");
     try {
@@ -209,35 +218,53 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           setProgressRevision(preserved.revision);
           await reloadTasks();
         }
-        cancelEvaluate.current = false;
+        pauseRequested.current = false;
+        pausedRevisionRef.current = null;
+        streamPlanRef.current = JSON.parse(JSON.stringify(plan)) as DatasetMatchingRequest["plan"];
+        streamFingerprintRef.current = evaluationFingerprint;
         let progress = await matchingDatasetStart(workspace, connections, sources, projectRef, request);
         liveRuns.current.push(progress.runId);
         inFlightRun = progress.runId;
+        activeRunIdRef.current = progress.runId;
+        candidateFetchEpoch.current++;
+        candidateRunIdRef.current = null;
+        setPaused(false);
         setStream(progress);
         setRows(null); setSelected(null); setCandidatePage(null);
         setStreamPage(0); streamPageRef.current = 0;
-        while (!progress.complete && !cancelEvaluate.current) {
+        while (!progress.complete && !pauseRequested.current) {
           progress = await matchingDatasetAdvance(progress.runId);
           setStream(progress);
           const selectedPage = streamPageRef.current;
-          // A completed cohort is immutable relative to its full RIGHT snapshot.
-          // Update the visible page, not just the last 30 LEFT rows.
           if (progress.leftProcessed > 0) {
             const loaded = await matchingDatasetPage(progress.runId, selectedPage, PAGE_SIZE, "all");
-            if (streamPageRef.current === selectedPage) setRows(loaded);
+            if (activeRunIdRef.current === progress.runId && streamPageRef.current === selectedPage) setRows(loaded);
           }
-          // Release the event loop so each completed cohort is painted.
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-        if (cancelEvaluate.current) {
-          await matchingDatasetDrop(progress.runId);
-          liveRuns.current = liveRuns.current.filter(id => id !== progress.runId);
-          setStream(null);
+        if (pauseRequested.current) {
+          // Pause is NOT Discard: retain Host tables, evidence and decisions.
+          setPaused(true);
+          if (progressLocation) {
+            const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${progress.runId}`;
+            pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
+              slot, runId: progress.runId,
+              plan: { matchingPlan: streamPlanRef.current ?? plan,
+                      inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
+              expectedRevision: pausedRevisionRef.current });
+            setTaskSlot(slot);
+            await reloadTasks();
+            setMessage("Evaluation paused and checkpointed; Review decisions and full LEFT/RIGHT snapshots are durable.");
+          } else {
+            setMessage("Evaluation paused in memory. Save the project before closing to enable durable checkpoints.");
+          }
           return;
         }
         const next = progress.finished;
         if (!next) throw new Error("Matching finished without a complete run receipt");
         setStream(null);
+        setPaused(false);
+        activeRunIdRef.current = next.runId;
         // Keep one prior run for indicative comparison. Do not call this snapshot-verified A/B.
         if (run) {
           if (previousRun) { await matchingDatasetDrop(previousRun.runId); liveRuns.current = liveRuns.current.filter(id => id !== previousRun.runId); }
@@ -259,16 +286,107 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         }
       }
     } catch (e) {
+      // Do not destroy a partially reviewed run when a batch or fetch fails.
+      // Its Host-side LEFT/RIGHT snapshots and decisions remain retryable.
       if (inFlightRun) {
-        const id = inFlightRun;
-        await matchingDatasetDrop(id).catch(() => undefined);
-        liveRuns.current = liveRuns.current.filter(x => x !== id);
+        setPaused(true);
+        if (progressLocation) {
+          try {
+            const slot = `pause_${inFlightRun}`;
+            pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
+              slot, runId: inFlightRun,
+              plan: { matchingPlan: streamPlanRef.current ?? plan,
+                      inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
+              expectedRevision: pausedRevisionRef.current });
+            setTaskSlot(slot);
+            await reloadTasks();
+          } catch (saveError) {
+            setError(`Evaluation stopped: ${safeMessage(e)}. Failed to save paused state: ${safeMessage(saveError)}`);
+            return;
+          }
+        }
       }
-      setStream(null);
-      if (inFlightRun) { setRun(run); setRows(null); }
       setError(safeMessage(e));
     }
     finally { setWorking(false); }
+  }
+
+  async function resumeStream() {
+    if (!stream || !paused || working || publishing) return;
+    const runId = stream.runId;
+    if (activeRunIdRef.current !== runId) return;
+    pauseRequested.current = false;
+    setPaused(false); setWorking(true); setError(null);
+    try {
+      let progress = stream;
+      while (!progress.complete && !pauseRequested.current) {
+        progress = await matchingDatasetAdvance(runId);
+        if (activeRunIdRef.current !== runId) return;
+        setStream(progress);
+        const selectedPage = streamPageRef.current;
+        if (progress.leftProcessed > 0) {
+          const loaded = await matchingDatasetPage(runId, selectedPage, PAGE_SIZE, "all");
+          if (activeRunIdRef.current === runId && streamPageRef.current === selectedPage) setRows(loaded);
+        }
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      if (pauseRequested.current) {
+        setPaused(true);
+        if (progressLocation) {
+          const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${runId}`;
+          pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
+            slot, runId,
+            plan: { matchingPlan: streamPlanRef.current ?? plan,
+                    inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
+            expectedRevision: pausedRevisionRef.current });
+          setTaskSlot(slot);
+          await reloadTasks();
+        }
+        return;
+      }
+      const next = progress.finished;
+      if (!next) throw new Error("Matching completed without run receipt");
+      setStream(null); setPaused(false);
+      setRun(next); setEvaluatedPlan(streamPlanRef.current);
+      setEvaluatedFingerprint(streamFingerprintRef.current);
+      setReviewFinished(false); setSelected(null); setCandidatePage(null);
+      candidateFetchEpoch.current++; candidateRunIdRef.current = null;
+      setTaskSlot(`matching_${Date.now().toString(36)}_${next.runId}`);
+      setTaskLabel(`${left} → ${right}`); setProgressRevision(null);
+      setPreviousRun(null); setComparison(null); setSaved(null);
+      setStats(await matchingDatasetReviewStats(runId));
+      await reload(next, 0);
+    } catch (e) {
+      setPaused(true);
+      if (progressLocation) {
+        try {
+          const slot = taskSlot.startsWith("pause_") ? taskSlot : `pause_${runId}`;
+          pausedRevisionRef.current = await matchingProgressPause({ ...progressLocation,
+            slot, runId,
+            plan: { matchingPlan: streamPlanRef.current ?? plan,
+                    inputFingerprint: streamFingerprintRef.current ?? evaluationFingerprint, targetMapId: mapId },
+            expectedRevision: pausedRevisionRef.current });
+          setTaskSlot(slot);
+          await reloadTasks();
+        } catch (saveError) {
+          setError(`Evaluation failed: ${safeMessage(e)}. Pause checkpoint failed: ${safeMessage(saveError)}`);
+          return;
+        }
+      }
+      setError(safeMessage(e));
+    } finally { setWorking(false); }
+  }
+
+  async function discardStream() {
+    if (!stream || working || publishing) return;
+    if (!window.confirm("Discard this incomplete evaluation AND all its review decisions? This cannot be undone.")) return;
+    const id = stream.runId;
+    activeRunIdRef.current = run?.runId ?? null;
+    candidateFetchEpoch.current++; candidateRunIdRef.current = null;
+    await matchingDatasetDrop(id);
+    liveRuns.current = liveRuns.current.filter(item => item !== id);
+    setStream(null); setPaused(false); setSelected(null); setCandidatePage(null);
+    setRows(null); setStats(null); setError(null);
   }
   // Do not auto-evaluate a second time on tab reactivation, plan edits or
   // after an evaluation failure. Manual Evaluate remains available for retry.
@@ -281,27 +399,39 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
 
   function closeDetails() {
     candidateFetchEpoch.current++;
+    candidateRunIdRef.current = null;
     setSelected(null); setCandidatePage(null);
   }
   async function chooseRow(row: DatasetMatchRow) {
-    if (selected?.leftId === row.leftId) { closeDetails(); return; }
+    const currentId = stream?.runId ?? run?.runId;
+    if (!currentId || activeRunIdRef.current !== currentId) return;
+    if (selected?.leftId === row.leftId && candidateRunIdRef.current === currentId) { closeDetails(); return; }
     const requestEpoch = ++candidateFetchEpoch.current;
     setSelected(row); setCandidateIndex(0); setCandidatePage(null); setError(null);
-    const currentId = run?.runId ?? stream?.runId;
-    if (!currentId) return;
+    candidateRunIdRef.current = currentId;
     try {
       const response = await matchingDatasetCandidates(currentId, row.leftId, 0, PAGE_SIZE);
-      if (candidateFetchEpoch.current === requestEpoch) setCandidatePage(response);
-    } catch (e) { if (candidateFetchEpoch.current === requestEpoch) setError(safeMessage(e)); }
+      if (candidateFetchEpoch.current === requestEpoch && activeRunIdRef.current === currentId && candidateRunIdRef.current === currentId) setCandidatePage(response);
+    } catch (e) {
+      if (candidateFetchEpoch.current === requestEpoch && activeRunIdRef.current === currentId) setError(safeMessage(e));
+    }
   }
   async function nextCandidates(index: number) {
-    const currentId = run?.runId ?? stream?.runId;
-    if (!currentId || !selected) return;
-    try { setCandidatePage(await matchingDatasetCandidates(currentId, selected.leftId, index, PAGE_SIZE)); setCandidateIndex(index); }
-    catch (e) { setError(safeMessage(e)); }
+    const currentId = stream?.runId ?? run?.runId;
+    const selectedId = selected?.leftId;
+    if (!currentId || selectedId == null || activeRunIdRef.current !== currentId || candidateRunIdRef.current !== currentId) return;
+    const epoch = ++candidateFetchEpoch.current;
+    try {
+      const response = await matchingDatasetCandidates(currentId, selectedId, index, PAGE_SIZE);
+      if (candidateFetchEpoch.current === epoch && activeRunIdRef.current === currentId && candidateRunIdRef.current === currentId) {
+        setCandidatePage(response); setCandidateIndex(index);
+      }
+    } catch (e) {
+      if (candidateFetchEpoch.current === epoch && activeRunIdRef.current === currentId) setError(safeMessage(e));
+    }
   }
   async function decide(action: "confirm" | "reject" | "defer" | "no_target" | "clear", target?: number) {
-    if (!run || !runCurrent || !selected || working || publishing || reviewFinished) return;
+    if (!run || stream || activeRunIdRef.current !== run.runId || !runCurrent || !selected || working || publishing || reviewFinished) return;
     setWorking(true); setError(null);
     try {
       const updated = await matchingDatasetDecide({ runId: run.runId, leftId: selected.leftId, rightId: action === "confirm" ? target : null, action });
@@ -314,22 +444,29 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
   }
   async function decideDuringStream(row: DatasetMatchRow, action: "confirm" | "reject" | "defer" | "no_target" | "clear", target?: number) {
     const runId = stream?.runId;
-    if (!runId || streamReviewBusy || publishing) return;
+    // A paused checkpoint is immutable: resume computation before making
+    // another review decision, or it would differ from durable evidence.
+    if (!runId || runId !== activeRunIdRef.current || paused || pauseRequested.current || streamReviewBusy || publishing) return;
     setStreamReviewBusy(true); setError(null);
     try {
       const updated = await matchingDatasetDecide({ runId, leftId: row.leftId, rightId: action === "confirm" ? target : null, action });
-      setStats(updated);
+      if (activeRunIdRef.current === runId) setStats(updated);
       const refreshed = await matchingDatasetPage(runId, streamPageRef.current, PAGE_SIZE, "all");
-      setRows(refreshed);
-      setSelected(refreshed.rows.find(item => item.leftId === row.leftId) ?? null);
-    } catch (e) { setError(safeMessage(e)); }
+      if (activeRunIdRef.current === runId) {
+        setRows(refreshed);
+        setSelected(refreshed.rows.find(item => item.leftId === row.leftId) ?? null);
+      }
+    } catch (e) { if (activeRunIdRef.current === runId) setError(safeMessage(e)); }
     finally { setStreamReviewBusy(false); }
   }
   async function setProgressPage(next: number) {
     if (!stream) return;
     streamPageRef.current = next; setStreamPage(next);
-    try { setRows(await matchingDatasetPage(stream.runId, next, PAGE_SIZE, "all")); closeDetails(); }
-    catch (e) { setError(safeMessage(e)); }
+    const runId = stream.runId;
+    try {
+      const loaded = await matchingDatasetPage(runId, next, PAGE_SIZE, "all");
+      if (activeRunIdRef.current === runId && streamPageRef.current === next) { setRows(loaded); closeDetails(); }
+    } catch (e) { if (activeRunIdRef.current === runId) setError(safeMessage(e)); }
   }
   // Undo affects the current Review only; it does not revert a saved Mapping.
   async function undoDecision(row: DatasetMatchRow) {
@@ -432,7 +569,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
     finally { setWorking(false); }
   }
   async function resumeProgress() {
-    if (!progressLocation || !resumeSlot || working || publishing) return;
+    if (!progressLocation || !resumeSlot || working || publishing || stream) return;
     setWorking(true); setError(null);
     try {
       // Never abandon another in-progress Review when opening a saved task.
@@ -444,6 +581,29 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           finished: reviewFinished, expectedRevision: progressRevision });
         setProgressRevision(preserved.revision);
       }
+      if (resumeSlot.startsWith("pause_")) {
+        const restored = await matchingProgressResumePaused({ ...progressLocation, slot: resumeSlot });
+        const restoredPlan = restored.plan.matchingPlan;
+        setLeft(restoredPlan.sourceRef); setRight(restoredPlan.targetRef);
+        setMapKeys(restoredPlan.mapKeyFields.join(", ")); setTargetKeys(restoredPlan.targetIdentityFields.join(", "));
+        setOutputs(restoredPlan.outputs.join(", ")); setComparisons(restoredPlan.comparisons.map(c => ({ ...c })));
+        streamPlanRef.current = restoredPlan;
+        streamFingerprintRef.current = restored.plan.inputFingerprint;
+        setEvaluatedPlan(restoredPlan); setEvaluatedFingerprint(restored.plan.inputFingerprint);
+        setMapId(restored.plan.targetMapId ?? "");
+        activeRunIdRef.current = restored.progress.runId;
+        candidateFetchEpoch.current++; candidateRunIdRef.current = null;
+        liveRuns.current.push(restored.progress.runId);
+        pausedRevisionRef.current = restored.revision;
+        setTaskSlot(resumeSlot); setProgressRevision(null);
+        setStream(restored.progress); setPaused(true);
+        setSelected(null); setCandidatePage(null);
+        setStreamPage(0); streamPageRef.current = 0;
+        setRows(await matchingDatasetPage(restored.progress.runId, 0, PAGE_SIZE, "all"));
+        setStats(await matchingDatasetReviewStats(restored.progress.runId));
+        setMessage("Paused evaluation restored with its exact LEFT/RIGHT snapshot and review decisions. Use Resume evaluation to continue.");
+        return;
+      }
       const snapshot: MatchingCheckpoint = await matchingProgressRestore({ ...progressLocation, slot: resumeSlot });
       const stored = snapshot.plan.matchingPlan;
       if (!stored || !snapshot.plan.inputFingerprint) throw new Error("Checkpoint missing its Matching plan or input fingerprint.");
@@ -453,6 +613,8 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       setScore(snapshot.run.minimumScore);
       setEvaluatedPlan(stored); setEvaluatedFingerprint(snapshot.plan.inputFingerprint);
       liveRuns.current.push(snapshot.run.runId);
+      activeRunIdRef.current = snapshot.run.runId;
+      candidateFetchEpoch.current++; candidateRunIdRef.current = null;
       setRun(snapshot.run); setSelected(null); setCandidatePage(null); setCandidateIndex(0);
       setPreviousRun(null); setComparison(null); setEstimate(null); setSaved(null);
       setFilter("all");
@@ -520,7 +682,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
       <h2 className="text-base font-semibold text-teal-100">Matching <span className="ml-2 text-xs font-normal text-slate-400">{lockedBindings ? "Original pre-JOIN LEFT → RIGHT · full scope" : "Dataset → Dataset · full scope"}</span></h2>
       <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Matching progress controls">
         <span className="min-w-0 truncate text-slate-400">{working ? "Evaluating or updating review…" : run ? `${stats?.reviewed ?? 0} / ${run.leftTotal} reviewed` : "Ready to evaluate"}</span>
-        <button type="button" data-testid="matching-save-progress" className={btn} disabled={!progressLocation || !run || working || publishing} onClick={() => void saveProgress()}>Save review</button>
+        <button type="button" data-testid="matching-save-progress" className={btn} disabled={!!stream || !progressLocation || !run || working || publishing} onClick={() => void saveProgress()}>Save review</button>
         <button type="button" className={btn} disabled={!runCurrent || working || publishing || reviewFinished || !run || (stats?.reviewed ?? 0) !== run.leftTotal || (stats?.deferred ?? 0) > 0} onClick={() => void saveProgress(true)}>Finish review</button>
         <button type="button" className={`${btn} ml-auto`} aria-expanded={reviewControlsOpen} aria-controls="matching-review-controls" onClick={() => setReviewControlsOpen(x => !x)}>Saved reviews {reviewControlsOpen ? "▴" : "▾"}</button>
       </div>
@@ -569,7 +731,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           <label>Minimum score<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={0} max={1} step={0.05} value={score} onChange={e => setScore(Number(e.target.value))} /></label>
         </div>
         <label className="block">Comparison budget per processing step<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={1} max={100000000} value={maxPairs} onChange={e => setMaxPairs(Number(e.target.value))} /></label>
-        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working} onClick={() => void execute("evaluate")}>Evaluate full scope</button>{stream && <button className={btn} type="button" onClick={() => { cancelEvaluate.current = true; }}>Stop after batch</button>}</div>
+        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working || !!stream} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working || !!stream} onClick={() => void execute("evaluate")}>Evaluate full scope</button>{stream && !paused && <button className={btn} type="button" onClick={() => { pauseRequested.current = true; }}>Pause after batch</button>}{stream && paused && <><button className={btn} type="button" disabled={working} onClick={() => void resumeStream()}>Resume evaluation</button><button className={`${btn} border-red-700 text-red-200`} type="button" disabled={working} onClick={() => void discardStream()}>Discard evaluation</button></>}</div>
         {estimate && <div className="rounded border border-amber-800 p-2 text-amber-200">Estimate cost only: {estimate.sampledLeft} / {estimate.leftTotal} LEFT Mapping keys and {estimate.sampledRight} / {estimate.rightTotal} RIGHT rows sampled. {estimate.sampledCandidatePairs.toLocaleString()} candidate pairs observed; ~{estimate.estimatedCandidatePairs.toLocaleString()} extrapolated. RIGHT sampling can miss true matches. No coverage claim.</div>}
       </aside>
       <main className="flex min-h-0 min-w-0 flex-col overflow-hidden">
@@ -578,11 +740,11 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         {run && run.conflictingSourceKeys > 0 && <div role="status" className="border-b border-amber-800 bg-amber-950/30 p-2 text-xs text-amber-200">{run.conflictingSourceKeys} Mapping keys have conflicting LEFT matching attributes. Their candidates remain inspectable but cannot be confirmed until source attributes are reconciled.</div>}
         {run && !runCurrent && <div role="alert" className="border-b border-amber-800 bg-amber-950/40 p-2 text-xs text-amber-200">Evaluation is stale: rules, scoring or input definitions changed. Re-evaluate before Review or staging to Mapping. Existing materialized evidence remains read-only for inspection.</div>}
         {stream ? <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 text-xs" data-testid="matching-progressive-preview">
-          <div role="status" className="mb-2 text-teal-200">Processing LEFT {stream.leftProcessed.toLocaleString()} / {stream.leftTotal.toLocaleString()}; all {stream.rightTotal.toLocaleString()} RIGHT available for each completed LEFT. Candidate proposals below are fully evaluated for their LEFT key, but saving is disabled until the whole run completes.</div>
+          <div role="status" className="mb-2 text-teal-200">{paused ? "Paused" : "Processing"} LEFT {stream.leftProcessed.toLocaleString()} / {stream.leftTotal.toLocaleString()}; all {stream.rightTotal.toLocaleString()} RIGHT available for each completed LEFT. Candidate proposals below are fully evaluated for their LEFT key, but saving is disabled until the whole run completes.</div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="min-h-0 flex-1 overflow-auto"><table className="w-full text-left"><thead><tr><th>LEFT</th><th>Best RIGHT</th><th>Score</th><th>State</th><th>Review</th></tr></thead><tbody>{(rows?.rows ?? stream.rows).map(row => <tr key={row.leftId} className="border-t border-slate-700"><td>{displayTuple(row.mapKey)}</td><td>{displayTuple(row.outputs)}</td><td>{row.score?.toFixed(3) ?? "—"}</td><td>{row.state}</td><td className="space-x-2"><button type="button" className={btn} disabled={streamReviewBusy} onClick={() => void chooseRow(row)}>Details</button>{row.rightId != null && !["source_conflict", "confirm"].includes(row.state) && <button type="button" className={btn} disabled={streamReviewBusy} onClick={() => void decideDuringStream(row,"confirm",row.rightId ?? undefined)}>Confirm best</button>}{["confirm", "defer", "reject", "no_target"].includes(row.state) && <button type="button" className={btn} disabled={streamReviewBusy} onClick={() => void decideDuringStream(row,"clear")}>Undo</button>}</td></tr>)}</tbody></table></div>
+            <div className="min-h-0 flex-1 overflow-auto"><table className="w-full text-left"><thead><tr><th>LEFT</th><th>Best RIGHT</th><th>Score</th><th>State</th><th>Review</th></tr></thead><tbody>{(rows?.rows ?? stream.rows).map(row => <tr key={row.leftId} className="border-t border-slate-700"><td>{displayTuple(row.mapKey)}</td><td>{displayTuple(row.outputs)}</td><td>{row.score?.toFixed(3) ?? "—"}</td><td>{row.state}</td><td className="space-x-2"><button type="button" className={btn} disabled={streamReviewBusy} onClick={() => void chooseRow(row)}>Details</button>{row.rightId != null && !["source_conflict", "confirm"].includes(row.state) && <button type="button" className={btn} disabled={streamReviewBusy || paused} onClick={() => void decideDuringStream(row,"confirm",row.rightId ?? undefined)}>Confirm best</button>}{["confirm", "defer", "reject", "no_target"].includes(row.state) && <button type="button" className={btn} disabled={streamReviewBusy || paused} onClick={() => void decideDuringStream(row,"clear")}>Undo</button>}</td></tr>)}</tbody></table></div>
             <div className="flex items-center gap-3 border-t border-slate-700 p-2"><button type="button" className={btn} disabled={streamPage===0} onClick={() => void setProgressPage(streamPage-1)}>Previous</button><span>Page {streamPage+1} · {stream.leftProcessed.toLocaleString()} completed LEFT</span><button type="button" className={btn} disabled={(streamPage+1)*PAGE_SIZE>=stream.leftProcessed} onClick={() => void setProgressPage(streamPage+1)}>Next</button></div>
-            {selected && <aside aria-label="Progressive Matching candidate details" className="max-h-[38%] overflow-y-auto border-t border-slate-600 p-3"><div className="flex justify-between"><strong>{displayTuple(selected.mapKey)}</strong><button className={btn} onClick={closeDetails}>Close</button></div>{candidatePage?.rows.map(row => <div key={row.rightId} className="my-1 flex items-center gap-3 border-b border-slate-800 p-1"><span>{displayTuple(row.targetIdentity)} · {row.score?.toFixed(3) ?? "—"}</span><button className={btn} disabled={streamReviewBusy || selected.state==="source_conflict"} onClick={() => void decideDuringStream(selected,"confirm",row.rightId??undefined)}>Confirm</button></div>)}<button className={btn} disabled={candidateIndex===0} onClick={() => void nextCandidates(candidateIndex-1)}>Back</button><button className={btn} disabled={!candidatePage || (candidateIndex+1)*PAGE_SIZE>=candidatePage.total} onClick={() => void nextCandidates(candidateIndex+1)}>More</button></aside>}
+            {selected && <aside aria-label="Progressive Matching candidate details" className="max-h-[38%] overflow-y-auto border-t border-slate-600 p-3"><div className="flex justify-between"><strong>{displayTuple(selected.mapKey)}</strong><button className={btn} onClick={closeDetails}>Close</button></div>{candidatePage?.rows.map(row => <div key={row.rightId} className="my-1 flex items-center gap-3 border-b border-slate-800 p-1"><span>{displayTuple(row.targetIdentity)} · {row.score?.toFixed(3) ?? "—"}</span><button className={btn} disabled={streamReviewBusy || paused || selected.state==="source_conflict"} onClick={() => void decideDuringStream(selected,"confirm",row.rightId??undefined)}>Confirm</button></div>)}<button className={btn} disabled={candidateIndex===0} onClick={() => void nextCandidates(candidateIndex-1)}>Back</button><button className={btn} disabled={!candidatePage || (candidateIndex+1)*PAGE_SIZE>=candidatePage.total} onClick={() => void nextCandidates(candidateIndex+1)}>More</button></aside>}
           </div>
         </div> : !run ? <div className="m-auto max-w-lg p-8 text-center text-sm text-slate-500">{working ? "Acquiring complete LEFT/RIGHT snapshots…" : "Select identity and comparison rules, then Evaluate. UI previews cannot limit the requested scope."}</div> : <>
           <div className="shrink-0 border-b border-slate-700 p-3">

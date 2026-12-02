@@ -73,7 +73,8 @@ pub use matching_dataset::{
     DatasetMatchingComparison, compare_dataset_matching,
 };
 pub use matching_progress::{MatchingCheckpoint, MatchingCheckpointPlan, MatchingProgressSummary,
-    checkpoint_dataset_matching, restore_dataset_matching, list_matching_progress};
+    checkpoint_dataset_matching, restore_dataset_matching, list_matching_progress,
+    checkpoint_paused_dataset_matching, restore_paused_dataset_matching, MatchingPausedRestore};
 pub use matching_publication::{MatchingPublicationReceipt,
     ensure_matching_publication_journal, publish_confirmed_source,
     MatchingPublicationHistoryRow, matching_publication_history};

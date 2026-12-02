@@ -241,6 +241,18 @@ export function matchingDatasetEvaluate(workspace: Workspace, connections: Conne
 export function matchingDatasetStart(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingProgress> {
   return invoke("matching_dataset_start", datasetContext(workspace, connections, sources, projectRef, request));
 }
+export function matchingProgressPause(args: {
+  projectFile: string; projectUid: string; slot: string; runId: string;
+  plan: import("@dwhforge/contracts").MatchingCheckpointPlan;
+  expectedRevision?: string | null;
+}): Promise<string> {
+  return invoke("matching_progress_pause", omitNulls(args));
+}
+export function matchingProgressResumePaused(args: {
+  projectFile: string; projectUid: string; slot: string;
+}): Promise<import("@dwhforge/contracts").MatchingPausedRestore> {
+  return invoke("matching_progress_resume_paused", args);
+}
 export function matchingDatasetAdvance(runId: string): Promise<DatasetMatchingProgress> {
   return invoke("matching_dataset_advance", { runId, page: 0, pageSize: 50 });
 }

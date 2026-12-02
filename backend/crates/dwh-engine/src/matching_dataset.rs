@@ -2,8 +2,8 @@
 //! A completed run covers every selected LEFT and RIGHT row. Blocking is explicit;
 //! candidate search is not described as exhaustive when hard predicates are used.
 use crate::{compile_ctes_for_execution, DbSession, MatchingFieldRole, MatchingPlan};
-use crate::matching::scoring_sql::{hard_predicate, norm};
-use crate::matching::processor::{score_left_batch, candidate_scan_sql};
+// All scoring predicates and normalization are owned by MatchingExecutor.
+use crate::matching::processor::matching_executor;
 use dwh_pipeline::{cte_name, escape_sql_string, quote_ident, ConnectionDef, SourceDef, Workspace};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -218,7 +218,7 @@ fn stage(db: &DbSession, workspace: &Workspace, connections: &[ConnectionDef], s
     let key_json = json_values("l", &req.plan.map_key_fields);
     let evidence_fields = req.plan.comparisons.iter()
         .filter(|c| c.role != MatchingFieldRole::ReferenceContext)
-        .map(|c| norm("l", &c.source_field, &req.plan))
+        .map(|c| matching_executor().normalize_expression("l", &c.source_field, &req.plan))
         .collect::<Vec<_>>().join(", ");
     let evidence_json = format!("CAST(to_json(list_value({evidence_fields})) AS VARCHAR)");
     let run = || db.with_conn(|conn| {
@@ -278,7 +278,7 @@ fn count_candidate_pairs(db: &DbSession, lt: &str, rt: &str, req: &DatasetMatchi
             format!("(SELECT * FROM {rt} r ORDER BY hash({key}), r.__matching_row_id LIMIT {size}) r")
         }
     } else { format!("{rt} r") };
-    let join = hard_predicate(&req.plan);
+    let join = matching_executor().hard_predicate(&req.plan);
     // LIMIT stops the count early on broad Cartesian products: no silent truncation.
     // Exclude contradictory source-key groups just as Evaluate does; otherwise
     // the preflight budget can refuse work that will never be scored.
@@ -322,8 +322,8 @@ pub fn start_progressive_dataset_matching(db: &DbSession, workspace: &Workspace,
     let meta = format!("__dwh_match_m_{run_id}");
     let prepared = (|| {
         let right_total = scalar(db, &format!("SELECT count(*) FROM {rt}"))?;
-        let score = crate::matching::scoring_sql::score_expression(&req.plan);
-        let hard = hard_predicate(&req.plan);
+        let score = matching_executor().score_expression(&req.plan);
+        let hard = matching_executor().hard_predicate(&req.plan);
         let target = json_values("r", &req.plan.target_identity_fields);
         let output = json_values("r", &req.plan.outputs);
         let source_key = json_values("l", &req.plan.map_key_fields);
@@ -373,7 +373,7 @@ fn ensure_left_complete(db: &DbSession, run_id: &str, left_id: i64) -> Result<()
     Ok(())
 }
 
-fn ensure_run_complete(db: &DbSession, run_id: &str) -> Result<(), String> {
+pub(crate) fn ensure_run_complete(db: &DbSession, run_id: &str) -> Result<(), String> {
     if has_run_meta(db, run_id)? {
         let (_, _, _, processed, _) = meta_info(db, run_id)?;
         let total = scalar(db, &format!("SELECT count(*) FROM __dwh_match_l_{run_id}"))?;
@@ -415,7 +415,7 @@ fn finished_dataset_run(db: &DbSession, run_id: &str, plan: &MatchingPlan, minim
     })
 }
 
-fn progress_snapshot(db: &DbSession, run_id: &str) -> Result<DatasetMatchingProgress, String> {
+pub(crate) fn progress_snapshot(db: &DbSession, run_id: &str) -> Result<DatasetMatchingProgress, String> {
     let (plan, minimum, _, left_processed, right_total) = meta_info(db, run_id)?;
     let left_total = scalar(db, &format!("SELECT count(*) FROM __dwh_match_l_{run_id}"))?;
     let complete = left_processed == left_total;
@@ -442,7 +442,7 @@ pub fn advance_progressive_dataset_matching(db: &DbSession, run_id: &str) -> Res
     let cohort = if processed == 0 { 1 } else { (budget / right_total.max(1)).max(1).min(64) };
     let first = processed + 1;
     let last = processed.saturating_add(cohort).min(left_total);
-    score_left_batch(db, run_id, &plan, minimum, first, last)?;
+    matching_executor().evaluate_batch(db, run_id, &plan, minimum, first, last)?;
     // Cursor and rows were committed atomically in score_left_batch.
     progress_snapshot(db, run_id)
 }
@@ -504,7 +504,7 @@ pub fn dataset_matching_candidates(db: &DbSession, run_id: &str, left_id: i64, p
             if left_id <= 0 || left_id as u64 > processed { return Err("LEFT key has not completed exhaustive evaluation".into()); }
             // Metadata is supplied by a completed, immutable LEFT cohort.
             let total = scalar(db, &format!("SELECT coalesce(max(candidate_count),0) FROM {pairs} WHERE left_id={left_id}"))?;
-            (candidate_scan_sql(run_id, &plan, left_id), total)
+            (matching_executor().candidates_query(run_id, &plan, left_id), total)
         }
     } else {
         (original, scalar(db, &format!("SELECT count(*) FROM {pairs} WHERE left_id={left_id}"))?)
@@ -579,7 +579,7 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
             if request.left_id <= 0 || request.left_id as u64 > processed { return Err("LEFT key is not fully evaluated".into()); }
             // Both browsing and explicit verification go through the same
             // candidate executor. Renderer-provided scores and outputs are ignored.
-            let scan = candidate_scan_sql(&request.run_id, &plan, request.left_id);
+            let scan = matching_executor().verify_candidate_query(&request.run_id, &plan, request.left_id);
             db.with_conn(|conn| conn.execute_batch(&format!(
                 "INSERT INTO {p} SELECT left_id, right_id, target_identity, outputs, score, \
                  (SELECT coalesce(max(candidate_count),0) FROM {p} WHERE left_id={}), \
@@ -647,6 +647,7 @@ pub struct DatasetApprovedMappingRow { pub map_key: String, pub outputs: String,
 /// still run the existing mapping field-shape, baseline-conflict and write checks.
 pub fn dataset_matching_approved_page(db: &DbSession, run_id: &str, page: u64, page_size: u64) -> Result<DatasetApprovedMappingPage, String> {
     safe_run_id(run_id)?;
+    ensure_run_complete(db, run_id)?;
     if page_size == 0 || page_size > MAX_PAGE_SIZE { return Err("page size must be 1..200".into()); }
     let offset = page.checked_mul(page_size).ok_or("page overflow")?;
     let d = format!("__dwh_match_d_{run_id}");
@@ -1021,6 +1022,26 @@ R3,X2,Gamma
         assert_eq!(first.rows.len(), 1);
         assert_eq!(first.rows[0].target_identity.as_deref(), Some("[\"R000\"]"));
         assert!(dataset_matching_confirm_unambiguous(&db, &start.run_id).is_err());
+        assert!(dataset_matching_approved_page(&db, &start.run_id, 0, 10).is_err(),
+            "partial approved relationship sets must never escape the engine");
+        // A confirmed completed LEFT must survive Pause -> Host restore -> Resume.
+        dataset_matching_decide(&db, &DatasetReviewRequest { run_id: start.run_id.clone(),
+            left_id: 1, right_id: first.rows[0].right_id, action: "confirm".into() }).unwrap();
+        let paused_root = base.join("paused");
+        let pause_plan = crate::MatchingCheckpointPlan { matching_plan: req.plan.clone(),
+            input_fingerprint: "frozen-input".into(), target_map_id: None };
+        let revision = crate::checkpoint_paused_dataset_matching(&db, &paused_root, "pause_r1",
+            &start.run_id, pause_plan, None).unwrap();
+        assert!(!revision.is_empty());
+        let restored_pause = crate::restore_paused_dataset_matching(&db, &paused_root, "pause_r1").unwrap();
+        assert_eq!(restored_pause.progress.left_processed, 1);
+        assert_eq!(restored_pause.progress.right_total, 60);
+        assert_eq!(crate::dataset_matching_review_stats(&db, &restored_pause.progress.run_id).unwrap().confirmed, 1);
+        assert!(dataset_matching_approved_page(&db, &restored_pause.progress.run_id, 0, 10).is_err());
+        let completed_resume = advance_progressive_dataset_matching(&db, &restored_pause.progress.run_id).unwrap();
+        assert!(completed_resume.complete);
+        assert_eq!(completed_resume.finished.unwrap().candidate_pairs, 120);
+        crate::drop_dataset_matching_run(&db, &restored_pause.progress.run_id).unwrap();
         let done = advance_progressive_dataset_matching(&db, &start.run_id).unwrap();
         assert!(done.complete);
         assert_eq!(done.left_processed, 2);

@@ -61,6 +61,9 @@ pub fn ensure_matching_publication_journal(db: &DbSession, run_id: &str) -> Resu
 pub fn publish_confirmed_source(db: &DbSession, run_id: &str, map: &KeyMapDef,
     dsn: &str, max_batches: u64) -> Result<MatchingPublicationReceipt,String> {
     safe_id(run_id)?;
+    // UI gating is insufficient: direct RPC/CLI callers must not publish
+    // partially processed relationship sets.
+    crate::matching_dataset::ensure_run_complete(db, run_id)?;
     if max_batches == 0 || max_batches > 10_000 { return Err("max_batches must be 1..10000".into()); }
     if !matches!(&map.storage, KeyMapStorage::Source{..}) { return Err("source publication requires a source-backed Mapping".into()); }
     if map.time_mode != dwh_pipeline::KeyMapTimeMode::None { return Err("range-SCD publication requires its dedicated editor".into()); }

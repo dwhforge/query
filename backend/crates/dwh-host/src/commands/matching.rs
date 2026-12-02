@@ -867,6 +867,9 @@ pub struct MatchingDatasetPageArgs {
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchingProgressArgs {
+    #[serde(default)]
+    #[ts(optional)]
+    pub run_id: Option<String>,
     pub project_file: String,
     pub project_uid: String,
     pub slot: String,

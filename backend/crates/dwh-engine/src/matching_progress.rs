@@ -6,7 +6,7 @@
 //! published by atomically replacing the small CURRENT pointer only after all
 //! files have been written. The project file and its sibling `.matching`
 //! directory can be handed to another operator as a unit.
-use crate::{DbSession, DatasetMatchingRun, MatchingPlan, ensure_matching_publication_journal};
+use crate::{DbSession, DatasetMatchingProgress, DatasetMatchingRun, MatchingPlan, ensure_matching_publication_journal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}, time::{SystemTime, UNIX_EPOCH}};
@@ -242,6 +242,182 @@ pub fn restore_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Resu
     Ok(checkpoint)
 }
 
+
+/// A durable *incomplete* calculation is distinct from a completed Review.
+/// It carries all seven SQL tables, not only the retained Top-30.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all="camelCase")]
+pub struct MatchingPausedRestore {
+    pub progress: DatasetMatchingProgress,
+    pub plan: MatchingCheckpointPlan,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PausedMatchingManifest {
+    schema_version: u32,
+    revision: String,
+    plan: MatchingCheckpointPlan,
+    left_total: u64,
+    right_total: u64,
+    left_processed: u64,
+    reviewed: u64,
+    updated_at_ms: u64,
+}
+
+fn paused_from_slot(dir: &Path) -> Result<(PausedMatchingManifest, PathBuf), String> {
+    let pointer: Value = serde_json::from_slice(&fs::read(dir.join("current.json")).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let generation = pointer.get("generation").and_then(Value::as_str).ok_or("missing paused Matching generation")?;
+    safe_component(generation)?;
+    let folder = dir.join(generation);
+    let manifest: PausedMatchingManifest = serde_json::from_slice(&fs::read(folder.join("manifest.json")).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    if manifest.schema_version != 1 { return Err("unsupported paused Matching checkpoint".into()); }
+    for file in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet",
+                 "left.parquet", "right.parquet", "engine.parquet"] {
+        if !folder.join(file).is_file() { return Err(format!("paused Matching checkpoint missing {file}")); }
+    }
+    Ok((manifest, folder))
+}
+
+/// Atomically publish a durable partial Matching run without inventing a
+/// completed DatasetMatchingRun receipt. The entire cursor and decisions are
+/// copied under one DuckDB session mutex before publishing the pointer.
+pub fn checkpoint_paused_dataset_matching(
+    db: &DbSession, root: &Path, slot: &str, run_id: &str,
+    plan: MatchingCheckpointPlan, expected_revision: Option<&str>,
+) -> Result<String, String> {
+    safe_component(slot)?;
+    if !run_id.starts_with('r') || !run_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err("invalid progressive Matching run id".into());
+    }
+    let dir = slot_dir(root, slot)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let guard_path = dir.join(".write.lock");
+    let guard_file = fs::OpenOptions::new().create_new(true).write(true).open(&guard_path)
+        .map_err(|e| format!("paused Matching checkpoint is locked: {e}"))?;
+    struct Guard(PathBuf);
+    impl Drop for Guard { fn drop(&mut self) { let _ = fs::remove_file(&self.0); } }
+    let _guard = Guard(guard_path);
+    drop(guard_file);
+    if dir.join("current.json").exists() {
+        let (previous, _) = paused_from_slot(&dir)?;
+        if expected_revision != Some(previous.revision.as_str()) {
+            return Err("paused Matching checkpoint revision changed; resume latest before overwriting".into());
+        }
+        if previous.plan != plan { return Err("paused Matching plan/input changed".into()); }
+    } else if expected_revision.is_some() {
+        return Err("paused Matching revision does not exist".into());
+    }
+    let generation = format!("v{}_{}_{}", time_ms(), std::process::id(), GENERATION.fetch_add(1, Ordering::Relaxed));
+    let staging = dir.join(format!(".{generation}"));
+    fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let table = |prefix: &str| format!("__dwh_match_{prefix}_{run_id}");
+        let names = [(table("p"), "pairs.parquet"), (table("s"), "results.parquet"),
+                     (table("d"), "decisions.parquet"), (table("pub"), "publication.parquet"),
+                     (table("l"), "left.parquet"), (table("r"), "right.parquet"),
+                     (table("m"), "engine.parquet")];
+        ensure_matching_publication_journal(db, run_id)?;
+        let (total, right, processed, reviewed) = db.with_conn(|conn| {
+            let (stored_plan, processed, total_right): (String, i64, i64) = conn.query_row(
+                &format!("SELECT plan_json,left_processed,right_total FROM {}", names[6].0), [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).map_err(|e| e.to_string())?;
+            let stored_plan: MatchingPlan = serde_json::from_str(&stored_plan).map_err(|e| e.to_string())?;
+            if serde_json::to_value(&stored_plan).map_err(|e| e.to_string())? !=
+               serde_json::to_value(&plan.matching_plan).map_err(|e| e.to_string())? {
+                return Err("paused Matching plan differs from evaluated plan".into());
+            }
+            let count = |sql: String| -> Result<i64, String> {
+                conn.query_row(&sql, [], |row| row.get(0)).map_err(|e| e.to_string())
+            };
+            let total = count(format!("SELECT count(*) FROM {}", names[4].0))?;
+            let right = count(format!("SELECT count(*) FROM {}", names[5].0))?;
+            let results = count(format!("SELECT count(*) FROM {}", names[1].0))?;
+            let reviewed = count(format!("SELECT count(*) FROM {}", names[2].0))?;
+            if processed < 0 || total < 0 || right < 0 || reviewed < 0 ||
+               processed > total || results != processed || total_right != right || reviewed > processed {
+                return Err("inconsistent partial Matching snapshot; pause refused".into());
+            }
+            for (table, file) in &names {
+                conn.execute_batch(&format!("COPY (SELECT * FROM {table}) TO {} (FORMAT PARQUET)", sql_path(&staging.join(file))))
+                    .map_err(|e| format!("pause export {file}: {e}"))?;
+            }
+            Ok((total as u64, right as u64, processed as u64, reviewed as u64))
+        })?;
+        let meta = PausedMatchingManifest { schema_version: 1, revision: generation.clone(),
+            plan, left_total: total, right_total: right, left_processed: processed,
+            reviewed, updated_at_ms: time_ms() };
+        fs::write(staging.join("manifest.json"), serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        fs::rename(&staging, dir.join(&generation)).map_err(|e| e.to_string())?;
+        let pointer_tmp = dir.join(format!(".current_{generation}.json"));
+        fs::write(&pointer_tmp, serde_json::to_vec(&serde_json::json!({"generation": generation})).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        fs::rename(pointer_tmp, dir.join("current.json")).map_err(|e| e.to_string())?;
+        Ok(generation)
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(staging); }
+    result
+}
+
+/// Restore the exact staged LEFT/RIGHT and in-progress cursor. No replay of
+/// already confirmed decisions, and no re-query of mutable external sources.
+pub fn restore_paused_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Result<MatchingPausedRestore, String> {
+    let (saved, folder) = paused_from_slot(&slot_dir(root, slot)?)?;
+    let fresh = format!("r{}", GENERATION.fetch_add(1, Ordering::Relaxed) + 2_000_000_000);
+    let tables = [(format!("__dwh_match_p_{fresh}"), "pairs.parquet"),
+                  (format!("__dwh_match_s_{fresh}"), "results.parquet"),
+                  (format!("__dwh_match_d_{fresh}"), "decisions.parquet"),
+                  (format!("__dwh_match_pub_{fresh}"), "publication.parquet"),
+                  (format!("__dwh_match_l_{fresh}"), "left.parquet"),
+                  (format!("__dwh_match_r_{fresh}"), "right.parquet"),
+                  (format!("__dwh_match_m_{fresh}"), "engine.parquet")];
+    db.with_conn(|conn| {
+        conn.execute_batch("BEGIN TRANSACTION").map_err(|e| e.to_string())?;
+        let result = (|| {
+            for (table, file) in &tables {
+                let source = sql_path(&folder.join(file));
+                if *file == "decisions.parquet" {
+                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL); INSERT INTO {table} SELECT left_id,right_id,action FROM read_parquet({source})"))
+                        .map_err(|e| e.to_string())?;
+                } else if *file == "publication.parquet" {
+                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} (map_id VARCHAR NOT NULL, left_id BIGINT NOT NULL, published_at_ms BIGINT NOT NULL, PRIMARY KEY(map_id,left_id)); INSERT INTO {table} SELECT map_id,left_id,published_at_ms FROM read_parquet({source})"))
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    conn.execute_batch(&format!("CREATE TEMP TABLE {table} AS SELECT * FROM read_parquet({source})"))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            let count = |idx: usize| -> Result<u64, String> {
+                let v: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[idx].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
+                u64::try_from(v).map_err(|e| e.to_string())
+            };
+            let (cursor, right, raw_plan): (i64, i64, String) = conn.query_row(
+                &format!("SELECT left_processed,right_total,plan_json FROM {}", tables[6].0), [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).map_err(|e| e.to_string())?;
+            let stored: MatchingPlan = serde_json::from_str(&raw_plan).map_err(|e| e.to_string())?;
+            if stored != saved.plan.matching_plan {
+                return Err("paused Matching plan differs from saved evidence".into());
+            }
+            if cursor < 0 || right < 0 || cursor as u64 != saved.left_processed ||
+               right as u64 != saved.right_total || count(4)? != saved.left_total ||
+               count(5)? != saved.right_total || count(1)? != saved.left_processed ||
+               count(2)? != saved.reviewed {
+                return Err("paused Matching checkpoint is inconsistent".into());
+            }
+            conn.execute_batch("COMMIT").map_err(|e| e.to_string())
+        })();
+        if result.is_err() { let _ = conn.execute_batch("ROLLBACK"); }
+        result
+    })?;
+    let progress = crate::matching_dataset::progress_snapshot(db, &fresh)?;
+    Ok(MatchingPausedRestore { progress, plan: saved.plan, revision: saved.revision })
+}
+
 pub fn list_matching_progress(root: &Path) -> Result<Vec<MatchingProgressSummary>,String> {
     if !root.is_dir() { return Ok(vec![]); }
     let mut out = Vec::new();
@@ -254,6 +430,11 @@ pub fn list_matching_progress(root: &Path) -> Result<Vec<MatchingProgressSummary
             out.push(MatchingProgressSummary { slot, revision: meta.revision, label: meta.label,
                 updated_at_ms: meta.updated_at_ms, left_total: meta.run.left_total,
                 reviewed: meta.reviewed, finished: meta.finished });
+        } else if let Ok((meta, _)) = paused_from_slot(&entry.path()) {
+            out.push(MatchingProgressSummary { slot, revision: meta.revision,
+                label: format!("Paused: {}", meta.plan.matching_plan.source_ref),
+                updated_at_ms: meta.updated_at_ms, left_total: meta.left_total,
+                reviewed: meta.reviewed, finished: false });
         }
     }
     out.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));

@@ -112,6 +112,7 @@ use dwh_engine::DatasetMatchingComparison;
 use dwh_engine::DatasetMatchingEstimate;
 use dwh_engine::DatasetMatchingPage;
 use dwh_engine::DatasetMatchingProgress;
+use dwh_engine::MatchingPausedRestore;
 use dwh_engine::DatasetMatchingRun;
 use dwh_engine::DatasetReviewRequest;
 use dwh_engine::DatasetReviewStats;
@@ -243,6 +244,7 @@ crate::ts_wire_idents!(
     DatasetMatchingPage,
     DatasetMatchingRun,
     DatasetMatchingProgress,
+    MatchingPausedRestore,
     DatasetReviewRequest,
     DatasetReviewStats,
     DbtCommandOutcome,
@@ -416,6 +418,8 @@ pub static REGISTRY: &[CommandRegistration] = &[
     register_cmd!(inv_matching_dataset_approved_page, "matching_dataset_approved_page", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetApprovedMappingPage, handlers::matching_dataset_approved_page),
     register_cmd!(inv_matching_dataset_compare, "matching_dataset_compare", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetMatchingComparison, handlers::matching_dataset_compare),
     register_cmd!(inv_matching_progress_save, "matching_progress_save", Heavy, Some(Mutation), true, DuckDb, false, MatchingProgressArgs, MatchingCheckpoint, handlers::matching_progress_save),
+    register_cmd!(inv_matching_progress_pause, "matching_progress_pause", Heavy, Some(Mutation), true, DuckDb, false, MatchingProgressArgs, String, handlers::matching_progress_pause),
+    register_cmd!(inv_matching_progress_resume_paused, "matching_progress_resume_paused", Heavy, Some(Mutation), false, DuckDb, false, MatchingProgressArgs, MatchingPausedRestore, handlers::matching_progress_resume_paused),
     register_cmd!(inv_matching_progress_restore, "matching_progress_restore", Heavy, Some(Mutation), false, DuckDb, false, MatchingProgressArgs, MatchingCheckpoint, handlers::matching_progress_restore),
     register_cmd!(inv_matching_progress_list, "matching_progress_list", Heavy, Some(Analysis), false, DuckDb, false, MatchingProgressListArgs, Vec<MatchingProgressSummary>, handlers::matching_progress_list),
     register_cmd!(inv_matching_dataset_publish_source, "matching_dataset_publish_source", Heavy, Some(Mutation), true, DuckDb, false, MatchingPublishSourceArgs, MatchingPublicationReceipt, handlers::matching_dataset_publish_source),

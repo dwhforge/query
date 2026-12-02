@@ -28,6 +28,7 @@ use dwh_engine::{
     KeyMapDirtyBaseline, KeyMapDirtyDelta, KeyMapReadResult, KeyMapWriteResult,
     LLM_CANDIDATES_PER_KEY, LLM_RETRIES_PER_REQUEST, LOCAL_TARGET_UNIVERSE_ROWS,
     MASS_RUN_UNIQUE_KEYS, MAX_LLM_CALLS_PER_RUN, MatchingCandidateObservation, MatchingCheckpoint,
+    MatchingPausedRestore,
     MatchingJoinAcquisition, MatchingJoinScope, MatchingMergeItem, MatchingPlan,
     MatchingProgressSummary, MatchingPublicationHistoryRow, MatchingPublicationReceipt,
     MatchingRetrieveRequest, MatchingRetrieveResult, MatchingScoreEdge, PARALLEL_LLM_REQUESTS,
@@ -131,6 +132,7 @@ fn main() {
     DatasetApprovedMappingPage::export_all_to(&out).expect("export DatasetApprovedMappingPage");
     DatasetMatchingComparison::export_all_to(&out).expect("export DatasetMatchingComparison");
     MatchingCheckpoint::export_all_to(&out).expect("export MatchingCheckpoint");
+    MatchingPausedRestore::export_all_to(&out).expect("export MatchingPausedRestore");
     MatchingProgressSummary::export_all_to(&out).expect("export MatchingProgressSummary");
     MatchingProgressArgs::export_all_to(&out).expect("export MatchingProgressArgs");
     MatchingProgressListArgs::export_all_to(&out).expect("export MatchingProgressListArgs");

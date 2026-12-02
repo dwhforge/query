@@ -4,10 +4,56 @@
 //! not the SQL source acquisition, review/publication, or UI progress protocol.
 use crate::DbSession;
 use super::types::MatchingPlan;
-use super::scoring_sql::{hard_predicate, score_expression};
+use super::scoring_sql::{hard_predicate, score_expression, norm};
 use dwh_pipeline::quote_ident;
 
 const TOP_K: u64 = 30;
+
+/// Algorithm boundary. Acquisition, scheduling, decisions and persistence stay
+/// outside the executor. A future crate adapter must implement this entire
+/// computational surface, including on-demand candidate verification.
+pub(crate) trait MatchingExecutor {
+    fn evaluate_batch(
+        &self, db: &DbSession, run_id: &str, plan: &MatchingPlan,
+        threshold: f64, first: u64, last: u64,
+    ) -> Result<(), String>;
+    fn candidates_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String;
+    fn verify_candidate_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
+        self.candidates_query(run_id, plan, left_id)
+    }
+    fn hard_predicate(&self, plan: &MatchingPlan) -> String;
+    fn score_expression(&self, plan: &MatchingPlan) -> String;
+    fn normalize_expression(&self, alias: &str, field: &str, plan: &MatchingPlan) -> String;
+}
+
+pub(crate) struct SqlMatchingExecutor;
+
+/// Single engine-selection point. Future dwhforge-matching adapter replaces
+/// this factory implementation without changing Dataset acquisition or Review.
+static SQL_EXECUTOR: SqlMatchingExecutor = SqlMatchingExecutor;
+pub(crate) fn matching_executor() -> &'static dyn MatchingExecutor {
+    &SQL_EXECUTOR
+}
+
+impl MatchingExecutor for SqlMatchingExecutor {
+    fn evaluate_batch(&self, db: &DbSession, run_id: &str, plan: &MatchingPlan,
+                      threshold: f64, first: u64, last: u64) -> Result<(), String> {
+        score_left_batch(db, run_id, plan, threshold, first, last)
+    }
+    fn candidates_query(&self, run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
+        candidate_scan_sql(run_id, plan, left_id)
+    }
+    fn hard_predicate(&self, plan: &MatchingPlan) -> String {
+        hard_predicate(plan)
+    }
+    fn score_expression(&self, plan: &MatchingPlan) -> String {
+        score_expression(plan)
+    }
+    fn normalize_expression(&self, alias: &str, field: &str, plan: &MatchingPlan) -> String {
+        norm(alias, field, plan)
+    }
+}
+
 
 /// Shared SQL implementation of candidate enumeration. This is the only
 /// executable scoring contract for the current Dataset Matching strategy.

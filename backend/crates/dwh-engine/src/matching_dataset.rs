@@ -2,7 +2,9 @@
 //! A completed run covers every selected LEFT and RIGHT row. Blocking is explicit;
 //! candidate search is not described as exhaustive when hard predicates are used.
 use crate::{compile_ctes_for_execution, DbSession, MatchingFieldRole, MatchingPlan};
-use dwh_pipeline::{cte_name, quote_ident, ConnectionDef, SourceDef, Workspace};
+use crate::matching::scoring_sql::{hard_predicate, norm};
+use crate::matching::processor::score_left_batch;
+use dwh_pipeline::{cte_name, escape_sql_string, quote_ident, ConnectionDef, SourceDef, Workspace};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +22,8 @@ pub struct DatasetMatchingRequest {
     /// RIGHT fraction used only by Estimate; Evaluate always reads 100%.
     #[serde(default = "right_sample_default")]
     pub right_sample_percent: u8,
+    /// Estimate refusal bound. Evaluate: maximum work in one bounded step;
+    /// never a global cap, never a source-row sample.
     #[serde(default = "budget_default")]
     #[ts(type = "number")]
     pub max_candidate_pairs: u64,
@@ -89,6 +93,27 @@ pub struct DatasetMatchingRun {
     pub candidate_search_exhaustive: bool,
     pub inputs_transactionally_snapshotted: bool,
     pub minimum_score: f64,
+}
+
+/// A single completed LEFT batch; all eligible RIGHT rows have been checked
+/// for each returned candidate. The overall run is not publishable until
+/// `complete` and `finished` are both present.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetMatchingProgress {
+    pub run_id: String,
+    #[ts(type = "number")]
+    pub left_total: u64,
+    #[ts(type = "number")]
+    pub right_total: u64,
+    #[ts(type = "number")]
+    pub left_processed: u64,
+    pub complete: bool,
+    /// Most recently completed page; display only, never authority for Save.
+    pub rows: Vec<DatasetMatchRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub finished: Option<DatasetMatchingRun>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -173,36 +198,6 @@ fn json_values(alias: &str, cols: &[String]) -> String {
     let items = cols.iter().map(|c| format!("CAST({alias}.{} AS VARCHAR)", quote_ident(c))).collect::<Vec<_>>().join(", ");
     format!("CAST(to_json(list_value({items})) AS VARCHAR)")
 }
-fn norm(alias: &str, field: &str, plan: &MatchingPlan) -> String {
-    let mut sql = format!("CAST({alias}.{} AS VARCHAR)", quote_ident(field));
-    for op in &plan.normalization {
-        sql = match op.as_str() {
-            "trim" => format!("trim({sql})"),
-            "lower" | "casefold" => format!("lower({sql})"),
-            "upper" => format!("upper({sql})"),
-            "collapse_space" => format!("regexp_replace({sql}, '\\s+', ' ', 'g')"),
-            "ltrim_zeros" => format!("ltrim({sql}, '0')"),
-            _ => unreachable!("validated normalization"),
-        }
-    }
-    sql
-}
-fn hard_predicate(req: &DatasetMatchingRequest) -> String {
-    let hard = req.plan.comparisons.iter().filter(|c| c.role == MatchingFieldRole::HardConstraint)
-        .map(|c| format!("({} = {} AND {} <> '')", norm("l", &c.source_field, &req.plan), norm("r", &c.target_field, &req.plan), norm("l", &c.source_field, &req.plan)))
-        .collect::<Vec<_>>();
-    if hard.is_empty() { "TRUE".into() } else { hard.join(" AND ") }
-}
-fn score_expression(req: &DatasetMatchingRequest) -> String {
-    let soft = req.plan.comparisons.iter().filter(|c| c.role == MatchingFieldRole::SoftSignal)
-        .map(|c| {
-            let l = norm("l", &c.source_field, &req.plan);
-            let r = norm("r", &c.target_field, &req.plan);
-            format!("CASE WHEN {l} IS NULL OR {r} IS NULL OR trim({l}) = '' OR trim({r}) = '' THEN 0.0 ELSE jaro_winkler_similarity({l}, {r}) END")
-        })
-        .collect::<Vec<_>>();
-    if soft.is_empty() { "1.0".into() } else { format!("({}) / {}", soft.join(" + "), soft.len()) }
-}
 fn stage(db: &DbSession, workspace: &Workspace, connections: &[ConnectionDef], sources: &[SourceDef], req: &DatasetMatchingRequest, suffix: &str) -> Result<(String, String), String> {
     let resolved = db.prepare_workspace(workspace, connections)?;
     let left = resolved.query(&req.plan.source_ref).ok_or("source query missing")?;
@@ -283,7 +278,7 @@ fn count_candidate_pairs(db: &DbSession, lt: &str, rt: &str, req: &DatasetMatchi
             format!("(SELECT * FROM {rt} r ORDER BY hash({key}), r.__matching_row_id LIMIT {size}) r")
         }
     } else { format!("{rt} r") };
-    let join = hard_predicate(req);
+    let join = hard_predicate(&req.plan);
     // LIMIT stops the count early on broad Cartesian products: no silent truncation.
     // Exclude contradictory source-key groups just as Evaluate does; otherwise
     // the preflight budget can refuse work that will never be scored.
@@ -316,61 +311,144 @@ pub fn estimate_dataset_matching(db: &DbSession, workspace: &Workspace, connecti
     result
 }
 
-pub fn evaluate_dataset_matching(db: &DbSession, workspace: &Workspace, connections: &[ConnectionDef], sources: &[SourceDef], req: &DatasetMatchingRequest) -> Result<DatasetMatchingRun, String> {
+/// Prepare complete source snapshots once. A caller may now advance the run
+/// using short RPCs without blocking its UI until the entire LEFT is processed.
+pub fn start_progressive_dataset_matching(db: &DbSession, workspace: &Workspace, connections: &[ConnectionDef], sources: &[SourceDef], req: &DatasetMatchingRequest) -> Result<DatasetMatchingProgress, String> {
     validate(req)?;
-    let suffix = format!("r{}", NEXT_RUN.fetch_add(1, Ordering::Relaxed));
-    let (lt, rt) = stage(db, workspace, connections, sources, req, &suffix)?;
-    let pairs = format!("__dwh_match_p_{suffix}");
-    let results = format!("__dwh_match_s_{suffix}");
-    let response = (|| {
-        let left_total = scalar(db, &format!("SELECT count(*) FROM {lt}"))?;
-        let left_source_rows = scalar(db, &format!("SELECT coalesce(sum(__source_rows),0) FROM {lt}"))?;
-        let conflicting_source_keys = scalar(db, &format!("SELECT count(*) FROM {lt} WHERE __source_conflict"))?;
+    let run_id = format!("r{}", NEXT_RUN.fetch_add(1, Ordering::Relaxed));
+    let (lt, rt) = stage(db, workspace, connections, sources, req, &run_id)?;
+    let pairs = format!("__dwh_match_p_{run_id}");
+    let results = format!("__dwh_match_s_{run_id}");
+    let meta = format!("__dwh_match_m_{run_id}");
+    let prepared = (|| {
         let right_total = scalar(db, &format!("SELECT count(*) FROM {rt}"))?;
-        let comparisons = count_candidate_pairs(db, &lt, &rt, req, None)?;
-        if comparisons > req.max_candidate_pairs { return Err(format!("Evaluate refused: {comparisons}+ candidate pairs exceeds budget {}; use stronger hard constraints or increase explicit budget", req.max_candidate_pairs)); }
-        let join = hard_predicate(req);
-        let score = score_expression(req);
-        let targets = json_values("r", &req.plan.target_identity_fields);
-        let outputs = json_values("r", &req.plan.outputs);
+        let score = crate::matching::scoring_sql::score_expression(&req.plan);
+        let hard = hard_predicate(&req.plan);
+        let target = json_values("r", &req.plan.target_identity_fields);
+        let output = json_values("r", &req.plan.outputs);
         let source_key = json_values("l", &req.plan.map_key_fields);
+        let plan_json = escape_sql_string(&serde_json::to_string(&req.plan).map_err(|e| e.to_string())?);
         db.with_conn(|conn| conn.execute_batch(&format!(
-            "CREATE TEMP TABLE {pairs} AS SELECT l.__matching_row_id AS left_id, r.__matching_row_id AS right_id, {targets} AS target_identity, {outputs} AS outputs, CAST({score} AS DOUBLE) AS score FROM {lt} l JOIN {rt} r ON {join} WHERE NOT l.__source_conflict;"
+            "CREATE TEMP TABLE {pairs} AS SELECT l.__matching_row_id AS left_id, r.__matching_row_id AS right_id, {target} AS target_identity, {output} AS outputs, CAST({score} AS DOUBLE) AS score, 0::BIGINT AS candidate_count, 0::BIGINT AS above_count FROM {lt} l JOIN {rt} r ON {hard} WHERE FALSE; \
+             CREATE TEMP TABLE {results} AS SELECT l.__matching_row_id AS left_id, {source_key} AS map_key, l.__source_rows AS source_rows, NULL::BIGINT AS right_id, NULL::VARCHAR AS target_identity, NULL::VARCHAR AS outputs, NULL::DOUBLE AS score, 0::BIGINT AS alternatives, 'unmatched'::VARCHAR AS state FROM {lt} l WHERE FALSE; \
+             CREATE TEMP TABLE {meta} (plan_json VARCHAR, minimum_score DOUBLE, batch_budget BIGINT, left_processed BIGINT, right_total BIGINT); \
+             INSERT INTO {meta} VALUES ('{plan_json}', {}, {}, 0, {right_total}); \
+             CREATE TEMP TABLE __dwh_match_d_{run_id} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL);",
+            req.minimum_score, req.max_candidate_pairs
         )).map_err(|e| e.to_string()))?;
-        db.with_conn(|conn| conn.execute_batch(&format!(
-            "CREATE TEMP TABLE {results} AS WITH ranked AS (SELECT *, row_number() OVER (PARTITION BY left_id ORDER BY score DESC, right_id ASC) AS rn, lead(score) OVER (PARTITION BY left_id ORDER BY score DESC, right_id ASC) AS second_score, count(*) OVER (PARTITION BY left_id) AS alternatives FROM {pairs}), winners AS (SELECT * FROM ranked WHERE rn = 1) SELECT l.__matching_row_id AS left_id, {source_key} AS map_key, l.__source_rows AS source_rows, w.right_id, w.target_identity, w.outputs, w.score, coalesce(w.alternatives, 0) AS alternatives, CASE WHEN l.__source_conflict THEN 'source_conflict' WHEN w.right_id IS NULL THEN 'unmatched' WHEN w.score < {} THEN 'below_threshold' WHEN w.second_score >= {} AND w.score - w.second_score < 0.03 THEN 'ambiguous' ELSE 'proposed' END AS state FROM {lt} l LEFT JOIN winners w ON l.__matching_row_id = w.left_id;",
-            req.minimum_score, req.minimum_score
-        )).map_err(|e| e.to_string()))?;
-        db.with_conn(|conn| conn.execute_batch(&format!(
-            "CREATE TEMP TABLE __dwh_match_d_{suffix} (left_id BIGINT PRIMARY KEY, right_id BIGINT, action VARCHAR NOT NULL);"
-        )).map_err(|e| e.to_string()))?;
-        crate::ensure_matching_publication_journal(db, &suffix)?;
-        let candidate_pairs = scalar(db, &format!("SELECT count(*) FROM {pairs}"))?;
-        let above_threshold_pairs = scalar(db, &format!("SELECT count(*) FROM {pairs} WHERE score >= {}", req.minimum_score))?;
-        if above_threshold_pairs > candidate_pairs { return Err("matching candidate score invariant violated".into()); }
-        let reused_targets = scalar(db, &format!("SELECT count(*) FROM (SELECT target_identity FROM {results} WHERE state IN ('proposed', 'ambiguous') GROUP BY target_identity HAVING count(*) > 1) reused"))?;
-        let proposed_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state = 'proposed'"))?;
-        let ambiguous_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state = 'ambiguous'"))?;
-        let below_threshold_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state = 'below_threshold'"))?;
-        let unmatched_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state = 'unmatched'"))?;
-        let conflicting_results = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state = 'source_conflict'"))?;
-        if conflicting_results != conflicting_source_keys || proposed_sources + ambiguous_sources + below_threshold_sources + unmatched_sources + conflicting_results != left_total || left_source_rows < left_total {
-            return Err("matching logical-key/physical-row coverage invariant violated".into());
-        }
-        Ok(DatasetMatchingRun { run_id: suffix.clone(), left_total, left_source_rows, conflicting_source_keys, right_total, candidate_pairs, above_threshold_pairs, reused_targets, proposed_sources, ambiguous_sources, below_threshold_sources, unmatched_sources,
-            candidate_policy: if req.plan.comparisons.iter().any(|c| c.role == MatchingFieldRole::HardConstraint) { "hard_constraints" } else { "cartesian" }.into(),
-            source_coverage: "complete".into(), candidate_search_exhaustive:
-                !req.plan.comparisons.iter().any(|c| c.role == MatchingFieldRole::HardConstraint),
-            inputs_transactionally_snapshotted: false, minimum_score: req.minimum_score })
+        crate::ensure_matching_publication_journal(db, &run_id)?;
+        progress_snapshot(db, &run_id)
     })();
-    if response.is_err() {
-        let _ = db.with_conn(|c| c.execute_batch(&format!("DROP TABLE IF EXISTS {pairs}; DROP TABLE IF EXISTS {results}; DROP TABLE IF EXISTS __dwh_match_d_{suffix}; DROP TABLE IF EXISTS __dwh_match_pub_{suffix}")).map_err(|e| e.to_string()));
-        drop_staging(db, &lt, &rt);
-    } else {
-        // The materialized relationships carry the display and review evidence.
-        drop_staging(db, &lt, &rt);
+    if prepared.is_err() { let _ = drop_dataset_matching_run(db, &run_id); }
+    prepared
+}
+
+fn meta_info(db: &DbSession, run_id: &str) -> Result<(MatchingPlan, f64, u64, u64, u64), String> {
+    safe_run_id(run_id)?;
+    let meta = format!("__dwh_match_m_{run_id}");
+    db.with_conn(|conn| {
+        let (raw, minimum, budget, processed, right): (String, f64, i64, i64, i64) = conn.query_row(
+            &format!("SELECT plan_json, minimum_score, batch_budget, left_processed, right_total FROM {meta}"), [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        ).map_err(|e| e.to_string())?;
+        if budget < 1 || processed < 0 || right < 0 { return Err("invalid progressive run metadata".into()); }
+        let plan = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        Ok((plan, minimum, budget as u64, processed as u64, right as u64))
+    })
+}
+
+/// Partial runs are not eligible for review. Restored checkpoints have no
+/// in-memory meta table and are already completed snapshots.
+fn has_run_meta(db: &DbSession, run_id: &str) -> Result<bool, String> {
+    safe_run_id(run_id)?;
+    Ok(scalar(db, &format!("SELECT count(*) FROM duckdb_tables() WHERE table_name='__dwh_match_m_{run_id}'"))? != 0)
+}
+
+fn ensure_run_complete(db: &DbSession, run_id: &str) -> Result<(), String> {
+    if has_run_meta(db, run_id)? {
+        let (_, _, _, processed, _) = meta_info(db, run_id)?;
+        let total = scalar(db, &format!("SELECT count(*) FROM __dwh_match_l_{run_id}"))?;
+        if processed != total { return Err("Matching run incomplete: finish all LEFT batches before review or publication".into()); }
     }
-    response
+    Ok(())
+}
+
+fn finished_dataset_run(db: &DbSession, run_id: &str, plan: &MatchingPlan, minimum_score: f64) -> Result<DatasetMatchingRun, String> {
+    let lt = format!("__dwh_match_l_{run_id}");
+    let rt = format!("__dwh_match_r_{run_id}");
+    let pairs = format!("__dwh_match_p_{run_id}");
+    let results = format!("__dwh_match_s_{run_id}");
+    let left_total = scalar(db, &format!("SELECT count(*) FROM {lt}"))?;
+    let left_source_rows = scalar(db, &format!("SELECT coalesce(sum(__source_rows),0) FROM {lt}"))?;
+    let right_total = scalar(db, &format!("SELECT count(*) FROM {rt}"))?;
+    let conflicting_source_keys = scalar(db, &format!("SELECT count(*) FROM {lt} WHERE __source_conflict"))?;
+    // The complete qualified candidate counts are stored once per LEFT in the
+    // retained top-k. Counting retained rows would silently under-report pairs.
+    let candidate_pairs = scalar(db, &format!("SELECT coalesce(sum(n),0) FROM (SELECT max(candidate_count) AS n FROM {pairs} GROUP BY left_id) g"))?;
+    let above_threshold_pairs = scalar(db, &format!("SELECT coalesce(sum(n),0) FROM (SELECT max(above_count) AS n FROM {pairs} GROUP BY left_id) g"))?;
+    let reused_targets = scalar(db, &format!("SELECT count(*) FROM (SELECT target_identity FROM {results} WHERE state IN ('proposed','ambiguous') GROUP BY target_identity HAVING count(*) > 1) reused"))?;
+    let proposed_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state='proposed'"))?;
+    let ambiguous_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state='ambiguous'"))?;
+    let below_threshold_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state='below_threshold'"))?;
+    let unmatched_sources = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state='unmatched'"))?;
+    let conflicting_results = scalar(db, &format!("SELECT count(*) FROM {results} WHERE state='source_conflict'"))?;
+    if conflicting_results != conflicting_source_keys || proposed_sources + ambiguous_sources + below_threshold_sources + unmatched_sources + conflicting_results != left_total || left_source_rows < left_total || above_threshold_pairs > candidate_pairs {
+        return Err("matching full-coverage invariant violated".into());
+    }
+    Ok(DatasetMatchingRun {
+        run_id: run_id.into(), left_total, left_source_rows, conflicting_source_keys,
+        right_total, candidate_pairs, above_threshold_pairs, reused_targets,
+        proposed_sources, ambiguous_sources, below_threshold_sources, unmatched_sources,
+        candidate_policy: if plan.comparisons.iter().any(|c| c.role == MatchingFieldRole::HardConstraint) { "hard_constraints" } else { "cartesian" }.into(),
+        source_coverage: "complete".into(), candidate_search_exhaustive:
+            !plan.comparisons.iter().any(|c| c.role == MatchingFieldRole::HardConstraint),
+        inputs_transactionally_snapshotted: false, minimum_score,
+    })
+}
+
+fn progress_snapshot(db: &DbSession, run_id: &str) -> Result<DatasetMatchingProgress, String> {
+    let (plan, minimum, _, left_processed, right_total) = meta_info(db, run_id)?;
+    let left_total = scalar(db, &format!("SELECT count(*) FROM __dwh_match_l_{run_id}"))?;
+    let complete = left_processed == left_total;
+    // The latest completed page is returned; no renderer data is used as input.
+    let page = left_processed.saturating_sub(1) / 30;
+    let rows = dataset_matching_page(db, run_id, page, 30, None)?.rows;
+    Ok(DatasetMatchingProgress {
+        run_id: run_id.into(), left_total, right_total, left_processed, complete,
+        rows,
+        finished: if complete { Some(finished_dataset_run(db, run_id, &plan, minimum)?) } else { None },
+    })
+}
+
+/// One bounded full-RIGHT scan for a LEFT cohort. Callers may render the
+/// completed cohort before requesting the next one. The host's heavy scheduler
+/// serializes the RPC; no dedicated thread or long-running IPC call is needed.
+pub fn advance_progressive_dataset_matching(db: &DbSession, run_id: &str) -> Result<DatasetMatchingProgress, String> {
+    safe_run_id(run_id)?;
+    let (plan, minimum, budget, processed, right_total) = meta_info(db, run_id)?;
+    let left_total = scalar(db, &format!("SELECT count(*) FROM __dwh_match_l_{run_id}"))?;
+    if processed >= left_total { return progress_snapshot(db, run_id); }
+    // First response is deliberately fast; subsequent LEFT cohorts fill up
+    // the bounded comparison budget. RIGHT is *never* sampled or truncated.
+    let cohort = if processed == 0 { 1 } else { (budget / right_total.max(1)).max(1).min(64) };
+    let first = processed + 1;
+    let last = processed.saturating_add(cohort).min(left_total);
+    score_left_batch(db, run_id, &plan, minimum, first, last)?;
+    // Cursor and rows were committed atomically in score_left_batch.
+    progress_snapshot(db, run_id)
+}
+
+/// Synchronous API retained for CLI/old hosts. Shares exactly the same
+/// acquisition, scoring and result materialization as progressive UI execution.
+pub fn evaluate_dataset_matching(db: &DbSession, workspace: &Workspace, connections: &[ConnectionDef], sources: &[SourceDef], req: &DatasetMatchingRequest) -> Result<DatasetMatchingRun, String> {
+    let mut p = start_progressive_dataset_matching(db, workspace, connections, sources, req)?;
+    while !p.complete {
+        p = match advance_progressive_dataset_matching(db, &p.run_id) {
+            Ok(next) => next,
+            Err(e) => { let _ = drop_dataset_matching_run(db, &p.run_id); return Err(e); }
+        };
+    }
+    p.finished.ok_or("matching completed without final result".into())
 }
 
 pub fn dataset_matching_page(db: &DbSession, run_id: &str, page: u64, page_size: u64, filter: Option<&str>) -> Result<DatasetMatchingPage, String> {
@@ -407,9 +485,25 @@ pub fn dataset_matching_candidates(db: &DbSession, run_id: &str, left_id: i64, p
     let offset = page.checked_mul(page_size).ok_or("page overflow")?;
     let pairs = format!("__dwh_match_p_{run_id}");
     let source = format!("__dwh_match_s_{run_id}");
-    let total = scalar(db, &format!("SELECT count(*) FROM {pairs} WHERE left_id = {left_id}"))?;
+    // Restored checkpoint runs can retain only their stored evidence, without
+    // live source snapshots. Their candidate pages remain available.
+    let original = format!("SELECT p.left_id, s.map_key, s.source_rows, p.right_id, p.target_identity, p.outputs, p.score, s.alternatives, s.state FROM {pairs} p JOIN {source} s ON s.left_id=p.left_id WHERE p.left_id={left_id}");
+    let (sql, total) = if has_run_meta(db, run_id)? {
+        let (plan, _, _, processed, _) = meta_info(db, run_id)?;
+        {
+            if left_id <= 0 || left_id as u64 > processed { return Err("LEFT key has not completed exhaustive evaluation".into()); }
+            let hard = hard_predicate(&plan);
+            let score = crate::matching::scoring_sql::score_expression(&plan);
+            let targets = json_values("r", &plan.target_identity_fields);
+            let outputs = json_values("r", &plan.outputs);
+            let total = scalar(db, &format!("SELECT coalesce(max(candidate_count),0) FROM {pairs} WHERE left_id={left_id}"))?;
+            (format!("SELECT l.__matching_row_id AS left_id, s.map_key, s.source_rows, r.__matching_row_id AS right_id, {targets} AS target_identity, {outputs} AS outputs, CAST({score} AS DOUBLE) AS score, s.alternatives, s.state FROM __dwh_match_l_{run_id} l JOIN __dwh_match_r_{run_id} r ON {hard} JOIN {source} s ON s.left_id=l.__matching_row_id WHERE l.__matching_row_id={left_id} AND NOT l.__source_conflict"), total)
+        }
+    } else {
+        (original, scalar(db, &format!("SELECT count(*) FROM {pairs} WHERE left_id={left_id}"))?)
+    };
     let rows = db.with_conn(|conn| {
-        let mut stmt = conn.prepare(&format!("SELECT p.left_id, s.map_key, s.source_rows, p.right_id, p.target_identity, p.outputs, p.score, s.alternatives, s.state FROM {pairs} p JOIN {source} s ON s.left_id = p.left_id WHERE p.left_id = {left_id} ORDER BY p.score DESC, p.right_id LIMIT {page_size} OFFSET {offset}")).map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare(&format!("{sql} ORDER BY score DESC, right_id LIMIT {page_size} OFFSET {offset}")).map_err(|e| e.to_string())?;
         let rows = stmt.query_map([], |r| Ok(DatasetMatchRow { left_id: r.get(0)?, map_key: r.get(1)?, source_rows: r.get::<_, i64>(2)? as u64, right_id: r.get(3)?, target_identity: r.get(4)?, outputs: r.get(5)?, score: r.get(6)?, alternatives: r.get::<_, i64>(7)? as u64, state: r.get(8)? })).map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     })?;
@@ -418,7 +512,7 @@ pub fn dataset_matching_candidates(db: &DbSession, run_id: &str, left_id: i64, p
 
 pub fn drop_dataset_matching_run(db: &DbSession, run_id: &str) -> Result<(), String> {
     safe_run_id(run_id)?;
-    db.with_conn(|conn| conn.execute_batch(&format!("DROP TABLE IF EXISTS __dwh_match_p_{run_id}; DROP TABLE IF EXISTS __dwh_match_s_{run_id}; DROP TABLE IF EXISTS __dwh_match_d_{run_id}; DROP TABLE IF EXISTS __dwh_match_pub_{run_id}")).map_err(|e| e.to_string()))
+    db.with_conn(|conn| conn.execute_batch(&format!("DROP TABLE IF EXISTS __dwh_match_p_{run_id}; DROP TABLE IF EXISTS __dwh_match_s_{run_id}; DROP TABLE IF EXISTS __dwh_match_d_{run_id}; DROP TABLE IF EXISTS __dwh_match_pub_{run_id}; DROP TABLE IF EXISTS __dwh_match_l_{run_id}; DROP TABLE IF EXISTS __dwh_match_r_{run_id}; DROP TABLE IF EXISTS __dwh_match_m_{run_id}")).map_err(|e| e.to_string()))
 }
 
 /// Review decisions are stored with the materialized run, never in the preview page.
@@ -453,6 +547,7 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
     if !matches!(request.action.as_str(), "confirm" | "reject" | "defer" | "no_target" | "clear") {
         return Err("invalid review action".into());
     }
+    ensure_run_complete(db, &request.run_id)?;
     let d = format!("__dwh_match_d_{}", request.run_id);
     let s = format!("__dwh_match_s_{}", request.run_id);
     let p = format!("__dwh_match_p_{}", request.run_id);
@@ -471,7 +566,21 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
         }
         let target = request.right_id.ok_or("confirm needs exact rightId")?;
         if scalar(db, &format!("SELECT count(*) FROM {p} WHERE left_id = {} AND right_id = {target}", request.left_id))? != 1 {
-            return Err("candidate is not present in evaluated evidence".into());
+            // Only complete, snapshot-backed runs may materialize an explicit
+            // lower-ranked candidate. Never trust renderer-provided output/score.
+            let (plan, _, _, processed, _) = meta_info(db, &request.run_id).map_err(|_| "candidate is not present in evaluated evidence")?;
+            if request.left_id <= 0 || request.left_id as u64 > processed { return Err("LEFT key is not fully evaluated".into()); }
+            let score = crate::matching::scoring_sql::score_expression(&plan);
+            let hard = hard_predicate(&plan);
+            let targets = json_values("r", &plan.target_identity_fields);
+            let outputs = json_values("r", &plan.outputs);
+            db.with_conn(|conn| conn.execute_batch(&format!(
+                "INSERT INTO {p} SELECT l.__matching_row_id, r.__matching_row_id, {targets}, {outputs}, CAST({score} AS DOUBLE), (SELECT coalesce(max(candidate_count),0) FROM {p} WHERE left_id={}), (SELECT coalesce(max(above_count),0) FROM {p} WHERE left_id={}) FROM __dwh_match_l_{} l JOIN __dwh_match_r_{} r ON {hard} WHERE l.__matching_row_id={} AND r.__matching_row_id={target} AND NOT l.__source_conflict;",
+                request.left_id, request.left_id, request.run_id, request.run_id, request.left_id
+            )).map_err(|e| e.to_string()))?;
+            if scalar(db, &format!("SELECT count(*) FROM {p} WHERE left_id={} AND right_id={target}", request.left_id))? != 1 {
+                return Err("candidate is not present in full RIGHT snapshot".into());
+            }
         }
     } else if request.right_id.is_some() {
         return Err("non-confirm review must not set rightId".into());
@@ -494,6 +603,7 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
 
 pub fn dataset_matching_confirm_unambiguous(db: &DbSession, run_id: &str) -> Result<DatasetReviewStats, String> {
     safe_run_id(run_id)?;
+    ensure_run_complete(db, run_id)?;
     let d = format!("__dwh_match_d_{run_id}");
     let s = format!("__dwh_match_s_{run_id}");
     db.with_conn(|conn| conn.execute_batch(&format!(
@@ -668,8 +778,10 @@ mod tests {
         assert!(validate(&invalid_right_sample).unwrap_err().to_string().contains("RIGHT Estimate"));
         let mut small_budget = req.clone();
         small_budget.max_candidate_pairs = 100;
-        let refusal = evaluate_dataset_matching(&db, &ws, &[], &[], &small_budget).unwrap_err();
-        assert!(refusal.contains("budget"), "{refusal}");
+        let slow = evaluate_dataset_matching(&db, &ws, &[], &[], &small_budget).unwrap();
+        assert_eq!(slow.left_total, 500);
+        assert_eq!(slow.candidate_pairs, 500);
+        drop_dataset_matching_run(&db, &slow.run_id).unwrap();
         let estimate = estimate_dataset_matching(&db, &ws, &[], &[], &req).unwrap();
         assert_eq!(estimate.sample_percent, 5);
         assert_eq!(estimate.right_sample_percent, 100);
@@ -862,6 +974,59 @@ R3,X2,Gamma
         let approved = dataset_matching_approved_page(&db, &run.run_id, 0, 50).unwrap();
         assert_eq!(approved.total, 2);
         drop_dataset_matching_run(&db, &run.run_id).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn progressive_matches_all_right_and_exposes_tail_candidates_without_storing_all_pairs() {
+        use dwh_pipeline::{QueryDef, TransformationStep};
+        let base = std::env::temp_dir().join(format!("dwh_progressive_matching_{}", NEXT_RUN.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&base).unwrap();
+        let left_path = base.join("left.csv");
+        let right_path = base.join("right.csv");
+        std::fs::write(&left_path, "code,name\nA,Item000\nB,Item050\n").unwrap();
+        let mut right_csv = "id,name\n".to_owned();
+        for i in 0..60 { right_csv.push_str(&format!("R{i:03},Item{i:03}\n")); }
+        std::fs::write(&right_path, right_csv).unwrap();
+        let ws = Workspace { queries: vec![
+            QueryDef { id: "left".into(), name: "left".into(), steps: vec![TransformationStep::LoadCsv { path: left_path.to_string_lossy().into(), path_kind: Default::default() }], execution: Default::default() },
+            QueryDef { id: "right".into(), name: "right".into(), steps: vec![TransformationStep::LoadCsv { path: right_path.to_string_lossy().into(), path_kind: Default::default() }], execution: Default::default() },
+        ], focus_query_id: "left".into(), key_maps: vec![] };
+        let req = DatasetMatchingRequest { plan: MatchingPlan {
+            source_ref: "left".into(), target_ref: "right".into(),
+            map_key_fields: vec!["code".into()], target_identity_fields: vec!["id".into()], outputs: vec!["id".into()],
+            comparisons: vec![crate::MatchingPlanComparison { source_field: "name".into(), target_field: "name".into(), role: MatchingFieldRole::SoftSignal }],
+            normalization: vec!["trim".into(), "casefold".into()],
+            ambiguity: crate::MatchingAmbiguityPolicy::LeaveForManual,
+            scope: crate::MatchingScopeKind::Full, semantic_revision: 1, ui_revision: 0,
+        }, sample_percent: 5, right_sample_percent: 1, max_candidate_pairs: 10, minimum_score: 0.70 };
+        let db = DbSession::new().unwrap();
+        let start = start_progressive_dataset_matching(&db, &ws, &[], &[], &req).unwrap();
+        assert_eq!(start.left_total, 2);
+        assert_eq!(start.right_total, 60);
+        assert_eq!(start.left_processed, 0);
+        assert!(!start.complete);
+        let first = advance_progressive_dataset_matching(&db, &start.run_id).unwrap();
+        assert_eq!(first.left_processed, 1);
+        assert!(!first.complete);
+        assert_eq!(first.rows.len(), 1);
+        assert_eq!(first.rows[0].target_identity.as_deref(), Some("[\"R000\"]"));
+        assert!(dataset_matching_confirm_unambiguous(&db, &start.run_id).is_err());
+        let done = advance_progressive_dataset_matching(&db, &start.run_id).unwrap();
+        assert!(done.complete);
+        assert_eq!(done.left_processed, 2);
+        let final_run = done.finished.unwrap();
+        assert_eq!(final_run.candidate_pairs, 120, "all 60 RIGHT records compared with both LEFT keys");
+        assert_eq!(final_run.right_total, 60);
+        assert_eq!(scalar(&db, &format!("SELECT count(*) FROM __dwh_match_p_{}", start.run_id)).unwrap(), 60,
+            "top-30 per LEFT bounds retained pair memory");
+        let tail = dataset_matching_candidates(&db, &start.run_id, 1, 1, 50).unwrap();
+        assert_eq!(tail.total, 60);
+        assert_eq!(tail.rows.len(), 10, "late candidates available on demand beyond Top-30");
+        dataset_matching_decide(&db, &DatasetReviewRequest { run_id: start.run_id.clone(), left_id: 1,
+            right_id: tail.rows[0].right_id, action: "confirm".into() }).unwrap();
+        assert_eq!(dataset_matching_review_stats(&db, &start.run_id).unwrap().confirmed, 1);
+        drop_dataset_matching_run(&db, &start.run_id).unwrap();
         let _ = std::fs::remove_dir_all(&base);
     }
 

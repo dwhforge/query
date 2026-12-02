@@ -52,6 +52,7 @@ export type { DatasetMatchRow } from "./DatasetMatchRow";
 export type { DatasetMatchingComparison } from "./DatasetMatchingComparison";
 export type { DatasetMatchingEstimate } from "./DatasetMatchingEstimate";
 export type { DatasetMatchingPage } from "./DatasetMatchingPage";
+export type { DatasetMatchingProgress } from "./DatasetMatchingProgress";
 export type { DatasetMatchingRequest } from "./DatasetMatchingRequest";
 export type { DatasetMatchingRun } from "./DatasetMatchingRun";
 export type { DatasetReviewRequest } from "./DatasetReviewRequest";

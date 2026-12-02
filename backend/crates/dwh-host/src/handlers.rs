@@ -30,7 +30,8 @@ use dwh_engine::{
     describe_postgres_object as run_describe_postgres_object,
     describe_workspace as run_describe_workspace, drop_dataset_matching_run,
     ensure_join_sides_materialized as run_ensure_join_sides, estimate_dataset_matching,
-    evaluate_dataset_matching, explain_join_key as run_explain_join_key,
+    evaluate_dataset_matching, start_progressive_dataset_matching,
+    advance_progressive_dataset_matching, explain_join_key as run_explain_join_key,
     explain_join_rows as run_explain_join_rows, join_diagnostics as run_join_diagnostics,
     join_key_fuzzy_suggest_with_tuple as run_join_key_fuzzy_suggest_with_tuple,
     join_key_near_miss as run_join_key_near_miss, join_prepare_status as run_join_prepare_status,
@@ -42,7 +43,7 @@ use dwh_engine::{
     restore_dataset_matching, set_prepare_progress,
     test_postgres_connection as run_test_postgres_connection, BlameUnmatchedKeyResult,
     DatasetApprovedMappingPage, DatasetMatchingComparison, DatasetMatchingEstimate,
-    DatasetMatchingPage, DatasetMatchingRun, DatasetReviewRequest, DatasetReviewStats,
+    DatasetMatchingPage, DatasetMatchingProgress, DatasetMatchingRun, DatasetReviewRequest, DatasetReviewStats,
     ExplainJoinKeyResult, ExplainJoinRowsResult, JoinDiagnostics, JoinKeyFuzzySuggest,
     JoinKeyNearMiss, JoinPrepareProgress, JoinPrepareResult, JoinPrepareStatus,
     JoinTupleReport, KeyMapReadResult, KeyMapWriteResult, MatchingCheckpoint,
@@ -895,6 +896,17 @@ pub fn matching_dataset_evaluate(state: &HostState, a: MatchingDatasetArgs) -> R
     let db = state.db()?;
     let (ws, sources) = lower_dataset(&a)?;
     Ok(evaluate_dataset_matching(&db, &ws, &a.connections, &sources, &a.request)?)
+}
+
+pub fn matching_dataset_start(state: &HostState, a: MatchingDatasetArgs) -> R<DatasetMatchingProgress> {
+    let db = state.db()?;
+    let (ws, sources) = lower_dataset(&a)?;
+    Ok(start_progressive_dataset_matching(&db, &ws, &a.connections, &sources, &a.request)?)
+}
+
+pub fn matching_dataset_advance(state: &HostState, a: MatchingDatasetPageArgs) -> R<DatasetMatchingProgress> {
+    let db = state.db()?;
+    Ok(advance_progressive_dataset_matching(&db, &a.run_id)?)
 }
 
 pub fn matching_dataset_page(state: &HostState, a: MatchingDatasetPageArgs) -> R<DatasetMatchingPage> {

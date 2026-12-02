@@ -63,6 +63,7 @@ pub use join_prepare::{
 pub use key_map_fuzzy::{key_map_fuzzy_suggest, KeyMapFuzzySuggest, KeyMapMatchSource};
 pub use matching_join::{acquire_matching_join, MatchingJoinAcquisition, MatchingJoinScope, MatchingJoinTarget};
 pub use matching_dataset::{
+    DatasetMatchingProgress, start_progressive_dataset_matching, advance_progressive_dataset_matching,
     DatasetMatchingRequest, DatasetMatchingEstimate, DatasetMatchingRun, DatasetMatchingPage,
     DatasetMatchRow, estimate_dataset_matching, evaluate_dataset_matching,
     dataset_matching_page, dataset_matching_candidates, drop_dataset_matching_run,

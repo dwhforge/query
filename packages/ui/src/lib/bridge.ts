@@ -64,6 +64,7 @@ import type {
   DatasetMatchingRequest,
   DatasetMatchingEstimate,
   DatasetMatchingRun,
+  DatasetMatchingProgress,
   DatasetMatchRow,
   DatasetMatchingPage,
   DatasetReviewStats,
@@ -112,6 +113,7 @@ export type {
   DatasetMatchingRequest,
   DatasetMatchingEstimate,
   DatasetMatchingRun,
+  DatasetMatchingProgress,
   DatasetMatchRow,
   DatasetMatchingPage,
   DatasetReviewStats,
@@ -235,6 +237,12 @@ export function matchingDatasetEstimate(workspace: Workspace, connections: Conne
 }
 export function matchingDatasetEvaluate(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingRun> {
   return invoke("matching_dataset_evaluate", datasetContext(workspace, connections, sources, projectRef, request));
+}
+export function matchingDatasetStart(workspace: Workspace, connections: ConnectionDef[], sources: SourceDef[], projectRef: ProjectRefContext, request: DatasetMatchingRequest): Promise<DatasetMatchingProgress> {
+  return invoke("matching_dataset_start", datasetContext(workspace, connections, sources, projectRef, request));
+}
+export function matchingDatasetAdvance(runId: string): Promise<DatasetMatchingProgress> {
+  return invoke("matching_dataset_advance", { runId, page: 0, pageSize: 50 });
 }
 export function matchingDatasetPage(runId: string, page = 0, pageSize = 50, filter = "all"): Promise<DatasetMatchingPage> {
   return invoke("matching_dataset_page", { runId, page, pageSize, filter });

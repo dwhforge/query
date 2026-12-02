@@ -111,6 +111,7 @@ use dwh_engine::DatasetApprovedMappingPage;
 use dwh_engine::DatasetMatchingComparison;
 use dwh_engine::DatasetMatchingEstimate;
 use dwh_engine::DatasetMatchingPage;
+use dwh_engine::DatasetMatchingProgress;
 use dwh_engine::DatasetMatchingRun;
 use dwh_engine::DatasetReviewRequest;
 use dwh_engine::DatasetReviewStats;
@@ -241,6 +242,7 @@ crate::ts_wire_idents!(
     DatasetMatchingEstimate,
     DatasetMatchingPage,
     DatasetMatchingRun,
+    DatasetMatchingProgress,
     DatasetReviewRequest,
     DatasetReviewStats,
     DbtCommandOutcome,
@@ -403,6 +405,8 @@ pub static REGISTRY: &[CommandRegistration] = &[
     register_cmd!(inv_matching_verify_join_candidates, "matching_verify_join_candidates", Heavy, Some(Analysis), false, DuckDb, false, MatchingAcquireJoinArgs, MatchingJoinVerified, handlers::matching_verify_join_candidates),
     register_cmd!(inv_matching_dataset_estimate, "matching_dataset_estimate", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingEstimate, handlers::matching_dataset_estimate),
     register_cmd!(inv_matching_dataset_evaluate, "matching_dataset_evaluate", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingRun, handlers::matching_dataset_evaluate),
+    register_cmd!(inv_matching_dataset_start, "matching_dataset_start", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetArgs, DatasetMatchingProgress, handlers::matching_dataset_start),
+    register_cmd!(inv_matching_dataset_advance, "matching_dataset_advance", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetMatchingProgress, handlers::matching_dataset_advance),
     register_cmd!(inv_matching_dataset_page, "matching_dataset_page", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetMatchingPage, handlers::matching_dataset_page),
     register_cmd!(inv_matching_dataset_candidates, "matching_dataset_candidates", Heavy, Some(Analysis), false, DuckDb, false, MatchingDatasetPageArgs, DatasetMatchingPage, handlers::matching_dataset_candidates),
     register_cmd!(inv_matching_dataset_drop, "matching_dataset_drop", Heavy, Some(Mutation), true, DuckDb, false, MatchingDatasetPageArgs, MatchingDatasetReleased, handlers::matching_dataset_drop),

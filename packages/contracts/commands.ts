@@ -15,6 +15,7 @@ import type {
   DatasetMatchingComparison,
   DatasetMatchingEstimate,
   DatasetMatchingPage,
+  DatasetMatchingProgress,
   DatasetMatchingRun,
   DatasetReviewRequest,
   DatasetReviewStats,
@@ -177,6 +178,8 @@ export type HostCommandMap = {
   matching_verify_join_candidates: { request: MatchingAcquireJoinArgs; response: MatchingJoinVerified };
   matching_dataset_estimate: { request: MatchingDatasetArgs; response: DatasetMatchingEstimate };
   matching_dataset_evaluate: { request: MatchingDatasetArgs; response: DatasetMatchingRun };
+  matching_dataset_start: { request: MatchingDatasetArgs; response: DatasetMatchingProgress };
+  matching_dataset_advance: { request: MatchingDatasetPageArgs; response: DatasetMatchingProgress };
   matching_dataset_page: { request: MatchingDatasetPageArgs; response: DatasetMatchingPage };
   matching_dataset_candidates: { request: MatchingDatasetPageArgs; response: DatasetMatchingPage };
   matching_dataset_drop: { request: MatchingDatasetPageArgs; response: MatchingDatasetReleased };

@@ -3,12 +3,12 @@ import type { ConnectionDef, SourceDef, Workspace } from "../../types/pipeline";
 import { suggestSharedDescriptiveField } from "../../app/matching/attributeSuggestions";
 import {
   describeWorkspace,
-  matchingDatasetEstimate, matchingDatasetEvaluate, matchingDatasetPage,
+  matchingDatasetEstimate, matchingDatasetStart, matchingDatasetAdvance, matchingDatasetPage,
   matchingDatasetCandidates, matchingDatasetDrop, matchingDatasetDecide,
   matchingDatasetConfirmClear, matchingDatasetReviewStats, matchingDatasetCompare,
   matchingProgressSave, matchingProgressList, matchingProgressRestore,
   matchingDatasetPublicationHistory, type MatchingPublicationHistoryRow,
-  type DatasetMatchingRequest, type DatasetMatchingRun, type DatasetMatchingEstimate,
+  type DatasetMatchingRequest, type DatasetMatchingRun, type DatasetMatchingProgress, type DatasetMatchingEstimate,
   type DatasetMatchingPage, type DatasetMatchRow, type DatasetReviewStats,
   type DatasetMatchingComparison, type MatchingProgressSummary, type MatchingCheckpoint,
   type ProjectRefContext,
@@ -67,6 +67,8 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
   const [score, setScore] = useState(0.70);
   const [estimate, setEstimate] = useState<DatasetMatchingEstimate | null>(null);
   const [run, setRun] = useState<DatasetMatchingRun | null>(null);
+  const [stream, setStream] = useState<DatasetMatchingProgress | null>(null);
+  const cancelEvaluate = useRef(false);
   const [previousRun, setPreviousRun] = useState<DatasetMatchingRun | null>(null);
   const [comparison, setComparison] = useState<DatasetMatchingComparison | null>(null);
   const [evaluatedPlan, setEvaluatedPlan] = useState<DatasetMatchingRequest["plan"] | null>(null);
@@ -186,6 +188,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
   }, [filter]);
   async function execute(kind: "estimate" | "evaluate") {
     if (!valid || working || publishing) return;
+    let inFlightRun: string | null = null;
     setWorking(true); setError(null); setMessage("");
     try {
       if (kind === "estimate") {
@@ -203,7 +206,26 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           setProgressRevision(preserved.revision);
           await reloadTasks();
         }
-        const next = await matchingDatasetEvaluate(workspace, connections, sources, projectRef, request);
+        cancelEvaluate.current = false;
+        let progress = await matchingDatasetStart(workspace, connections, sources, projectRef, request);
+        liveRuns.current.push(progress.runId);
+        inFlightRun = progress.runId;
+        setStream(progress);
+        while (!progress.complete && !cancelEvaluate.current) {
+          progress = await matchingDatasetAdvance(progress.runId);
+          setStream(progress);
+          // Release the event loop so each completed cohort is painted.
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+        if (cancelEvaluate.current) {
+          await matchingDatasetDrop(progress.runId);
+          liveRuns.current = liveRuns.current.filter(id => id !== progress.runId);
+          setStream(null);
+          return;
+        }
+        const next = progress.finished;
+        if (!next) throw new Error("Matching finished without a complete run receipt");
+        setStream(null);
         // Keep one prior run for indicative comparison. Do not call this snapshot-verified A/B.
         if (run) {
           if (previousRun) { await matchingDatasetDrop(previousRun.runId); liveRuns.current = liveRuns.current.filter(id => id !== previousRun.runId); }
@@ -211,7 +233,7 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           try { setComparison(await matchingDatasetCompare(run.runId, next.runId)); }
           catch (e) { setComparison(null); setMessage(`A/B comparison refused: ${safeMessage(e)}`); }
         } else { setComparison(null); }
-        liveRuns.current.push(next.runId);
+        // Already tracked from Matching Start, including cancellation cleanup.
         setEvaluatedPlan(JSON.parse(JSON.stringify(plan)) as DatasetMatchingRequest["plan"]);
         setEvaluatedFingerprint(evaluationFingerprint);
         setRun(next); setReviewFinished(false); setSelected(null); setCandidatePage(null);
@@ -224,7 +246,16 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           setMessage("Previous Review saved as a resumable task before re-evaluation. New run starts with no decisions; use Resume to return to your earlier work.");
         }
       }
-    } catch (e) { setError(safeMessage(e)); }
+    } catch (e) {
+      if (inFlightRun) {
+        const id = inFlightRun;
+        await matchingDatasetDrop(id).catch(() => undefined);
+        liveRuns.current = liveRuns.current.filter(x => x !== id);
+      }
+      setStream(null);
+      if (inFlightRun) { setRun(run); setRows(null); }
+      setError(safeMessage(e));
+    }
     finally { setWorking(false); }
   }
   // Do not auto-evaluate a second time on tab reactivation, plan edits or
@@ -504,8 +535,8 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
           <label>RIGHT Estimate sample %<input aria-label="RIGHT sample percent" className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={1} max={100} value={rightSample} onChange={e => setRightSample(Number(e.target.value))} /></label>
           <label>Minimum score<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={0} max={1} step={0.05} value={score} onChange={e => setScore(Number(e.target.value))} /></label>
         </div>
-        <label className="block">Maximum comparisons before refusal<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={1} max={100000000} value={maxPairs} onChange={e => setMaxPairs(Number(e.target.value))} /></label>
-        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working} onClick={() => void execute("evaluate")}>Evaluate full scope</button></div>
+        <label className="block">Comparison budget per processing step<input className={`mt-1 w-full min-w-0 ${cn}`} type="number" min={1} max={100000000} value={maxPairs} onChange={e => setMaxPairs(Number(e.target.value))} /></label>
+        <div className="flex min-w-0 flex-wrap gap-2"><button className={btn} disabled={!valid || working} onClick={() => void execute("estimate")}>Estimate {sample}% LEFT / {rightSample}% RIGHT</button><button className={`${btn} border-teal-600 text-teal-200`} disabled={!valid || working} onClick={() => void execute("evaluate")}>Evaluate full scope</button>{stream && <button className={btn} type="button" onClick={() => { cancelEvaluate.current = true; }}>Stop after batch</button>}</div>
         {estimate && <div className="rounded border border-amber-800 p-2 text-amber-200">Estimate cost only: {estimate.sampledLeft} / {estimate.leftTotal} LEFT Mapping keys and {estimate.sampledRight} / {estimate.rightTotal} RIGHT rows sampled. {estimate.sampledCandidatePairs.toLocaleString()} candidate pairs observed; ~{estimate.estimatedCandidatePairs.toLocaleString()} extrapolated. RIGHT sampling can miss true matches. No coverage claim.</div>}
       </aside>
       <main className="flex min-h-0 min-w-0 flex-col overflow-hidden">
@@ -513,7 +544,10 @@ export function DatasetMatchingWorkspace({ workspace, connections, sources, proj
         {message && <div role="status" className="border-b border-teal-800 p-2 text-xs text-teal-200">{message}</div>}
         {run && run.conflictingSourceKeys > 0 && <div role="status" className="border-b border-amber-800 bg-amber-950/30 p-2 text-xs text-amber-200">{run.conflictingSourceKeys} Mapping keys have conflicting LEFT matching attributes. Their candidates remain inspectable but cannot be confirmed until source attributes are reconciled.</div>}
         {run && !runCurrent && <div role="alert" className="border-b border-amber-800 bg-amber-950/40 p-2 text-xs text-amber-200">Evaluation is stale: rules, scoring or input definitions changed. Re-evaluate before Review or staging to Mapping. Existing materialized evidence remains read-only for inspection.</div>}
-        {!run ? <div className="m-auto max-w-lg p-8 text-center text-sm text-slate-500">{working ? "Evaluating full dataset…" : "Select identity and comparison rules, then Evaluate. UI previews cannot limit the requested scope."}</div> : <>
+        {stream ? <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 text-xs" data-testid="matching-progressive-preview">
+          <div role="status" className="mb-2 text-teal-200">Processing LEFT {stream.leftProcessed.toLocaleString()} / {stream.leftTotal.toLocaleString()}; all {stream.rightTotal.toLocaleString()} RIGHT available for each completed LEFT. Candidate proposals below are fully evaluated for their LEFT key, but saving is disabled until the whole run completes.</div>
+          <div className="min-h-0 flex-1 overflow-auto"><table className="w-full text-left"><thead><tr><th>LEFT</th><th>Best RIGHT</th><th>Score</th><th>State</th></tr></thead><tbody>{stream.rows.map(row => <tr key={row.leftId} className="border-t border-slate-700"><td>{displayTuple(row.mapKey)}</td><td>{displayTuple(row.outputs)}</td><td>{row.score?.toFixed(3) ?? "—"}</td><td>{row.state}</td></tr>)}</tbody></table></div>
+        </div> : !run ? <div className="m-auto max-w-lg p-8 text-center text-sm text-slate-500">{working ? "Acquiring complete LEFT/RIGHT snapshots…" : "Select identity and comparison rules, then Evaluate. UI previews cannot limit the requested scope."}</div> : <>
           <div className="shrink-0 border-b border-slate-700 p-3">
             <div className="flex flex-wrap gap-4 text-sm"><strong className="text-teal-200">{run.leftTotal.toLocaleString()} LEFT keys / {run.leftSourceRows.toLocaleString()} source rows</strong><span>{run.rightTotal.toLocaleString()} RIGHT</span><span>{run.proposedSources} proposed</span><span className="text-amber-300">{run.ambiguousSources} ambiguous</span><span className="text-amber-200">{run.belowThresholdSources} below threshold</span><span>{run.unmatchedSources} no candidates</span><span className="text-amber-300">{run.conflictingSourceKeys} source attribute conflicts</span><span>{run.candidatePairs} candidate pairs evaluated</span><span>{run.aboveThresholdPairs} pairs above threshold</span><span className="text-amber-200">{run.reusedTargets} reused RIGHT identities</span></div>
             <p className="mt-1 text-xs text-slate-500">Source coverage: {run.sourceCoverage}; candidate policy: {run.candidatePolicy}; exhaustive search: {run.candidateSearchExhaustive ? "yes" : "no (hard-constrained)"}. A/B counts are indicative without a shared transactional snapshot.</p>

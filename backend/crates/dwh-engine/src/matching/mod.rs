@@ -8,6 +8,8 @@ mod finalize;
 mod merge;
 mod observe;
 mod retrieve;
+pub(crate) mod scoring_sql;
+pub(crate) mod processor;
 mod types;
 mod validate;
 

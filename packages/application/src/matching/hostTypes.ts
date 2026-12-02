@@ -25,6 +25,7 @@ export type {
   DatasetMatchingRequest,
   DatasetMatchingEstimate,
   DatasetMatchingRun,
+  DatasetMatchingProgress,
   DatasetMatchRow,
   DatasetMatchingPage,
   DatasetReviewRequest,

@@ -79,11 +79,11 @@ fn checkpoint_from_slot(dir: &Path) -> Result<(MatchingCheckpoint, PathBuf),Stri
     let folder = dir.join(generation);
     let metadata: MatchingCheckpoint = serde_json::from_slice(&fs::read(folder.join("manifest.json")).map_err(|e| format!("read Matching manifest: {e}"))?)
         .map_err(|e| format!("invalid Matching manifest: {e}"))?;
-    if metadata.schema_version != 1 { return Err("Unsupported Matching checkpoint schema version".into()); }
+    if metadata.schema_version != 2 { return Err("Unsupported Matching checkpoint schema version (full snapshots required)".into()); }
     if metadata.plan.matching_plan.source_ref.is_empty() || metadata.plan.input_fingerprint.is_empty() {
         return Err("Matching checkpoint has no valid evaluated plan or source fingerprint".into());
     }
-    for name in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet"] {
+    for name in ["pairs.parquet", "results.parquet", "decisions.parquet", "publication.parquet", "left.parquet", "right.parquet", "engine.parquet"] {
         if !folder.join(name).is_file() { return Err(format!("Matching checkpoint incomplete: missing {name}")); }
     }
     Ok((metadata, folder))
@@ -133,6 +133,9 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
         let s = format!("__dwh_match_s_{}", run.run_id);
         let d = format!("__dwh_match_d_{}", run.run_id);
         let publication = format!("__dwh_match_pub_{}", run.run_id);
+        let left = format!("__dwh_match_l_{}", run.run_id);
+        let right = format!("__dwh_match_r_{}", run.run_id);
+        let engine = format!("__dwh_match_m_{}", run.run_id);
         if !run.run_id.starts_with('r') || !run.run_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
             return Err("Invalid Matching run identifier".into());
         }
@@ -141,6 +144,16 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
             // review writes. All source rows are exported in SQL, never to JS.
             let got: i64 = conn.query_row(&format!("SELECT count(*) FROM {s}"), [], |r| r.get(0)).map_err(|e| e.to_string())?;
             if got < 0 || got as u64 != run.left_total { return Err("Matching run changed before checkpoint".into()); }
+            // Refuse partial run checkpoint: resume must preserve the entire
+            // searchable RIGHT universe and fully evaluated LEFT evidence.
+            let (processed, total, right_count): (i64, i64, i64) = conn.query_row(
+                &format!("SELECT m.left_processed, (SELECT count(*) FROM {left}), \
+                         (SELECT count(*) FROM {right}) FROM {engine} m"), [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            ).map_err(|e| format!("checkpoint requires full searchable Matching snapshot: {e}"))?;
+            if processed != total || got != total || right_count < 0 || right_count as u64 != run.right_total {
+                return Err("Matching snapshot incomplete or changed; cannot checkpoint".into());
+            }
             let count: i64 = conn.query_row(&format!("SELECT count(*) FROM {d}"), [], |r| r.get(0)).map_err(|e| e.to_string())?;
             if count < 0 { return Err("Negative review count".into()); }
             if finished {
@@ -150,13 +163,17 @@ pub fn checkpoint_dataset_matching(db: &DbSession, root: &Path, slot: &str, labe
                 let deferred: i64 = conn.query_row(&format!("SELECT count(*) FROM {d} WHERE action='defer'"), [], |r| r.get(0)).map_err(|e|e.to_string())?;
                 if deferred != 0 { return Err("Finish Review requires all deferred decisions to be resolved".into()); }
             }
-            for (table, file) in [(p, "pairs.parquet"), (s, "results.parquet"), (d, "decisions.parquet"), (publication, "publication.parquet")] {
+            for (table, file) in [
+                (p, "pairs.parquet"), (s, "results.parquet"),
+                (d, "decisions.parquet"), (publication, "publication.parquet"),
+                (left, "left.parquet"), (right, "right.parquet"), (engine, "engine.parquet")
+            ] {
                 conn.execute_batch(&format!("COPY (SELECT * FROM {table}) TO {} (FORMAT PARQUET)", sql_path(&staging.join(file))))
                     .map_err(|e| format!("checkpoint {file}: {e}"))?;
             }
             Ok(count as u64)
         })?;
-        let snapshot = MatchingCheckpoint { schema_version: 1, revision: generation.clone(), run: run.clone(), plan,
+        let snapshot = MatchingCheckpoint { schema_version: 2, revision: generation.clone(), run: run.clone(), plan,
             label: label.trim().into(), updated_at_ms: time_ms(), reviewed, finished };
         fs::write(staging.join("manifest.json"), serde_json::to_vec_pretty(&snapshot).map_err(|e| e.to_string())?)
             .map_err(|e| format!("write Matching manifest: {e}"))?;
@@ -183,6 +200,9 @@ pub fn restore_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Resu
         (format!("__dwh_match_s_{fresh}"), "results.parquet"),
         (format!("__dwh_match_d_{fresh}"), "decisions.parquet"),
         (format!("__dwh_match_pub_{fresh}"), "publication.parquet"),
+        (format!("__dwh_match_l_{fresh}"), "left.parquet"),
+        (format!("__dwh_match_r_{fresh}"), "right.parquet"),
+        (format!("__dwh_match_m_{fresh}"), "engine.parquet"),
     ];
     db.with_conn(|conn| {
         // All restored tables are committed together or rolled back together.
@@ -203,8 +223,15 @@ pub fn restore_dataset_matching(db: &DbSession, root: &Path, slot: &str) -> Resu
             }
             let count: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[1].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
             let decisions: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[2].0), [], |r| r.get(0)).map_err(|e| e.to_string())?;
-            if count < 0 || count as u64 != checkpoint.run.left_total || decisions < 0 || decisions as u64 != checkpoint.reviewed {
-                return Err("Matching snapshot count mismatch; refusing restore".into());
+            let (processed, engine_right): (i64, i64) = conn.query_row(
+                &format!("SELECT left_processed, right_total FROM {}", tables[6].0), [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ).map_err(|e| e.to_string())?;
+            let source_count: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[4].0), [], |r| r.get(0)).map_err(|e|e.to_string())?;
+            let right_count: i64 = conn.query_row(&format!("SELECT count(*) FROM {}", tables[5].0), [], |r| r.get(0)).map_err(|e|e.to_string())?;
+            if count < 0 || count as u64 != checkpoint.run.left_total || decisions < 0 || decisions as u64 != checkpoint.reviewed ||
+                processed != count || source_count != count || right_count != engine_right || right_count < 0 || right_count as u64 != checkpoint.run.right_total {
+                return Err("Matching source/engine snapshot count mismatch; refusing restore".into());
             }
             conn.execute_batch("COMMIT").map_err(|e| e.to_string())
         })();
@@ -262,7 +289,7 @@ mod tests {
         for bad in ["../evil", "", "a/b", ".", "..", "bad name"] { assert!(safe_component(bad).is_err()); }
         for good in ["session_42", "review-a"] { assert!(safe_component(good).is_ok()); }
     }
-    #[test] fn format_version_is_explicit() { assert_eq!(1u32, 1); }
+    #[test] fn format_version_is_explicit() { assert_eq!(2u32, 2); }
 
     #[test]
     fn checkpoint_restores_materialized_evidence_reviews_and_publication_ledger() {
@@ -274,7 +301,13 @@ mod tests {
              CREATE TEMP TABLE __dwh_match_s_{source_id}(left_id BIGINT,map_key VARCHAR,source_rows BIGINT,right_id BIGINT,target_identity VARCHAR,outputs VARCHAR,score DOUBLE,alternatives BIGINT,state VARCHAR); \
              INSERT INTO __dwh_match_s_{source_id} VALUES (1,'[\"A\"]',1,1,'[\"E1\"]','[\"E1\"]',0.9,1,'proposed'),(2,'[\"B\"]',1,NULL,NULL,NULL,NULL,0,'unmatched'); \
              CREATE TEMP TABLE __dwh_match_d_{source_id}(left_id BIGINT PRIMARY KEY,right_id BIGINT,action VARCHAR NOT NULL); \
-             INSERT INTO __dwh_match_d_{source_id} VALUES (1,1,'confirm');"
+             INSERT INTO __dwh_match_d_{source_id} VALUES (1,1,'confirm'); \
+             CREATE TEMP TABLE __dwh_match_l_{source_id} (__matching_row_id BIGINT, k VARCHAR, __source_rows BIGINT, __source_conflict BOOLEAN); \
+             INSERT INTO __dwh_match_l_{source_id} VALUES (1,'A',1,false),(2,'B',1,false); \
+             CREATE TEMP TABLE __dwh_match_r_{source_id} (__matching_row_id BIGINT, id VARCHAR, out VARCHAR); \
+             INSERT INTO __dwh_match_r_{source_id} VALUES (1,'E1','E1'); \
+             CREATE TEMP TABLE __dwh_match_m_{source_id} (plan_json VARCHAR, minimum_score DOUBLE, batch_budget BIGINT, left_processed BIGINT, right_total BIGINT); \
+             INSERT INTO __dwh_match_m_{source_id} VALUES ('{{}}',0.7,100,2,1);"
         )).map_err(|e|e.to_string())).unwrap();
         let run: DatasetMatchingRun = serde_json::from_value(serde_json::json!({
             "runId": source_id,"leftTotal":2,"leftSourceRows":2,"conflictingSourceKeys":0,
@@ -293,6 +326,8 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&root);
         let plan = test_checkpoint_plan();
+        let plan_json = serde_json::to_string(&plan.matching_plan).unwrap().replace('\'', "''");
+        db.with_conn(|c| c.execute_batch(&format!("UPDATE __dwh_match_m_{source_id} SET plan_json='{plan_json}'")).map_err(|e| e.to_string())).unwrap();
         let first=checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&run,false,None).unwrap();
         assert_eq!(first.reviewed,1);
         assert!(checkpoint_dataset_matching(&db,&root,"handoff","Review",plan.clone(),&run,false,None).is_err(),
@@ -301,6 +336,7 @@ mod tests {
         assert_ne!(restored.run.run_id,run.run_id);
         let rows=crate::dataset_matching_page(&db,&restored.run.run_id,0,50,None).unwrap();
         assert_eq!(rows.total,2);
+        assert_eq!(db.with_conn(|c| c.query_row(&format!("SELECT count(*) FROM __dwh_match_r_{}", restored.run.run_id), [], |r| r.get::<_,i64>(0)).map_err(|e|e.to_string())).unwrap(), 1);
         assert_eq!(crate::dataset_matching_review_stats(&db,&restored.run.run_id).unwrap().confirmed,1);
         // Restored decisions retain their PRIMARY KEY for subsequent on-conflict updates.
         crate::dataset_matching_decide(&db,&crate::DatasetReviewRequest{

@@ -8,6 +8,27 @@ use super::scoring_sql::{hard_predicate, score_expression};
 use dwh_pipeline::quote_ident;
 
 const TOP_K: u64 = 30;
+
+/// Shared SQL implementation of candidate enumeration. This is the only
+/// executable scoring contract for the current Dataset Matching strategy.
+/// Exact RIGHT coverage is defined by the persisted snapshot, not UI pages.
+/// The query is also used to authorize tail candidates outside retained Top-K.
+pub(crate) fn candidate_scan_sql(run_id: &str, plan: &MatchingPlan, left_id: i64) -> String {
+    let hard = hard_predicate(plan);
+    let score = score_expression(plan);
+    let targets = json_values("r", &plan.target_identity_fields);
+    let outputs = json_values("r", &plan.outputs);
+    let lt = format!("__dwh_match_l_{run_id}");
+    let rt = format!("__dwh_match_r_{run_id}");
+    let results = format!("__dwh_match_s_{run_id}");
+    format!("SELECT l.__matching_row_id AS left_id, s.map_key, s.source_rows, \
+             r.__matching_row_id AS right_id, {targets} AS target_identity, {outputs} AS outputs, \
+             CAST({score} AS DOUBLE) AS score, s.alternatives, s.state \
+             FROM {lt} l JOIN {rt} r ON {hard} \
+             JOIN {results} s ON s.left_id=l.__matching_row_id \
+             WHERE l.__matching_row_id={left_id} AND NOT l.__source_conflict")
+}
+
 fn json_values(alias: &str, cols: &[String]) -> String {
     let cols = cols.iter().map(|c| format!("CAST({alias}.{} AS VARCHAR)", quote_ident(c))).collect::<Vec<_>>().join(", ");
     format!("CAST(to_json(list_value({cols})) AS VARCHAR)")

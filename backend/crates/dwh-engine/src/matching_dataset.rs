@@ -3,7 +3,7 @@
 //! candidate search is not described as exhaustive when hard predicates are used.
 use crate::{compile_ctes_for_execution, DbSession, MatchingFieldRole, MatchingPlan};
 use crate::matching::scoring_sql::{hard_predicate, norm};
-use crate::matching::processor::score_left_batch;
+use crate::matching::processor::{score_left_batch, candidate_scan_sql};
 use dwh_pipeline::{cte_name, escape_sql_string, quote_ident, ConnectionDef, SourceDef, Workspace};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -364,6 +364,15 @@ fn has_run_meta(db: &DbSession, run_id: &str) -> Result<bool, String> {
     Ok(scalar(db, &format!("SELECT count(*) FROM duckdb_tables() WHERE table_name='__dwh_match_m_{run_id}'"))? != 0)
 }
 
+fn ensure_left_complete(db: &DbSession, run_id: &str, left_id: i64) -> Result<(), String> {
+    if left_id <= 0 { return Err("invalid LEFT identity".into()); }
+    if has_run_meta(db, run_id)? {
+        let (_, _, _, processed, _) = meta_info(db, run_id)?;
+        if left_id as u64 > processed { return Err("LEFT key has not completed full RIGHT evaluation".into()); }
+    }
+    Ok(())
+}
+
 fn ensure_run_complete(db: &DbSession, run_id: &str) -> Result<(), String> {
     if has_run_meta(db, run_id)? {
         let (_, _, _, processed, _) = meta_info(db, run_id)?;
@@ -485,19 +494,17 @@ pub fn dataset_matching_candidates(db: &DbSession, run_id: &str, left_id: i64, p
     let offset = page.checked_mul(page_size).ok_or("page overflow")?;
     let pairs = format!("__dwh_match_p_{run_id}");
     let source = format!("__dwh_match_s_{run_id}");
-    // Restored checkpoint runs can retain only their stored evidence, without
-    // live source snapshots. Their candidate pages remain available.
+    // v2 checkpoints include full LEFT/RIGHT and executable plan snapshots.
+    // Legacy all-pairs runs without an engine snapshot can still be inspected;
+    // they never claim access to candidates outside their retained evidence.
     let original = format!("SELECT p.left_id, s.map_key, s.source_rows, p.right_id, p.target_identity, p.outputs, p.score, s.alternatives, s.state FROM {pairs} p JOIN {source} s ON s.left_id=p.left_id WHERE p.left_id={left_id}");
     let (sql, total) = if has_run_meta(db, run_id)? {
         let (plan, _, _, processed, _) = meta_info(db, run_id)?;
         {
             if left_id <= 0 || left_id as u64 > processed { return Err("LEFT key has not completed exhaustive evaluation".into()); }
-            let hard = hard_predicate(&plan);
-            let score = crate::matching::scoring_sql::score_expression(&plan);
-            let targets = json_values("r", &plan.target_identity_fields);
-            let outputs = json_values("r", &plan.outputs);
+            // Metadata is supplied by a completed, immutable LEFT cohort.
             let total = scalar(db, &format!("SELECT coalesce(max(candidate_count),0) FROM {pairs} WHERE left_id={left_id}"))?;
-            (format!("SELECT l.__matching_row_id AS left_id, s.map_key, s.source_rows, r.__matching_row_id AS right_id, {targets} AS target_identity, {outputs} AS outputs, CAST({score} AS DOUBLE) AS score, s.alternatives, s.state FROM __dwh_match_l_{run_id} l JOIN __dwh_match_r_{run_id} r ON {hard} JOIN {source} s ON s.left_id=l.__matching_row_id WHERE l.__matching_row_id={left_id} AND NOT l.__source_conflict"), total)
+            (candidate_scan_sql(run_id, &plan, left_id), total)
         }
     } else {
         (original, scalar(db, &format!("SELECT count(*) FROM {pairs} WHERE left_id={left_id}"))?)
@@ -547,7 +554,7 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
     if !matches!(request.action.as_str(), "confirm" | "reject" | "defer" | "no_target" | "clear") {
         return Err("invalid review action".into());
     }
-    ensure_run_complete(db, &request.run_id)?;
+    ensure_left_complete(db, &request.run_id, request.left_id)?;
     let d = format!("__dwh_match_d_{}", request.run_id);
     let s = format!("__dwh_match_s_{}", request.run_id);
     let p = format!("__dwh_match_p_{}", request.run_id);
@@ -570,13 +577,15 @@ pub fn dataset_matching_decide(db: &DbSession, request: &DatasetReviewRequest) -
             // lower-ranked candidate. Never trust renderer-provided output/score.
             let (plan, _, _, processed, _) = meta_info(db, &request.run_id).map_err(|_| "candidate is not present in evaluated evidence")?;
             if request.left_id <= 0 || request.left_id as u64 > processed { return Err("LEFT key is not fully evaluated".into()); }
-            let score = crate::matching::scoring_sql::score_expression(&plan);
-            let hard = hard_predicate(&plan);
-            let targets = json_values("r", &plan.target_identity_fields);
-            let outputs = json_values("r", &plan.outputs);
+            // Both browsing and explicit verification go through the same
+            // candidate executor. Renderer-provided scores and outputs are ignored.
+            let scan = candidate_scan_sql(&request.run_id, &plan, request.left_id);
             db.with_conn(|conn| conn.execute_batch(&format!(
-                "INSERT INTO {p} SELECT l.__matching_row_id, r.__matching_row_id, {targets}, {outputs}, CAST({score} AS DOUBLE), (SELECT coalesce(max(candidate_count),0) FROM {p} WHERE left_id={}), (SELECT coalesce(max(above_count),0) FROM {p} WHERE left_id={}) FROM __dwh_match_l_{} l JOIN __dwh_match_r_{} r ON {hard} WHERE l.__matching_row_id={} AND r.__matching_row_id={target} AND NOT l.__source_conflict;",
-                request.left_id, request.left_id, request.run_id, request.run_id, request.left_id
+                "INSERT INTO {p} SELECT left_id, right_id, target_identity, outputs, score, \
+                 (SELECT coalesce(max(candidate_count),0) FROM {p} WHERE left_id={}), \
+                 (SELECT coalesce(max(above_count),0) FROM {p} WHERE left_id={}) \
+                 FROM ({scan}) authoritative WHERE right_id={target};",
+                request.left_id, request.left_id,
             )).map_err(|e| e.to_string()))?;
             if scalar(db, &format!("SELECT count(*) FROM {p} WHERE left_id={} AND right_id={target}", request.left_id))? != 1 {
                 return Err("candidate is not present in full RIGHT snapshot".into());
@@ -1020,6 +1029,22 @@ R3,X2,Gamma
         assert_eq!(final_run.right_total, 60);
         assert_eq!(scalar(&db, &format!("SELECT count(*) FROM __dwh_match_p_{}", start.run_id)).unwrap(), 60,
             "top-30 per LEFT bounds retained pair memory");
+        // Saving/restoring the full engine snapshots must not drop tail access.
+        let checkpoint_root = base.join("checkpoints");
+        let checkpoint = crate::MatchingCheckpointPlan {
+            matching_plan: req.plan.clone(), input_fingerprint: "same-input-snapshot".into(), target_map_id: None,
+        };
+        let restored_from = crate::checkpoint_dataset_matching(&db, &checkpoint_root, "review", "Tail", checkpoint, &final_run, false, None).unwrap();
+        let resumed = crate::restore_dataset_matching(&db, &checkpoint_root, "review").unwrap();
+        assert_eq!(restored_from.schema_version, 2);
+        let restored_tail = dataset_matching_candidates(&db, &resumed.run.run_id, 1, 1, 50).unwrap();
+        assert_eq!(restored_tail.total, 60);
+        assert_eq!(restored_tail.rows.len(), 10);
+        dataset_matching_decide(&db, &DatasetReviewRequest {
+            run_id: resumed.run.run_id.clone(), left_id: 1,
+            right_id: restored_tail.rows[0].right_id, action: "confirm".into()
+        }).unwrap();
+        drop_dataset_matching_run(&db, &resumed.run.run_id).unwrap();
         let tail = dataset_matching_candidates(&db, &start.run_id, 1, 1, 50).unwrap();
         assert_eq!(tail.total, 60);
         assert_eq!(tail.rows.len(), 10, "late candidates available on demand beyond Top-30");

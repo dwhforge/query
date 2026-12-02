@@ -27,6 +27,9 @@ pub(crate) fn hard_predicate(plan: &MatchingPlan) -> String {
     if hard.is_empty() { "TRUE".into() } else { hard.join(" AND ") }
 }
 
+/// Score and hard constraints are shared by bulk matching, candidate browsing
+/// and explicit verification. A replacement engine must implement all three;
+/// no DWHQuery caller may substitute an unrelated fuzzy function.
 pub(crate) fn score_expression(plan: &MatchingPlan) -> String {
     let soft = plan.comparisons.iter().filter(|c| c.role == MatchingFieldRole::SoftSignal)
         .map(|c| {

@@ -84,7 +84,7 @@ for (const width of [1, 2, 3, 4, 5]) {
       if (width === 2) {
         // Direct selection must persist both ordered RIGHT values, not just [0].
         const leftPane = page.getByTestId("join-lens-left-pane");
-        await leftPane.locator("button").filter({ hasText: "row0" }).first().click();
+        await leftPane.locator("button[aria-pressed]").filter({ hasText: source[0]! }).first().click();
         await rightPane.getByRole("button", { name: "No match", exact: true }).click();
         await rightPane.locator("button").filter({ hasText: "ABC Limited" }).first().click();
         await expect(page.getByTestId("join-lens-save-pair")).toBeVisible();

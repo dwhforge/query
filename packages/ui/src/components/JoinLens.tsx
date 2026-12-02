@@ -44,6 +44,7 @@ import {
 import { resolveLeftSourceQueryId } from "../app/matching/planDefaults";
 import { workspaceFocusingObject } from "../lib/projectRefs";
 import { FindRightDialog } from "./FindRightDialog";
+import { groupJoinKeyRows } from "../lib/joinLensKeyGroups";
 import { JoinLensCandidates } from "./JoinLensCandidates";
 import { confirmTupleMapping, type LensTupleMapping } from "../lib/joinLensConfirm";
 import { tupleCell, type TupleParts } from "../lib/joinLensTuple";
@@ -304,14 +305,17 @@ function SidePanel({
   const activeSide = selectedIndex != null;
   const context = useMemo(() => new Set(contextIndices), [contextIndices]);
 
-  const displayCols = useMemo(() => {
-    const keyed: { col: ColumnMetadata; idx: number }[] = [];
-    const rest: { col: ColumnMetadata; idx: number }[] = [];
-    columns.forEach((col, idx) => {
-      (keyFold.has(fold(col.name)) ? keyed : rest).push({ col, idx });
-    });
-    return [...keyed, ...rest];
-  }, [columns, keyNames]);
+  // LEFT / RIGHT are navigation over distinct JOIN keys, not a second copy of
+  // the row-level preview in the center. Keep representative source row indices
+  // so selection, evidence, Mapping and full tuple order stay unchanged.
+  const displayCols = useMemo(() => keyNames.flatMap((name) => {
+    const idx = columns.findIndex(c => fold(c.name) === fold(name));
+    return idx < 0 ? [] : [{ col: columns[idx]!, idx }];
+  }), [columns, keyNames]);
+  const groups = useMemo(() => groupJoinKeyRows(
+    visibleIndices,
+    index => keyValuesFromRow(rows[index] ?? [], columns, keyNames),
+  ), [visibleIndices, rows, columns, keyNames]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -321,11 +325,10 @@ function SidePanel({
   }, [scrollToken, visibleIndices]);
 
   useEffect(() => {
-    const index = contextIndices.find((i) => visibleIndices.includes(i));
-    if (index == null) return;
-    const el = rowRefs.current.get(index);
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [contextIndices, visibleIndices, scrollToken]);
+    const group = groups.find(g => g.indices.some(i => contextIndices.includes(i)));
+    if (!group) return;
+    rowRefs.current.get(group.index)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [contextIndices, groups, scrollToken]);
 
   return (
     <div
@@ -356,6 +359,9 @@ function SidePanel({
         )}
         <div hidden={showProbeContent} className="min-w-0 text-[11px] leading-snug text-slate-500">
           {loading ? "loading…" : listModeLabel}
+          {!loading && !showProbeContent && (
+            <span className="mt-0.5 block text-teal-300/70">{groups.length} distinct JOIN keys · {visibleIndices.length} rows in loaded sample</span>
+          )}
           {statusHint && (
             <span className="mt-0.5 block text-[11px] text-slate-400">
               {statusHint}
@@ -386,11 +392,11 @@ function SidePanel({
             {loading ? "Loading…" : emptyHint}
           </p>
         ) : (
-          visibleIndices.map((index) => {
+          groups.map(({ index, indices }) => {
             const row = rows[index]!;
-            const selected = selectedIndex === index;
-            const isLinked = linked.has(index);
-            const isContext = context.has(index);
+            const selected = selectedIndex != null && indices.includes(selectedIndex);
+            const isLinked = indices.some(i => linked.has(i));
+            const isContext = indices.some(i => context.has(i));
             return (
               <button
                 key={index}
@@ -414,9 +420,6 @@ function SidePanel({
                         : "border-slate-800/80 bg-slate-950/80 hover:border-slate-700"
                 }`}
               >
-                {isContext && (
-                  <div className="mb-1 text-[10px] font-semibold text-sky-300">Active result key</div>
-                )}
                 {displayCols.map(({ col: c, idx: ci }) => {
                   const isKey = keyFold.has(fold(c.name));
                   const val = cellStr(row[ci]);
@@ -441,6 +444,10 @@ function SidePanel({
                     </div>
                   );
                 })}
+                <div className="mt-1 text-[10px] text-slate-500">
+                  {indices.length} {indices.length === 1 ? "source row" : "source rows"} in sample
+                  {isContext && !selected ? " · focused in result" : ""}
+                </div>
               </button>
             );
           })
@@ -1705,15 +1712,36 @@ function JoinLensImpl({
     if (pairMode && leftSel != null && rightSel != null) {
       const leftRow = leftRows[leftSel];
       const rightRow = rightRows[rightSel];
-      return leftRow && rightRow
-        ? pairPreview(leftCols, leftRow, leftOn, rightCols, rightRow, rightOn)
-        : null;
+      if (!leftRow || !rightRow) return null;
+      const lKey = keyValuesFromRow(leftRow, leftCols, leftOn);
+      const rKey = keyValuesFromRow(rightRow, rightCols, rightOn);
+      const leftPeers = leftRows.filter(row => keysEqual(keyValuesFromRow(row, leftCols, leftOn), lKey));
+      const rightPeers = rightRows.filter(row => keysEqual(keyValuesFromRow(row, rightCols, rightOn), rKey));
+      const base = pairPreview(leftCols, leftRow, leftOn, rightCols, rightRow, rightOn);
+      // Show affected source-row multiplicity (e.g. multiple months for one
+      // product key) without claiming to have executed a rewritten SQL JOIN.
+      // Cap Cartesian inspection to avoid exploding UI memory for nonunique RIGHT.
+      const inspected: unknown[][] = [];
+      for (const l of leftPeers) {
+        for (const r of rightPeers) {
+          inspected.push([...l, ...r]);
+          if (inspected.length >= 200) break;
+        }
+        if (inspected.length >= 200) break;
+      }
+      return { ...base, rows: inspected };
     }
     if (pairMode || keyExplainLoading || keyExplain?.result_match_count !== 0) return null;
-    if (leftSel != null && leftRows[leftSel])
-      return sourcePreview("left", leftCols, leftRows[leftSel]!, leftOn);
-    if (rightSel != null && rightRows[rightSel])
-      return sourcePreview("right", rightCols, rightRows[rightSel]!, rightOn);
+    if (leftSel != null && leftRows[leftSel]) {
+      const key = keyValuesFromRow(leftRows[leftSel]!, leftCols, leftOn);
+      const base = sourcePreview("left", leftCols, leftRows[leftSel]!, leftOn);
+      return { ...base, rows: leftRows.filter(row => keysEqual(keyValuesFromRow(row, leftCols, leftOn), key)) };
+    }
+    if (rightSel != null && rightRows[rightSel]) {
+      const key = keyValuesFromRow(rightRows[rightSel]!, rightCols, rightOn);
+      const base = sourcePreview("right", rightCols, rightRows[rightSel]!, rightOn);
+      return { ...base, rows: rightRows.filter(row => keysEqual(keyValuesFromRow(row, rightCols, rightOn), key)) };
+    }
     return null;
   }, [sideMode, pairHypothetical, pairMode, leftSel, rightSel, leftCols,
     rightCols, leftRows, rightRows, leftOn, rightOn, keyExplain,
@@ -2728,10 +2756,8 @@ function JoinLensImpl({
             <div role="status" data-testid="join-lens-selection-preview"
               className="shrink-0 border-b border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
               {selectionPreview.kind === "pair"
-                ? pairHypothetical
-                  ? "Selected LEFT → RIGHT pair · not saved. Source values only, NOT an executed JOIN. Save Mapping, apply before JOIN, then recompute to verify."
-                  : "Selected LEFT → RIGHT pair · source values only. Keys match; this view does not prove the JOIN result."
-                : `Selected ${selectionPreview.side.toUpperCase()} record · no matching JOIN result. Select the opposite side to preview a Mapping pair.`}
+                ? `Selected LEFT → RIGHT key tuple · ${selectionPreview.rows.length} inspected source-row pairs (sample, max 200) · ${pairHypothetical ? "not saved" : "keys already equal"}. NOT an executed JOIN. Save Mapping, apply before JOIN, and recompute to verify.`
+                : `Selected ${selectionPreview.side.toUpperCase()} JOIN key · ${selectionPreview.rows.length} source rows in sample. Select the opposite side to preview a Mapping pair.`}
             </div>
           )}
           <div className="min-h-0 flex-1">

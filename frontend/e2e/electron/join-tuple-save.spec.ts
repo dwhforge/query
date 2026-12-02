@@ -37,7 +37,9 @@ for (const width of [1, 2, 3, 4, 5]) {
       const third = width >= 3 ? ["ABC", "UK", "wholesale", "old", "v1"].slice(0, width) : ["XYZ", "UK"].slice(0, width);
       const left = path.join(dir, "left.csv");
       const right = path.join(dir, "right.csv");
-      fs.writeFileSync(left, `row_id,${leftOn.join(",")}\nrow0,${source.join(",")}\nrow1,${us.join(",")}\nrow2,${third.join(",")}\n`);
+      // The same complete JOIN tuple occurs in different months: one LEFT key,
+      // two source rows. The key browser must count both, never duplicate it.
+      fs.writeFileSync(left, `row_id,month,${leftOn.join(",")}\nrow0,2024-06,${source.join(",")}\nrow1,2024-06,${us.join(",")}\nrow2,2024-06,${third.join(",")}\nrow3,2024-07,${source.join(",")}\n`);
       fs.writeFileSync(right, `partner,${[...rightOn].reverse().join(",")}\nuk,${[...target].reverse().join(",")}\n`);
       const project = JSON.parse(fs.readFileSync("e2e/electron/fixtures/mapping-create/smoke.dwhproj.json", "utf8"));
       project.workspace = { focus_query_id: "fact", key_maps: [], queries: [
@@ -56,7 +58,7 @@ for (const width of [1, 2, 3, 4, 5]) {
       await page.evaluate((p) => (window as any).__dwhE2eOpenProject(p), input);
       await expect(page.getByRole("heading", { name: "fact", exact: true })).toBeVisible();
       await expect(page.getByTestId("preview-state")).toHaveCount(0);
-      expect(partners(await joinedRows(page))).toEqual({ row0: null, row1: null, row2: null });
+      expect(partners(await joinedRows(page))).toEqual({ row0: null, row1: null, row2: null, row3: null });
       await page.locator('[data-step-type="Join"] > [role="button"]').click();
       const lens = page.getByRole("button", { name: "Join Lens", exact: true });
       if (await lens.getAttribute("aria-pressed") !== "true") await lens.click();
@@ -68,7 +70,11 @@ for (const width of [1, 2, 3, 4, 5]) {
       // Real Host candidate inspection is read-only and does not replace Suggest Right.
       const beforeCandidates = await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace));
       const rightPane = page.getByTestId("join-lens-right-pane");
-      await rightPane.getByRole("button", { name: "Candidates", exact: true }).click();
+      const leftPaneKeys = page.getByTestId("join-lens-left-pane");
+      // Full-input navigation, not preview row duplication; exact count=2 for source.
+      await expect(leftPaneKeys).toContainText("3 unique unmatched JOIN tuples");
+      await expect(leftPaneKeys).toContainText("2 source rows (full input)");
+      await rightPane.getByRole("button", { name: "Suggested", exact: true }).click();
       const candidates = page.getByTestId("join-lens-candidates");
       await expect(candidates.getByTestId("right-candidate").first()).toBeVisible();
       await expect(candidates.getByTestId("candidate-source")).toContainText("UK");
@@ -77,15 +83,15 @@ for (const width of [1, 2, 3, 4, 5]) {
       for (let i = 0; i < width; i++) await expect(candidates.getByTestId("right-candidate").first()).toContainText(`${leftOn[i]} → ${rightOn[i]}`);
       await expect(candidates).toContainText("Mean score:");
       expect(await page.evaluate(() => JSON.stringify((window as any).__dwhE2eGetProject().workspace))).toBe(beforeCandidates);
-      await rightPane.getByRole("button", { name: "No match", exact: true }).click();
+      await rightPane.getByRole("button", { name: "All RIGHT", exact: true }).click();
       await expect(candidates).toHaveCount(0);
-      await rightPane.getByRole("button", { name: "Candidates", exact: true }).click();
+      await rightPane.getByRole("button", { name: "Suggested", exact: true }).click();
       await expect(candidates.getByTestId("right-candidate").first()).toBeVisible();
       if (width === 2) {
         // Direct selection must persist both ordered RIGHT values, not just [0].
         const leftPane = page.getByTestId("join-lens-left-pane");
         await leftPane.locator("button[aria-pressed]").filter({ hasText: source[0]! }).first().click();
-        await rightPane.getByRole("button", { name: "No match", exact: true }).click();
+        await rightPane.getByRole("button", { name: "All RIGHT", exact: true }).click();
         await rightPane.locator("button").filter({ hasText: "ABC Limited" }).first().click();
         await expect(page.getByTestId("join-lens-save-pair")).toBeVisible();
         await page.getByTestId("join-lens-save-pair").click();
@@ -107,7 +113,7 @@ for (const width of [1, 2, 3, 4, 5]) {
         }
         await page.getByRole("button", { name: "Apply map only", exact: true }).click();
       }
-      await expect.poll(async () => partners(await joinedRows(page))).toEqual({ row0: "uk", row1: null, row2: null });
+      await expect.poll(async () => partners(await joinedRows(page))).toEqual({ row0: "uk", row1: null, row2: null, row3: "uk" });
       await page.evaluate(async (p) => (window as any).__dwhE2eSaveProject(p), savedPath);
       await expect.poll(() => fs.existsSync(savedPath)).toBe(true);
       const saved = JSON.parse(fs.readFileSync(savedPath, "utf8"));
@@ -126,7 +132,7 @@ for (const width of [1, 2, 3, 4, 5]) {
       await page.setViewportSize({ width: 1700, height: 1200 });
       await page.evaluate((p) => (window as any).__dwhE2eOpenProject(p), savedPath);
       await expect.poll(() => page.evaluate(() => (window as any).__dwhE2eGetProject().root_path)).toBe(savedPath);
-      expect(partners(await joinedRows(page))).toEqual({ row0: "uk", row1: null, row2: null });
+      expect(partners(await joinedRows(page))).toEqual({ row0: "uk", row1: null, row2: null, row3: "uk" });
       await page.screenshot({ path: info.outputPath(`tuple-${width}-saved-reopened.png`) });
     } finally {
       await closeIsolatedSession(session);

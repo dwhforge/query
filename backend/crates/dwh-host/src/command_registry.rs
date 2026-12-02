@@ -139,7 +139,8 @@ use crate::dto::GraphProjectArgs;
 use dwh_pipeline::graph_authoring::GraphProjection;
 use crate::demo_help_labs::HelpLabCard;
 use crate::dto::HostApiInfo;
-use crate::wire_dto::JoinDiagArgs;
+use crate::wire_dto::{JoinDiagArgs, JoinKeyPageArgs};
+use dwh_engine::JoinKeyPage;
 use dwh_engine::JoinDiagnostics;
 use dwh_engine::KeyMapFuzzySuggest;
 use crate::wire_dto::JoinKeyFuzzySuggestResult;
@@ -276,6 +277,8 @@ crate::ts_wire_idents!(
     HostApiInfo,
     JoinDiagArgs,
     JoinDiagnostics,
+    JoinKeyPageArgs,
+    JoinKeyPage,
     KeyMapFuzzySuggest,
     JoinKeyFuzzySuggestResult,
     JoinKeyNearMiss,
@@ -406,6 +409,7 @@ pub static REGISTRY: &[CommandRegistration] = &[
     register_cmd!(inv_preview_pipeline, "preview_pipeline", Heavy, Some(Preview), false, DuckDb, false, PreviewArgs, PreviewResult, handlers::preview_pipeline),
     register_cmd!(inv_describe_workspace, "describe_workspace", Heavy, Some(Preview), false, DuckDb, false, PreviewArgs, PreviewResult, handlers::describe_workspace),
     register_cmd!(inv_join_diagnostics, "join_diagnostics", Heavy, Some(Analysis), false, DuckDb, false, JoinDiagArgs, JoinDiagnostics, handlers::join_diagnostics),
+    register_cmd!(inv_join_key_page, "join_key_page", Heavy, Some(Analysis), false, DuckDb, false, JoinKeyPageArgs, JoinKeyPage, handlers::join_key_page),
     register_cmd!(inv_join_key_near_miss, "join_key_near_miss", Heavy, Some(Analysis), false, DuckDb, false, JoinDiagArgs, JoinKeyNearMiss, handlers::join_key_near_miss),
     register_cmd!(inv_explain_join_key, "explain_join_key", Heavy, Some(Analysis), false, DuckDb, false, ExplainKeyArgs, ExplainJoinKeyResult, handlers::explain_join_key),
     register_cmd!(inv_explain_join_rows, "explain_join_rows", Heavy, Some(Analysis), false, DuckDb, false, ExplainArgs, ExplainJoinRowsResult, handlers::explain_join_rows),

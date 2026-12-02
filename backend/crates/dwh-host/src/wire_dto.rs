@@ -77,6 +77,47 @@ pub struct PrepSideArgs {
     pub key_tuples: Option<Vec<Vec<Value>>>,
 }
 
+/// Full-input, server-paged navigation over distinct JOIN key tuples.
+#[derive(Serialize, Deserialize, Debug, Clone, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinKeyPageArgs {
+    pub workspace: Workspace,
+    pub host_query_id: String,
+    #[ts(type = "number")]
+    pub join_step_index: usize,
+    #[serde(default)]
+    #[ts(optional)]
+    pub connections: Option<Vec<ConnectionDef>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub sources: Option<Vec<SourceDef>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_file: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_uid: Option<String>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ProjectReference>>", optional)]
+    pub references: Vec<ProjectReference>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ConnectionBinding>>", optional)]
+    pub connection_bindings: Vec<ConnectionBinding>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub execution_engine: Option<WarehouseDialect>,
+    pub side: String,
+    #[serde(default)]
+    pub unmatched_only: bool,
+    #[serde(default)]
+    pub search: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub offset: u64,
+    #[ts(type = "number")]
+    pub limit: u64,
+}
+
 /// Join Lens / Prepare / Basic tuple acquisition request.
 #[derive(Serialize, Deserialize, Debug, Clone, TS)]
 #[serde(rename_all = "camelCase")]

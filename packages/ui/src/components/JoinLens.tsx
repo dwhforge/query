@@ -14,6 +14,8 @@ import {
   formatJoinPrepareHint,
   formatJoinPrepareStatusHint,
   joinKeyNearMiss,
+  joinKeyPage,
+  type JoinKeyPage,
   joinPrepareStatus,
   prepareJoinInputs,
   previewPreparedJoinSide,
@@ -29,7 +31,6 @@ import {
 } from "../lib/bridge";
 import {
   classifyJoinColumnOrigins,
-  pinSideIndicesToResult,
   type JoinColumnOrigin,
 } from "../lib/joinColumnOrigin";
 import {
@@ -175,44 +176,11 @@ function findResultMatches(
   return out;
 }
 
-function rowMatchesSearch(row: unknown[], q: string): boolean {
-  if (!q.trim()) return true;
-  const needle = q.trim().toLowerCase();
-  return row.some((cell) => cellStr(cell).toLowerCase().includes(needle));
-}
-
 function asColumns(sample: JoinDiagSample | null | undefined): ColumnMetadata[] {
   if (!sample) return EMPTY_COLUMNS;
   return sample.columns.map((c) => ({ name: c.name, type: c.type }));
 }
 
-/** What Linked mode shows for one side. */
-function linkedListLabel(pin: {
-  indices: number[];
-  keyMatchCount: number;
-  pinned: boolean;
-}): string {
-  const n = pin.indices.length;
-  const k = pin.keyMatchCount;
-  if (k === 0) return "No parent for this result row";
-  if (k === 1) return "1 parent of center";
-  if (pin.pinned && n === 1) {
-    return `1 parent of center (${k} share key)`;
-  }
-  return `${n} parents of center · same key`;
-}
-
-function probeListLabel(
-  side: "left" | "right",
-  sample: JoinDiagSample | null | undefined,
-  shown: number,
-  loading: boolean,
-): string {
-  if (loading) return "Diagnostics running…";
-  if (!sample) return "Not listed yet — click Find gaps";
-  const kind = side === "left" ? "left, no match" : "right, no match";
-  return `${kind} · ${shown}/${sample.sample_rows} of ${sample.total_count}`;
-}
 
 function blameLabel(b: BlameUnmatchedKeyResult): string {
   switch (b.verdict) {
@@ -259,6 +227,9 @@ type SidePanelProps = {
   scrollToken: string;
   /** Active center key context, independent of mapping partner selection. */
   contextIndices?: number[];
+  /** Rust count for every displayed key tuple, aligned with `rows`. */
+  rowCounts?: number[];
+  pageNav?: { offset: number; limit: number; total: number; onPrevious: () => void; onNext: () => void };
   /** Probe + selected row: primary Map CTA. */
   selectedKeyLabel?: string | null;
   onAddToMap?: () => void;
@@ -289,6 +260,8 @@ function SidePanel({
   emptyHint,
   scrollToken,
   contextIndices = EMPTY_SIDE_INDICES,
+  rowCounts,
+  pageNav,
   selectedKeyLabel,
   onAddToMap,
   mapButtonLabel = "Save mapping…",
@@ -345,7 +318,7 @@ function SidePanel({
             title === "Left" ? "text-sky-300/90" : "text-amber-300/90"
           }`}
         >
-          {title} · {mode === "linked" ? "for this row" : "no match"}
+          {title} · {mode === "linked" ? "all keys" : title === "Left" ? "unmatched keys" : "candidate keys"}
         </div>
         {probeAccessory}
         {mode !== "linked" && !showProbeContent && (
@@ -360,7 +333,7 @@ function SidePanel({
         <div hidden={showProbeContent} className="min-w-0 text-[11px] leading-snug text-slate-500">
           {loading ? "loading…" : listModeLabel}
           {!loading && !showProbeContent && (
-            <span className="mt-0.5 block text-teal-300/70">{groups.length} distinct JOIN keys · {visibleIndices.length} rows in loaded sample</span>
+            <span className="mt-0.5 block text-teal-300/70">{groups.length} keys on this page</span>
           )}
           {statusHint && (
             <span className="mt-0.5 block text-[11px] text-slate-400">
@@ -369,6 +342,11 @@ function SidePanel({
           )}
         </div>
       </div>
+      {pageNav && <div className="flex shrink-0 items-center justify-between gap-1 border-b border-slate-800 px-2 py-1 text-[10px] text-slate-400">
+        <button type="button" disabled={pageNav.offset === 0} onClick={pageNav.onPrevious} className="rounded border border-slate-700 px-2 py-1 disabled:opacity-30">Prev</button>
+        <span>{pageNav.total ? `${pageNav.offset + 1}–${Math.min(pageNav.total, pageNav.offset + pageNav.limit)} / ${pageNav.total}` : "0 keys"}</span>
+        <button type="button" disabled={pageNav.offset + pageNav.limit >= pageNav.total} onClick={pageNav.onNext} className="rounded border border-slate-700 px-2 py-1 disabled:opacity-30">Next</button>
+      </div>}
       {mode === "probe" && onFindRight && (
         <div className="shrink-0 space-y-1.5 border-b border-teal-900/50 bg-teal-950/25 px-2 py-2">
           <div className="text-[10px] uppercase tracking-wide text-slate-400">For left key</div>
@@ -445,7 +423,7 @@ function SidePanel({
                   );
                 })}
                 <div className="mt-1 text-[10px] text-slate-500">
-                  {indices.length} {indices.length === 1 ? "source row" : "source rows"} in sample
+                  {rowCounts?.[index] ?? indices.length} source rows (full input)
                   {isContext && !selected ? " · focused in result" : ""}
                 </div>
               </button>
@@ -607,10 +585,10 @@ function JoinLensImpl({
   /** All rows mode: parent schemas + sample rows for the active result. */
   const [parentLeftCols, setParentLeftCols] = useState<ColumnMetadata[]>([]);
   const [parentRightCols, setParentRightCols] = useState<ColumnMetadata[]>([]);
-  const [parentLeftRows, setParentLeftRows] = useState<unknown[][]>([]);
-  const [parentRightRows, setParentRightRows] = useState<unknown[][]>([]);
-  const [leftSideLoading, setLeftSideLoading] = useState(false);
-  const [rightSideLoading, setRightSideLoading] = useState(false);
+  const [, setParentLeftRows] = useState<unknown[][]>([]);
+  const [, setParentRightRows] = useState<unknown[][]>([]);
+  const [, setLeftSideLoading] = useState(false);
+  const [, setRightSideLoading] = useState(false);
   const [samplesLoaded, setSamplesLoaded] = useState(false);
   const [samplesLoading, setSamplesLoading] = useState(false);
   const [samplesError, setSamplesError] = useState<string | null>(null);
@@ -636,13 +614,22 @@ function JoinLensImpl({
   /** Gen of the load currently in flight (0 = none). Used to free the auto-attempt gate on abort. */
   const activeSamplesGenRef = useRef(0);
 
-  const [sideMode, setSideMode] = useState<SideMode>("linked");
+  // Unmatched keys are the primary workflow. All keys remain one click away.
+  const [sideMode, setSideMode] = useState<SideMode>("probe");
   useEffect(() => {
     if (enabled) onModeChange?.(sideMode);
   }, [enabled, sideMode, onModeChange]);
   const [searchLeft, setSearchLeft] = useState("");
   const [searchRight, setSearchRight] = useState("");
-  const [rightView, setRightView] = useState<"no-match" | "candidates">("no-match");
+  const [leftOffset, setLeftOffset] = useState(0);
+  const [rightOffset, setRightOffset] = useState(0);
+  const [keyPages, setKeyPages] = useState<{
+    stamp: string; left: JoinKeyPage; right: JoinKeyPage;
+  } | null>(null);
+  const [keyPageError, setKeyPageError] = useState<string | null>(null);
+  const [keyPageLoading, setKeyPageLoading] = useState(false);
+  const [rightKeyExplain, setRightKeyExplain] = useState<ExplainJoinKeyResult | null>(null);
+  const [rightView, setRightView] = useState<"no-match" | "candidates">("candidates");
   const [leftSel, setLeftSel] = useState<number | null>(null);
   const [rightSel, setRightSel] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -669,6 +656,65 @@ function JoinLensImpl({
       return true;
     }
   });
+
+  // An exact content stamp fences stale pages across project/Join edits.
+  const keyPageRequestStamp = JSON.stringify({ enabled, projectIdentity,
+    prepareContextRevision, workspace, connections, sources, projectRef, hostQueryId,
+    joinStepIndex, sideMode, searchLeft, searchRight, leftOffset, rightOffset });
+  const leftKeyPage = keyPages?.stamp === keyPageRequestStamp ? keyPages.left : null;
+  const rightKeyPage = keyPages?.stamp === keyPageRequestStamp ? keyPages.right : null;
+  useEffect(() => {
+    if (!enabled || !hostQueryId || joinStepIndex < 1) return;
+    let cancelled = false;
+    setLeftSel(null);
+    setRightSel(null);
+    setKeyPageLoading(true);
+    setKeyPageError(null);
+    const request = (side: "left" | "right", search: string, offset: number, unmatchedOnly: boolean) =>
+      joinKeyPage({ workspace, hostQueryId, joinStepIndex, connections, sources,
+        projectRef, side, search, offset, limit: 50, unmatchedOnly });
+    // HeavyScheduler has only one pending Analysis slot. Promise.all(left, right)
+    // causes one key catalogue request to supersede the other before execution.
+    // Serialize the two queries; retry only scheduler supersession from *other*
+    // Analysis consumers (diagnostics/inspect). Never retry actual SQL failures.
+    const sleep = (ms: number) => new Promise<void>(resolve => {
+      window.setTimeout(resolve, ms);
+    });
+    const read = async (
+      side: "left" | "right", search: string, offset: number, unmatchedOnly: boolean,
+    ): Promise<JoinKeyPage | null> => {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (cancelled) return null;
+        try {
+          return await request(side, search, offset, unmatchedOnly);
+        } catch (e) {
+          if (cancelled) return null;
+          if (!String(e).includes("Preview superseded.") || attempt === 5) throw e;
+          await sleep(80 * (attempt + 1));
+        }
+      }
+      return null;
+    };
+    // RIGHT is the full candidate universe even while inspecting unmatched LEFT.
+    // Matching's bounded Suggested view is a separate, explicitly incomplete view.
+    void (async () => {
+      try {
+        const left = await read("left", searchLeft, leftOffset, sideMode === "probe");
+        if (cancelled || !left) return;
+        const right = await read("right", searchRight, rightOffset, false);
+        if (cancelled || !right) return;
+        setKeyPages({ stamp: keyPageRequestStamp, left, right });
+        setKeyPageError(null);
+      } catch (e) {
+        if (!cancelled) setKeyPageError(String(e));
+      } finally {
+        if (!cancelled) setKeyPageLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+    // Content-stable stamp is the sole authority for this async request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyPageRequestStamp]);
 
   const leftInputWs = useMemo((): Workspace | null => {
     if (!hostQueryId || joinStepIndex < 1) return null;
@@ -1180,13 +1226,14 @@ function JoinLensImpl({
   );
   // Stable empty fallback — `?? []` is a new identity every render and was
   // re-triggering explainFocus effects ("Maximum update depth exceeded").
-  const probeLeftRows = unmatchedLeft?.rows ?? EMPTY_ROWS;
-  const probeRightRows = unmatchedRight?.rows ?? EMPTY_ROWS;
-
-  const leftCols = sideMode === "linked" ? parentLeftCols : probeLeftCols;
-  const rightCols = sideMode === "linked" ? parentRightCols : probeRightCols;
-  const leftRows = sideMode === "linked" ? parentLeftRows : probeLeftRows;
-  const rightRows = sideMode === "linked" ? parentRightRows : probeRightRows;
+  // Navigation is sourced from Rust's entire JOIN inputs. Parent samples are
+  // only for detailed inspection, never a basis for key-list completeness.
+  const leftCols = useMemo<ColumnMetadata[]>(() =>
+    (leftKeyPage?.key_columns ?? []).map(name => ({ name, type: "VARCHAR" })), [leftKeyPage]);
+  const rightCols = useMemo<ColumnMetadata[]>(() =>
+    (rightKeyPage?.key_columns ?? []).map(name => ({ name, type: "VARCHAR" })), [rightKeyPage]);
+  const leftRows = useMemo<unknown[][]>(() => leftKeyPage?.rows.map(r => r.parts) ?? EMPTY_ROWS, [leftKeyPage]);
+  const rightRows = useMemo<unknown[][]>(() => rightKeyPage?.rows.map(r => r.parts) ?? EMPTY_ROWS, [rightKeyPage]);
 
   const pairMode = leftSel != null && rightSel != null;
   const sideProbe = leftSel != null || rightSel != null;
@@ -1212,7 +1259,7 @@ function JoinLensImpl({
     if (!row) return "";
     const keys = keyValuesFromRow(row, cols, keysOn);
     if (keys.length === 0 || keys.every((v) => v == null)) return "";
-    return `${side}:${index}:${JSON.stringify(keys)}`;
+    return `${side}:${index}:${JSON.stringify(keys)}:${projectIdentity}:${prepareContextRevision}:${JSON.stringify(workspace)}`;
   }, [
     explainFocus,
     leftRows,
@@ -1221,6 +1268,9 @@ function JoinLensImpl({
     rightCols,
     leftOn,
     rightOn,
+    projectIdentity,
+    prepareContextRevision,
+    workspace,
   ]);
 
   useEffect(() => {
@@ -1295,6 +1345,27 @@ function JoinLensImpl({
     // explainKeysStamp is the content key; live IR via closure on enabled fetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, explainKeysStamp, hostQueryId, joinStepIndex]);
+
+  // RIGHT key may be entirely different from LEFT. Inspect its source rows
+  // separately; do not try to recover them from the (unmatched) JOIN result.
+  const rightPickedStamp = rightSel == null ? "" : JSON.stringify(keyValuesFromRow(
+    rightRows[rightSel] ?? [], rightCols, rightOn));
+  useEffect(() => {
+    if (!enabled || rightSel == null || !rightPickedStamp) {
+      setRightKeyExplain(prev => prev == null ? prev : null);
+      return;
+    }
+    const parts = keyValuesFromRow(rightRows[rightSel] ?? [], rightCols, rightOn);
+    if (parts.length !== rightOn.length) return;
+    let cancelled = false;
+    void explainJoinKey(workspace, hostQueryId, joinStepIndex, "right", parts,
+      connections, sources, projectRef)
+      .then(result => { if (!cancelled) setRightKeyExplain(result); })
+      .catch(() => { if (!cancelled) setRightKeyExplain(null); });
+    return () => { cancelled = true; };
+    // Stamp captures key contents and current server-side page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, rightPickedStamp, rightSel, projectIdentity, prepareContextRevision]);
 
   // Pair preview is not a blame context — drop blame when both sides selected.
   useEffect(() => {
@@ -1389,127 +1460,28 @@ function JoinLensImpl({
     [columns, leftOn, parentLeftCols, parentRightCols],
   );
 
-  const leftPin = useMemo(() => {
-    const resultRow = rows[activeIndex];
-    if (!resultRow) {
-      return {
-        indices: EMPTY_SIDE_INDICES,
-        keyMatchCount: 0,
-        pinned: false,
-      };
-    }
-    return pinSideIndicesToResult({
-      side: "left",
-      sideRows: parentLeftRows,
-      sideColumns: parentLeftCols,
-      resultRow,
-      resultColumns: columns,
-      origins: columnOrigins,
-      leftOn,
-      rightOn,
-    });
-  }, [
-    rows,
-    activeIndex,
-    parentLeftRows,
-    parentLeftCols,
-    columns,
-    columnOrigins,
-    leftOn,
-    rightOn,
-  ]);
-
-  const rightPin = useMemo(() => {
-    const resultRow = rows[activeIndex];
-    if (!resultRow) {
-      return {
-        indices: EMPTY_SIDE_INDICES,
-        keyMatchCount: 0,
-        pinned: false,
-      };
-    }
-    return pinSideIndicesToResult({
-      side: "right",
-      sideRows: parentRightRows,
-      sideColumns: parentRightCols,
-      resultRow,
-      resultColumns: columns,
-      origins: columnOrigins,
-      leftOn,
-      rightOn,
-    });
-  }, [
-    rows,
-    activeIndex,
-    parentRightRows,
-    parentRightCols,
-    columns,
-    columnOrigins,
-    leftOn,
-    rightOn,
-  ]);
-
-  const linkedLeft = sideMode === "linked" ? leftPin.indices : EMPTY_SIDE_INDICES;
-  const linkedRight =
-    sideMode === "linked" ? rightPin.indices : EMPTY_SIDE_INDICES;
+  // Focus highlights the matching key wherever it occurs in the FULL page;
+  // it never changes the set of keys shown in LEFT/RIGHT.
+  const focusRow = rows[activeIndex];
+  const linkedLeft = sideMode === "linked" && focusRow
+    ? leftRows.map((_,i) => i).filter(i => keysEqual(
+        keyValuesFromRow(leftRows[i]!, leftCols, leftOn),
+        keyValuesFromRow(focusRow, columns, leftOn)))
+    : EMPTY_SIDE_INDICES;
+  const linkedRight = sideMode === "linked" && focusRow
+    ? rightRows.map((_,i) => i).filter(i => keysEqual(
+        keyValuesFromRow(rightRows[i]!, rightCols, rightOn),
+        keyValuesFromRow(focusRow, columns, rightOn)))
+    : EMPTY_SIDE_INDICES;
 
   /**
    * Linked: parents of center only (stable pin order) — no text filter
    * (usually 1 row; a search box felt broken).
    * Probe: unmatched diag sample, substring filter on cell values (L/R same).
    */
-  const visibleLeft = useMemo(() => {
-    if (sideMode !== "linked") {
-      return probeLeftRows
-        .map((_, i) => i)
-        .filter((i) => {
-          const row = probeLeftRows[i]!;
-          if (!rowMatchesSearch(row, searchLeft)) return false;
-          const label = keyValuesFromRow(row, probeLeftCols, leftOn)
-            .map((v) => cellStr(v))
-            .join(" · ")
-            .trim();
-          return !label || !mappedKeys.from.has(label);
-        });
-    }
-    return linkedLeft;
-  }, [
-    sideMode,
-    probeLeftRows,
-    searchLeft,
-    linkedLeft,
-    probeLeftCols,
-    leftOn,
-    mappedKeys.from,
-  ]);
+  const visibleLeft = useMemo(() => leftRows.map((_,i) => i), [leftRows]);
 
-  const visibleRight = useMemo(() => {
-    if (sideMode !== "linked") {
-      return probeRightRows
-        .map((_, i) => i)
-        .filter((i) => {
-          const row = probeRightRows[i]!;
-          if (!rowMatchesSearch(row, searchRight)) return false;
-          const label = keyValuesFromRow(row, probeRightCols, rightOn)
-            .map((v) => cellStr(v))
-            .join(" · ")
-            .trim();
-          if (!label) return true;
-          // Hide if used as From (mapped from right) or as To (partner of a left map).
-          return !mappedKeys.from.has(label) && !mappedKeys.to.has(label);
-        });
-    }
-    return linkedRight;
-  }, [
-    sideMode,
-    probeRightRows,
-    searchRight,
-    linkedRight,
-    probeRightCols,
-    rightOn,
-    mappedKeys.from,
-    mappedKeys.to,
-  ]);
+  const visibleRight = useMemo(() => rightRows.map((_,i) => i), [rightRows]);
 
   // After a key is mapped away, drop side highlight but keep the center result row.
   useEffect(() => {
@@ -1715,9 +1687,13 @@ function JoinLensImpl({
       if (!leftRow || !rightRow) return null;
       const lKey = keyValuesFromRow(leftRow, leftCols, leftOn);
       const rKey = keyValuesFromRow(rightRow, rightCols, rightOn);
-      const leftPeers = leftRows.filter(row => keysEqual(keyValuesFromRow(row, leftCols, leftOn), lKey));
-      const rightPeers = rightRows.filter(row => keysEqual(keyValuesFromRow(row, rightCols, rightOn), rKey));
-      const base = pairPreview(leftCols, leftRow, leftOn, rightCols, rightRow, rightOn);
+      const leftReady = keyExplain && keysEqual(keyExplain.key_values, lKey);
+      const rightReady = rightKeyExplain && keysEqual(rightKeyExplain.key_values, rKey);
+      const detailLeftCols = leftReady ? keyExplain.left_columns : leftCols;
+      const detailRightCols = rightReady ? rightKeyExplain.right_columns : rightCols;
+      const leftPeers = leftReady && keyExplain.left_rows.length ? keyExplain.left_rows : [leftRow];
+      const rightPeers = rightReady && rightKeyExplain.right_rows.length ? rightKeyExplain.right_rows : [rightRow];
+      const base = pairPreview(detailLeftCols, leftPeers[0]!, leftOn, detailRightCols, rightPeers[0]!, rightOn);
       // Show affected source-row multiplicity (e.g. multiple months for one
       // product key) without claiming to have executed a rewritten SQL JOIN.
       // Cap Cartesian inspection to avoid exploding UI memory for nonunique RIGHT.
@@ -1734,39 +1710,33 @@ function JoinLensImpl({
     if (pairMode || keyExplainLoading || keyExplain?.result_match_count !== 0) return null;
     if (leftSel != null && leftRows[leftSel]) {
       const key = keyValuesFromRow(leftRows[leftSel]!, leftCols, leftOn);
-      const base = sourcePreview("left", leftCols, leftRows[leftSel]!, leftOn);
-      return { ...base, rows: leftRows.filter(row => keysEqual(keyValuesFromRow(row, leftCols, leftOn), key)) };
+      const ready = keyExplain && keysEqual(keyExplain.key_values, key);
+      const cols = ready ? keyExplain.left_columns : leftCols;
+      const source = ready && keyExplain.left_rows.length ? keyExplain.left_rows : [leftRows[leftSel]!];
+      const base = sourcePreview("left", cols, source[0]!, leftOn);
+      return { ...base, rows: source };
     }
     if (rightSel != null && rightRows[rightSel]) {
       const key = keyValuesFromRow(rightRows[rightSel]!, rightCols, rightOn);
-      const base = sourcePreview("right", rightCols, rightRows[rightSel]!, rightOn);
-      return { ...base, rows: rightRows.filter(row => keysEqual(keyValuesFromRow(row, rightCols, rightOn), key)) };
+      const ready = rightKeyExplain && keysEqual(rightKeyExplain.key_values, key);
+      const cols = ready ? rightKeyExplain.right_columns : rightCols;
+      const source = ready && rightKeyExplain.right_rows.length ? rightKeyExplain.right_rows : [rightRows[rightSel]!];
+      const base = sourcePreview("right", cols, source[0]!, rightOn);
+      return { ...base, rows: source };
     }
     return null;
   }, [sideMode, pairHypothetical, pairMode, leftSel, rightSel, leftCols,
     rightCols, leftRows, rightRows, leftOn, rightOn, keyExplain,
-    keyExplainLoading]);
+    rightKeyExplain, keyExplainLoading]);
 
   const scrollToken = `${sideMode}|${activeIndex}|${linkedLeft.join(",")}|${linkedRight.join(",")}`;
 
-  const leftListMode =
-    sideMode === "linked"
-      ? linkedListLabel(leftPin)
-      : probeListLabel(
-            "left",
-            unmatchedLeft,
-            visibleLeft.length,
-            joinDiagLoading,
-          );
-  const rightListMode =
-    sideMode === "linked"
-      ? linkedListLabel(rightPin)
-      : probeListLabel(
-            "right",
-            unmatchedRight,
-            visibleRight.length,
-            joinDiagLoading,
-          );
+  const leftListMode = leftKeyPage
+    ? `${leftKeyPage.total_keys} unique ${sideMode === "probe" ? "unmatched " : ""}JOIN tuples · exact input count`
+    : keyPageLoading ? "Loading key page…" : "Key page unavailable";
+  const rightListMode = rightKeyPage
+    ? `${rightKeyPage.total_keys} unique RIGHT JOIN tuples · exact input count`
+    : keyPageLoading ? "Loading key page…" : "Key page unavailable";
 
   const autoLoadParents = shouldAutoLoadJoinParents(
     workspace,
@@ -1994,10 +1964,31 @@ function JoinLensImpl({
     pairMode && leftSel != null ? keyLabelFor("left", leftSel) : null;
   const pairToLabel =
     pairMode && rightSel != null ? keyLabelFor("right", rightSel) : null;
+  const pairWorkflowStatus = (() => {
+    if (!pairMode || leftSel == null || rightSel == null) return null;
+    const from = keyValsFor("left", leftSel);
+    const to = keyValsFor("right", rightSel);
+    const entryExists = (workspace.key_maps ?? []).some(map => map.entries.some(entry =>
+      JSON.stringify(entry.from_parts) === JSON.stringify(from) &&
+      JSON.stringify(entry.output_values) === JSON.stringify(to)));
+    if (!entryExists) return "Proposed" as const;
+    const fromLabel = from.map(p => p.trim() || "∅").join(" · ");
+    if (!mappedKeys.from.has(fromLabel)) return "Saved" as const;
+    const rightVerified = keyExplain &&
+      keysEqual(keyExplain.key_values, from) &&
+      keyExplain.right_rows.some(row => keysEqual(
+        keyValuesFromRow(row, keyExplain.right_columns, rightOn), to));
+    if (rightVerified && keyExplain.result_match_count > 0 && !pairHypothetical) {
+      return "Verified" as const; // a fresh Rust explain observed the specific RIGHT tuple
+    }
+    return "Applied" as const;
+  })();
 
   const switchMode = (next: SideMode) => {
     if (next === sideMode) return;
     setSideMode(next);
+    setLeftOffset(0);
+    setRightOffset(0);
     setMatchesOnly(false);
     setSearchLeft("");
     setSearchRight("");
@@ -2111,9 +2102,9 @@ function JoinLensImpl({
     const key = keyValuesFromRow(row, columns, leftOn);
     if (key.every((v) => v == null)) return EMPTY_SIDE_INDICES;
     return visibleLeft.filter((i) =>
-      keysEqual(keyValuesFromRow(probeLeftRows[i]!, probeLeftCols, leftOn), key),
+      keysEqual(keyValuesFromRow(leftRows[i]!, leftCols, leftOn), key),
     );
-  }, [sideMode, rows, activeIndex, columns, leftOn, visibleLeft, probeLeftRows, probeLeftCols]);
+  }, [sideMode, rows, activeIndex, columns, leftOn, visibleLeft, leftRows, leftCols]);
 
   const suggestFromParts = sideMode === "probe" && !pairMode
     ? leftSel != null
@@ -2144,8 +2135,11 @@ function JoinLensImpl({
     if (sideMode === "probe" && joinDiagLoading) {
       return "Finding gaps… Cancel in the toolbar if this takes too long";
     }
+    if (sideMode === "probe" && !joinDiag && leftKeyPage) {
+      return `${leftKeyPage.total_keys} unmatched LEFT keys from full inputs · choose one to inspect`;
+    }
     if (sideMode === "probe" && !joinDiag) {
-      return "Click Find gaps to see values that didn’t join";
+      return "Loading unmatched JOIN keys…";
     }
     if (!sideProbe) {
       if (centerFromKey && centerIsGap) {
@@ -2183,11 +2177,8 @@ function JoinLensImpl({
     return "Select a result row or a Left/Right value";
   })();
 
-  const probeLoading = joinDiagLoading && !joinDiag;
-  const leftPanelLoading =
-    sideMode === "linked" ? leftSideLoading : probeLoading;
-  const rightPanelLoading =
-    sideMode === "linked" ? rightSideLoading : probeLoading;
+  const leftPanelLoading = keyPageLoading;
+  const rightPanelLoading = keyPageLoading;
 
   const nearMissCount = nearMiss?.hypotheses.length ?? 0;
   const showNearMissChrome = nearMissOpen;
@@ -2207,7 +2198,11 @@ function JoinLensImpl({
         keyNames={leftOn}
         loading={leftPanelLoading}
         search={searchLeft}
-        onSearch={setSearchLeft}
+        onSearch={(q) => { setSearchLeft(q); setLeftOffset(0); setLeftSel(null); }}
+        rowCounts={leftKeyPage?.rows.map(r => r.source_rows)}
+        pageNav={leftKeyPage ? { offset: leftOffset, limit: 50, total: leftKeyPage.total_keys,
+          onPrevious: () => { setLeftOffset(v => Math.max(0,v-50)); setLeftSel(null); },
+          onNext: () => { setLeftOffset(v => v+50); setLeftSel(null); } } : undefined}
         selectedIndex={leftSel}
         linkedIndices={linkedLeft}
         listModeLabel={leftListMode}
@@ -2370,6 +2365,7 @@ function JoinLensImpl({
           </div>
         )}
 
+        {keyPageError && <div role="alert" className="shrink-0 border-b border-rose-800 bg-rose-950/40 px-2 py-1.5 text-xs text-rose-200">JOIN key catalog failed: {keyPageError}</div>}
         {mapToast && (
           <div className="shrink-0 border-b border-amber-900/40 bg-amber-950/30 px-2 py-1.5 text-[11px] text-amber-100/90">
             {mapToast}
@@ -2756,7 +2752,7 @@ function JoinLensImpl({
             <div role="status" data-testid="join-lens-selection-preview"
               className="shrink-0 border-b border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
               {selectionPreview.kind === "pair"
-                ? `Selected LEFT → RIGHT key tuple · ${selectionPreview.rows.length} inspected source-row pairs (sample, max 200) · ${pairHypothetical ? "not saved" : "keys already equal"}. NOT an executed JOIN. Save Mapping, apply before JOIN, and recompute to verify.`
+                ? `${pairWorkflowStatus ?? "Proposed"} · LEFT → RIGHT tuple · ${selectionPreview.rows.length} inspected source-row pairs (max 200). This is not a fabricated SQL result. Saved → Apply → Recompute → Verify.`
                 : `Selected ${selectionPreview.side.toUpperCase()} JOIN key · ${selectionPreview.rows.length} source rows in sample. Select the opposite side to preview a Mapping pair.`}
             </div>
           )}
@@ -2791,8 +2787,8 @@ function JoinLensImpl({
         title="Right"
         mode={sideMode}
         probeAccessory={sideMode === "probe" ? <div role="group" aria-label="Right panel view" className="flex gap-1">
-          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => setRightView("no-match")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>No match</button>
-          <button type="button" aria-pressed={rightView === "candidates"} onClick={() => setRightView("candidates")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "candidates" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>Candidates</button>
+          <button type="button" aria-pressed={rightView === "no-match"} onClick={() => setRightView("no-match")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "no-match" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>All RIGHT</button>
+          <button type="button" aria-pressed={rightView === "candidates"} onClick={() => setRightView("candidates")} className={`rounded border px-2 py-1 text-[11px] ${rightView === "candidates" ? "border-teal-600 bg-teal-500/20 text-teal-100" : "border-slate-700 text-slate-400"}`}>Suggested</button>
         </div> : null}
         showProbeContent={sideMode === "probe" && rightView === "candidates"}
         probeContent={<JoinLensCandidates active={enabled && sideMode === "probe" && rightView === "candidates"}
@@ -2805,7 +2801,11 @@ function JoinLensImpl({
         keyNames={rightOn}
         loading={rightPanelLoading}
         search={searchRight}
-        onSearch={setSearchRight}
+        onSearch={(q) => { setSearchRight(q); setRightOffset(0); setRightSel(null); }}
+        rowCounts={rightKeyPage?.rows.map(r => r.source_rows)}
+        pageNav={rightKeyPage ? { offset: rightOffset, limit: 50, total: rightKeyPage.total_keys,
+          onPrevious: () => { setRightOffset(v => Math.max(0,v-50)); setRightSel(null); },
+          onNext: () => { setRightOffset(v => v+50); setRightSel(null); } } : undefined}
         selectedIndex={rightSel}
         linkedIndices={linkedRight}
         listModeLabel={rightListMode}

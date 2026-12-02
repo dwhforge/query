@@ -402,6 +402,48 @@ export function clearJoinPrepare(): Promise<boolean> {
   return invoke("clear_join_prepare", {});
 }
 
+/** Rust pages distinct, typed JOIN tuples over full inputs, not preview LIMIT. */
+export type JoinKeyPage = {
+  host_query_id: string;
+  join_step_index: number;
+  side: "left" | "right";
+  key_columns: string[];
+  unmatched_only: boolean;
+  offset: number;
+  limit: number;
+  total_keys: number;
+  has_more: boolean;
+  rows: { parts: unknown[]; source_rows: number }[];
+};
+
+export function joinKeyPage(args: {
+  workspace: Workspace;
+  hostQueryId: string;
+  joinStepIndex: number;
+  connections: ConnectionDef[];
+  sources: SourceDef[];
+  projectRef?: ProjectRefContext;
+  side: "left" | "right";
+  unmatchedOnly: boolean;
+  search: string;
+  offset: number;
+  limit: number;
+}): Promise<JoinKeyPage> {
+  return invoke("join_key_page", {
+    workspace: args.workspace,
+    hostQueryId: args.hostQueryId,
+    joinStepIndex: args.joinStepIndex,
+    connections: args.connections,
+    sources: args.sources,
+    ...projectRefArgs(args.projectRef),
+    side: args.side,
+    unmatchedOnly: args.unmatchedOnly,
+    search: args.search,
+    offset: args.offset,
+    limit: args.limit,
+  });
+}
+
 export function previewPreparedJoinSide(
   side: "left" | "right",
   limit = 50,

@@ -27,6 +27,7 @@ mod key_match_bench;
 mod load_seeds;
 mod postgres_catalog;
 mod preview;
+mod join_key_pages;
 mod query_map_validate;
 mod secrets;
 mod session;
@@ -36,6 +37,7 @@ pub use extensions::{
     duckdb_platform, duckdb_version_tag, extensions_dir_display, parquet_available,
     path_needs_httpfs, set_extensions_dir,
 };
+pub use join_key_pages::{join_key_page, JoinKeyPage, JoinKeyCount, JOIN_KEY_PAGE_MAX};
 pub use join_diagnostics::{
     join_diagnostics, join_diagnostics_with_limit, JoinDiagSample, JoinDiagnostics,
     JOIN_DIAG_SAMPLE_LIMIT,

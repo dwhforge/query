@@ -34,6 +34,7 @@ use dwh_engine::{
     evaluate_dataset_matching, start_progressive_dataset_matching,
     advance_progressive_dataset_matching, explain_join_key as run_explain_join_key,
     explain_join_rows as run_explain_join_rows, join_diagnostics as run_join_diagnostics,
+    join_key_page as run_join_key_page,
     join_key_fuzzy_suggest_with_tuple as run_join_key_fuzzy_suggest_with_tuple,
     join_key_near_miss as run_join_key_near_miss, join_prepare_status as run_join_prepare_status,
     list_matching_progress, list_postgres_objects as run_list_postgres_objects,
@@ -45,7 +46,7 @@ use dwh_engine::{
     test_postgres_connection as run_test_postgres_connection, BlameUnmatchedKeyResult,
     DatasetApprovedMappingPage, DatasetMatchingComparison, DatasetMatchingEstimate,
     DatasetMatchingPage, DatasetMatchingProgress, DatasetMatchingRun, DatasetReviewRequest, DatasetReviewStats,
-    ExplainJoinKeyResult, ExplainJoinRowsResult, JoinDiagnostics, JoinKeyFuzzySuggest,
+    ExplainJoinKeyResult, ExplainJoinRowsResult, JoinDiagnostics, JoinKeyPage, JoinKeyFuzzySuggest,
     JoinKeyNearMiss, JoinPrepareProgress, JoinPrepareResult, JoinPrepareStatus,
     JoinTupleReport, KeyMapReadResult, KeyMapWriteResult, MatchingCheckpoint,
     MatchingPausedRestore, MatchingProgressSummary, MatchingPublicationHistoryRow, MatchingPublicationReceipt,
@@ -434,6 +435,15 @@ pub fn preview_prepared_join_side(state: &HostState, a: PrepSideArgs) -> R<Previ
         .unwrap_or_else(|| std::cmp::max(50u64, tuples.len() as u64));
     Ok(run_preview_prepared_join_side_filtered(&db, &a.side, limit, &cols, &tuples)
         .map_err(RpcError::from_preview_engine)?)
+}
+
+pub fn join_key_page(state: &HostState, a: JoinKeyPageArgs) -> R<JoinKeyPage> {
+    let db = state.db()?;
+    let conns = a.connections.clone().unwrap_or_default();
+    let sources = a.sources.clone().unwrap_or_default();
+    let (ws, sources) = lower_join!(a, &a.host_query_id, &sources, &conns)?;
+    Ok(run_join_key_page(&db, &ws, &conns, &sources, &a.host_query_id,
+        a.join_step_index, &a.side, a.unmatched_only, &a.search, a.offset, a.limit)?)
 }
 
 pub fn join_diagnostics(state: &HostState, a: JoinDiagArgs) -> R<JoinDiagnostics> {
